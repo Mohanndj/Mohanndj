@@ -2745,11 +2745,14 @@ function wrPaperGuess(us, pre, STEP, CH, nh, SEP, CAP, nl = {}, cin0 = []) {
       if (!first) {
         if (given ? y1 > base + CH - Math.min(f, CAP) - 0.5 : y1 > base + CH - req(ids, x) - 0.5) {
           // (v202) as Word: a heading is not left alone at the foot of a sheet, it goes on with its words
-          let w = v;
+          let w = v; const v0 = v;
           while (!given && w - 1 > u && us[w - 1].hd) w--;
           if (w < v && !us[w - 1].hd) { ids.length = nids[w - u]; v = w; }
           const z = us[v], z0 = z.t + o, z1 = z.b + o;
-          if (!given) f = Math.max(nids[w - u] === ids.length && w === v ? rq : Math.min(CAP, need(ids)), Math.min(CAP, base + CH - (z0 + z1) / 2)); // (v205) to its middle: it goes on, a line a little taller than measured too (it was its foot)
+          // (v209) the line before it held, its footnotes under it as far as the room under it goes, the rest going on to the
+          // next sheet: the room was all of them (a long footnote in the line before a line that goes on pushed that line,
+          // and the lines before it, on: a paragraph went on whole, lines empty over a sheet's foot)
+          if (!given) { const r0 = w === v0 ? rq : req(ids.slice(0, nids[v - 1 - u]), us[v - 1]); f = Math.max(Math.max(r0, Math.min(CAP, need(ids), base + CH - (us[v - 1].b + o) - 0.5)), Math.min(CAP, base + CH - (z0 + z1) / 2)); } // (v205) to its middle: it goes on, a line a little taller than measured too (it was its foot)
           o += (i + 1) * STEP - z0; break;
         }
       }
