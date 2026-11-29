@@ -2661,3 +2661,18 @@ li.sel .sel-box { background: var(--high); }
 .wpst-modern .wrp-hd, .wpst-modern .wp-hd { position: absolute; top: calc(var(--wp-m, 96px) / 2 - 16px); right: var(--wp-m, 96px); left: var(--wp-m, 96px); display: flex; justify-content: space-between; font: 14px/1.6 'Noto Naskh Arabic', serif; color: #6f8a84; border-bottom: 1px solid #e2e8e6; padding-bottom: 4px; }
 .wpst-modern :is(.wrp-no, .wp-num) { font-weight: 700; color: #3f7d6e; font-size: 16px; }
 .wrp-hd { font-style: normal; }
+
+/* (v206) a dating line, as in «أوشال»: its number in maroon counting by itself, a light bar, then the date in grey */
+#wrEditor { --wr-dln: #7f1d1d; --wr-dld: #6b7280; --wr-dlb: #e5c9c9; }
+:root[data-theme="dark"] #wrEditor:not(.wr-th-paper):not(.wr-th-green), #wrEditor.wr-th-night { --wr-dln: #e8999b; --wr-dld: #a8b0bb; --wr-dlb: #5a3a3a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #wrEditor:not(.wr-th-paper):not(.wr-th-green) { --wr-dln: #e8999b; --wr-dld: #a8b0bb; --wr-dlb: #5a3a3a; } }
+.wr-body p.dline { color: var(--wr-dld); font-size: .9em; text-align: start; text-align-last: start; margin-top: 1.1em; margin-bottom: .2em; text-indent: 0 !important; padding-bottom: 0 !important; }
+.wr-body p.dline::before { content: attr(data-n); color: var(--wr-dln); font-weight: 700; font-size: 1.2em; display: inline-block; margin-left: .9em; padding-left: .75em; border-left: 2px solid var(--wr-dlb); line-height: 1; }
+#wrPaper #wrBody > p.dline { color: #6b7280; --wr-dln: #7f1d1d; --wr-dlb: #e5c9c9; margin: 16px 0 4px; padding: 0 !important; border: 0; }
+.wp-body > p.dline { color: #6b7280; font-size: .9em; text-align: start; text-align-last: start; margin: 16px 0 4px; text-indent: 0 !important; padding-bottom: 0 !important; break-after: avoid; }
+.wp-body > p.dline::before { content: attr(data-n); color: #7f1d1d; font-weight: 700; font-size: 1.2em; display: inline-block; margin-left: .9em; padding-left: .75em; border-left: 2px solid #e5c9c9; line-height: 1; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.wpst-classic .wp-body > p.dline + p, #wrPaper.wpst-classic #wrBody > p.dline + p { text-indent: 0 !important; }
+/* (v206) «لون آخر…» */
+.wr-more-c { display: inline-flex; align-items: center; gap: 6px; background: var(--card); color: var(--fg); }
+.wr-more-c i { width: 20px; height: 20px; border-radius: 50%; background: conic-gradient(red, orange, yellow, lime, cyan, blue, magenta, red); }
+.wr-color-in { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }

@@ -177,7 +177,7 @@ function wrClean(html) {
         if (name === 'H1' || name === 'H2') block('h2', '', n);
         else if (/^H[3-6]$/.test(name)) block('h3', '', n);
         else if (name === 'BLOCKQUOTE') block('blockquote', '', n);
-        else block('p', n.classList.contains('ayah') ? 'ayah' : '', n);
+        else block('p', n.classList.contains('ayah') ? 'ayah' : n.classList.contains('dline') ? 'dline' : '', n);
       } else if (name && (/^(UL|OL|DL|TABLE|TBODY|THEAD|TFOOT|TR|BODY|HTML)$/.test(name) || n.querySelector(WR_HASBLOCK))) {
         flush(); walk(n);
       } else {
@@ -239,6 +239,7 @@ function wrSafe(html) {
       const tag = N === 'DIV' ? 'p' : N === 'H1' ? 'h2' : /^H[4-6]$/.test(N) ? 'h3' : N.toLowerCase();
       const el = document.createElement(tag);
       if (tag === 'p' && n.classList.contains('ayah')) el.className = 'ayah';
+      else if (tag === 'p' && n.classList.contains('dline')) el.className = 'dline'; // (v206: a dating line)
       blockStyle(n, el);
       return kids(n, el);
     }
@@ -297,11 +298,24 @@ const wrChWords = (c) => wrWords(wrPlain(c.html));
 const wrBookWords = (b) => b.chapters.reduce((n, c) => n + wrChWords(c), 0);
 const wrNoteIds = (html) => { const t = document.createElement('template'); t.innerHTML = html || ''; return [...t.content.querySelectorAll('sup.fn')].map((s) => s.dataset.fn); };
 const wrNum = (n) => digitsOut(n);
+// (v206, his choice «ج: الاثنان معاً») the calm colours of books, and the ones he picked himself (this device)
+const WR_CALM = [['#7f1d1d', 'عنابي'], ['#1e3a5f', 'كحلي'], ['#7c4a1e', 'بني'], ['#5f6b2d', 'زيتوني'], ['#14532d', 'أخضر داكن'], ['#374151', 'رمادي فحمي']];
+function wrMyColors() { try { const v = JSON.parse(localStorage.getItem('mahami-wrcolors') || '[]'); return Array.isArray(v) ? v.filter((c) => /^#[0-9a-f]{6}$/.test(c)) : []; } catch { return []; } }
+// (v206, as in «أوشال»: «أ: رقم ملون ثم التاريخ») a dating line: a maroon number counting by itself through the book, then the date
+const wrDlToday = () => wrNum(fmtDate(today(), { day: 'numeric', month: 'long', year: 'numeric' }));
+const wrDlCount = (html) => (String(html || '').match(/<p class="dline"/g) || []).length;
+function wrDlNumber() {
+  if (!wrState) return;
+  const c = wrState.ch, bk = wrState.book;
+  if (wrState.dlCh !== c.id) { let n = 0; for (const x of bk.chapters) { if (x.id === c.id) break; n += wrDlCount(x.html); } wrState.dl0 = n; wrState.dlCh = c.id; }
+  let i = wrState.dl0;
+  for (const p of $('wrBody').querySelectorAll('p.dline')) { const v = wrNum(++i); if (p.dataset.n !== v) p.dataset.n = v; }
+}
 
 // ---------- a footnote written with the text's own tools (v186, his words: «تحرير الهوامش من نفس محرر نص المتن») ----------
 // it keeps what the text keeps, less what Word cannot hold in a footnote: headings, a verse box, a quotation, a footnote,
 // a table, a picture, a page break and a line (their words stay, as plain lines)
-const WR_NOTE_NO = new Set(['h2', 'h3', 'ayah', 'quote', 'note', 'pal:table', 'image', 'pgbreak', 'hr', 'stars']);
+const WR_NOTE_NO = new Set(['h2', 'h3', 'ayah', 'dline', 'quote', 'note', 'pal:table', 'image', 'pgbreak', 'hr', 'stars']);
 function wrNoteSafe(html) {
   const t = document.createElement('template');
   t.innerHTML = wrSafe(html);
@@ -313,7 +327,7 @@ function wrNoteSafe(html) {
     p.style.cssText = el.style.cssText; if (el.dataset.ind) p.dataset.ind = el.dataset.ind;
     p.append(...el.childNodes); el.replaceWith(p);
   }
-  for (const el of c.querySelectorAll('p.ayah')) el.removeAttribute('class');
+  for (const el of c.querySelectorAll('p.ayah, p.dline')) el.removeAttribute('class');
   const d = document.createElement('div'); d.append(c);
   return d.textContent.trim() ? d.innerHTML : '';
 }
@@ -444,7 +458,9 @@ function wrFindHTML(b) {
 // an article's or a post's text to paste elsewhere: an article with its title, and its footnotes after it
 function wrCopyText(b) {
   const c = b.chapters[0];
-  let s = wrPlain(c.html, true).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  let html = c.html;
+  if (/class="dline"/.test(html || '')) { const t = document.createElement('template'); t.innerHTML = html; [...t.content.querySelectorAll('p.dline')].forEach((p, i) => p.prepend(`${wrNum(i + 1)}  `)); html = t.innerHTML; } // (v206)
+  let s = wrPlain(html, true).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   const ids = wrNoteIds(c.html);
   if (ids.length) s += `\n\n${ids.map((id, i) => `(${wrNum(i + 1)}) ${(c.notes[id] || '').trim()}`).join('\n')}`;
   if (b.kind === 'article' && b.title) s = `${b.title}\n\n${s}`;
@@ -534,14 +550,14 @@ const WR_TOOLS = [
   ['bigger', 'أ+', 'كبّر النص المحدد'], ['smaller', 'أ−', 'صغّر النص المحدد'], '|',
   ['pal:align', '☰', 'المحاذاة'], ['pal:lh', '↕', 'تباعد الأسطر'], ['ul', '•', 'قائمة نقطية'], ['ol', '١-', 'قائمة مرقّمة'],
   ['indent', '⇤', 'زِد الإزاحة'], ['outdent', '⇥', 'أنقص الإزاحة'], '|',
-  ['ayah', '﴿ ﴾', 'آية'], ['quote', '❝', 'اقتباس'], ['note', 'حاشية', 'حاشية سفلية'], '|',
+  ['ayah', '﴿ ﴾', 'آية'], ['quote', '❝', 'اقتباس'], ['note', 'حاشية', 'حاشية سفلية'], ['dline', '📅 تأريخ', 'سطر التأريخ'], '|',
   ['pal:table', 'جدول', 'جدول'], ['image', 'صورة', 'صورة'], ['pgbreak', 'صفحة جديدة', 'صفحة جديدة'], ['hr', '―', 'خط فاصل'], ['stars', '❊❊❊', 'فاصل نجوم'], ['clear', 'مسح التنسيق', 'مسح التنسيق'], '|',
   ['undo', wrSvg('undo'), 'تراجع'], ['redo', wrSvg('redo'), 'إعادة'],
 ];
 const wrToolBtn = ([c, face, name]) => `<button type="button" data-wcmd="${c}" aria-label="${name}" title="${name}">${face}</button>`;
 // in focus: what a selection needs (the bubble), and what needs none (the floating button)
 const WR_BUBBLE = ['bold', 'italic', 'underline', 'strike', 'pal:color', 'pal:hi', 'pal:font', 'bigger', 'smaller', 'clear'];
-const WR_FAB = ['h2', 'h3', 'p', 'ayah', 'quote', 'note', 'ul', 'ol', 'pal:align', 'pal:lh', 'pal:table', 'image', 'pgbreak', 'hr', 'stars', 'undo', 'redo'];
+const WR_FAB = ['h2', 'h3', 'p', 'ayah', 'quote', 'note', 'dline', 'ul', 'ol', 'pal:align', 'pal:lh', 'pal:table', 'image', 'pgbreak', 'hr', 'stars', 'undo', 'redo'];
 const wrTool = (c) => WR_TOOLS.find((t) => t[0] === c);
 function wrDialog() {
   let d = $('wrEditor');
@@ -587,6 +603,7 @@ function wrDialog() {
   <div class="wr-float" id="wrFloat" hidden></div>
   <div class="wr-tmpop" id="wrTmPop" hidden></div>
   <input type="file" id="wrImgIn" accept="image/*" hidden>
+  <input type="color" id="wrColorIn" class="wr-color-in" tabindex="-1" aria-hidden="true">
 `;
   document.body.append(d);
   d.addEventListener('close', () => { if (wrState) wrClose(true); });
@@ -983,6 +1000,7 @@ function wrSaveNow() {
 // footnote marks are numbered in the order they stand, between small parentheses «(١)»; the notes under the text follow them
 function wrRenumber() {
   if (!wrState) return;
+  wrDlNumber(); // (v206)
   const c = wrState.ch;
   const marks = [...$('wrBody').querySelectorAll('sup.fn')];
   const seen = new Set();
@@ -1206,6 +1224,34 @@ function wrCmd(cmd) {
   else if (cmd === 'ul' || cmd === 'ol') wrList(cmd);
   else if (cmd === 'indent' || cmd === 'outdent') wrIndent(cmd === 'indent' ? 1 : -1);
   else if (cmd === 'pgbreak') wrExec('insertHTML', '<div class="pgbreak" contenteditable="false">صفحة جديدة</div><p><br></p>');
+  else if (cmd === 'dline') { // (v206) a dating line: its number counts by itself, the date (today's) is his to change
+    const blk = wrBlock();
+    if (blk && blk.classList.contains('dline')) blk.classList.remove('dline');
+    else if (blk && blk.nodeName === 'P' && !blk.classList.contains('ayah') && !blk.textContent.trim() && !blk.querySelector('img, table, sup.fn')) {
+      blk.className = 'dline'; blk.textContent = wrDlToday();
+      const np = document.createElement('p'); np.append(document.createElement('br')); blk.after(np);
+      const r = document.createRange(); r.setStart(np, 0); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);
+    } else { // (built by hand: the browser's own insertion glued the date to the text before the cursor)
+      const sel = getSelection();
+      if (!sel.rangeCount || !body.contains(sel.anchorNode)) return;
+      let top = sel.anchorNode; while (top && top.parentNode !== body) top = top.parentNode;
+      const dl = document.createElement('p'); dl.className = 'dline'; dl.textContent = wrDlToday();
+      let np;
+      if (top && top.nodeName === 'P' && !top.classList.contains('ayah')) { // the text after the cursor goes under the line
+        const r = sel.getRangeAt(0).cloneRange(); r.collapse(true);
+        const pre = document.createRange(); pre.setStart(top, 0); pre.setEnd(r.startContainer, r.startOffset);
+        if (!pre.toString().trim() && !pre.cloneContents().querySelector('img, sup.fn')) { top.before(dl); np = top; }
+        else {
+          r.setEnd(top, top.childNodes.length);
+          np = document.createElement('p'); np.style.cssText = top.style.cssText; if (top.dataset.ind) np.dataset.ind = top.dataset.ind;
+          np.append(r.extractContents()); top.after(dl); dl.after(np);
+          if (!np.textContent.trim() && !np.querySelector('img, sup.fn')) np.replaceChildren(document.createElement('br'));
+          if (!top.textContent.trim() && !top.querySelector('img, sup.fn')) top.replaceChildren(document.createElement('br'));
+        }
+      } else { np = document.createElement('p'); np.append(document.createElement('br')); (top || body.lastChild) ? (top || body.lastChild).after(dl) : body.append(dl); dl.after(np); }
+      const r2 = document.createRange(); r2.setStart(np, 0); r2.collapse(true); sel.removeAllRanges(); sel.addRange(r2);
+    }
+  }
   else if (cmd === 'hr') wrExec('insertHTML', '<hr><p><br></p>');
   else if (cmd === 'stars') wrStarsInsert(body);
   else if (cmd === 'clear') {
@@ -1219,14 +1265,14 @@ function wrCmd(cmd) {
     const want = cmd === 'quote' ? 'blockquote' : cmd;
     const blk = wrBlock();
     document.execCommand('formatBlock', false, `<${blk && blk.nodeName.toLowerCase() === want && cmd !== 'p' ? 'p' : want}>`);
-    const nb = wrBlock(); if (nb) nb.classList.remove('ayah');
+    const nb = wrBlock(); if (nb) nb.classList.remove('ayah', 'dline');
   } else if (cmd === 'ayah') {
     let blk = wrBlock();
     if (!blk || blk.nodeName !== 'P') { document.execCommand('formatBlock', false, '<p>'); blk = wrBlock(); }
     if (!blk) return;
     if (blk.classList.contains('ayah')) blk.classList.remove('ayah');
     else {
-      blk.classList.add('ayah');
+      blk.classList.remove('dline'); blk.classList.add('ayah');
       const tx = blk.textContent.trim();
       if (tx && !tx.startsWith('﴿')) blk.insertBefore(document.createTextNode('﴿'), blk.firstChild);
       if (tx && !tx.endsWith('﴾')) blk.append(document.createTextNode('﴾'));
@@ -1258,7 +1304,13 @@ function wrCmd(cmd) {
 const WR_ALIGN = [['right', 'يمين'], ['center', 'وسط'], ['left', 'يسار'], ['justify', 'ضبط']];
 const WR_LH = [['1', 'مفرد'], ['1.15', '١٫١٥'], ['1.5', '١٫٥'], ['2', 'مزدوج']];
 function wrPalHTML(k) {
-  if (k === 'color') return NOTE_COLORS.map(([c, n]) => `<button type="button" class="pal" data-wcolor="${c}" title="${n}" aria-label="لون ${n}" style="${c ? `background:${c}` : ''}">${c ? '' : 'أ'}</button>`).join('');
+  if (k === 'color') { // (v206) the calm colours of books after the others, his own ones, and «لون آخر…» for any
+    const b1 = ([c, n]) => `<button type="button" class="pal" data-wcolor="${c}" title="${n}" aria-label="لون ${n}" style="${c ? `background:${c}` : ''}">${c ? '' : 'أ'}</button>`;
+    const mine = wrMyColors();
+    return NOTE_COLORS.map(b1).join('') + '<span class="wr-pal-br"></span><span class="wr-ayc-l">ألوان الكتب:</span>' + WR_CALM.map(b1).join('')
+      + (mine.length ? '<span class="wr-pal-br"></span><span class="wr-ayc-l">ألوانك:</span>' + mine.map((c) => b1([c, 'اخترته'])).join('') : '')
+      + '<span class="wr-pal-br"></span><button type="button" class="wr-thb wr-more-c" data-wcpick="1"><i></i>لون آخر…</button>';
+  }
   if (k === 'hi') return NOTE_HIGHLIGHTS.map(([c, n]) => `<button type="button" class="pal" data-whi="${c}" title="${n}" aria-label="تظليل ${n}" style="${c ? `background:${c}` : ''}">${c ? '' : '✕'}</button>`).join('');
   if (k === 'font') return `<div class="wr-fonts">${WR_FONTS.map(([f, n]) => `<button type="button" data-wfont="${f}" style="${f ? `font-family:'${f}'` : ''}">${n}</button>`).join('')}</div>`;
   if (k === 'ayc') { const on = (wrState && wrState.book.ayc) || ''; return '<span class="wr-ayc-l">لون الآيات:</span>' + [['', 'بلا لون'], ...Object.entries(WR_AYC).map(([v, [n]]) => [v, n])].map(([v, n]) => `<button type="button" class="wr-thb${v === on ? ' on' : ''}" data-wayc="${v}"${v ? ` data-ayc="${v}"` : ''}>${n}</button>`).join(''); }
@@ -1379,6 +1431,15 @@ document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('#wrPal, #wrFloat, #wrFabMenu, #wrTmPop, #wrBubble, #wrTools, #wrFab, #wrTmBtn, [data-wr="theme"], [data-wr="ayc"], [data-wr="fnc"], [data-wr="bmk"]')) wrPopsClose();
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'wrImgIn' && wrState) wrImage(e.target.files && e.target.files[0]); });
+// (v206) «لون آخر…»: the colour he chose goes on the text kept selected, and stays in the palette (this device)
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'wrColorIn' || !wrState) return;
+  const c = String(e.target.value || '').toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(c)) return;
+  wrBack(); wrMark(); wrExec('foreColor', c, true); wrRenumber(); wrDirty(); wrMark(); wrBubble();
+  try { localStorage.setItem('mahami-wrcolors', JSON.stringify([c, ...wrMyColors().filter((x) => x !== c)].slice(0, 8))); } catch {}
+  for (const p of document.querySelectorAll('#wrEditor [data-wcpick]')) { const box = p.parentNode; if (box) box.innerHTML = wrPalHTML('color'); }
+});
 document.addEventListener('click', (e) => {
   if (!wrState) return;
   const t = e.target.closest('[data-wcmd], [data-wr], [data-wcolor], [data-whi], [data-wfont], [data-walign], [data-wlh], [data-wtbl], [data-wtm], [data-wtheme], [data-wsheet], [data-wpst], [data-wayc], [data-wfk], [data-wbmk], #wrBody sup.fn');
@@ -1387,6 +1448,7 @@ document.addEventListener('click', (e) => {
   // (v157, «اجعل مدخلات التحرير تبقى إذا ضغطتها … ليتسنى لي التنقل بينها»: a font, colour, highlight, alignment or spacing
   // palette stays open with the text still selected, to try one after another; the table's closes)
   const style = (fn, close) => { wrBack(); wrMark(); fn(); if (close) wrPopsClose(); wrRenumber(); wrDirty(); wrMark(); wrBubble(); };
+  if (t.dataset.wcpick) { wrKeep(); const i = $('wrColorIn'); i.value = '#000001'; i.click(); return; }
   if (t.dataset.wcolor !== undefined) { const c = t.dataset.wcolor; style(() => { if (c) wrExec('foreColor', c, true); else { wrExec('foreColor', '#010203', true); wrUnstyle('color', (sp) => /rgb\(1, 2, 3\)|#010203/i.test(sp.style.color || sp.getAttribute('color') || '')); } }); return; }
   if (t.dataset.whi !== undefined) { const c = t.dataset.whi; style(() => { if (c) wrExec('hiliteColor', c, true); else { wrExec('hiliteColor', '#010203', true); wrUnstyle('backgroundColor', (sp) => /rgb\(1, 2, 3\)/.test(sp.style.backgroundColor)); } }); return; }
   if (t.dataset.wfont !== undefined) { const f = t.dataset.wfont; style(() => { if (f) wrExec('fontName', f, true); else { wrExec('fontName', 'wr-reset', true); wrUnstyle('fontFamily', (sp) => /wr-reset/.test(sp.style.fontFamily || sp.getAttribute('face') || '')); } }); return; }
@@ -1507,9 +1569,9 @@ document.addEventListener('input', (e) => {
     // a new line after a verse box or a quotation is plain text (the browser carried their look over)
     if (e.inputType === 'insertParagraph') {
       const blk = wrBlock();
-      if (blk && !blk.textContent.trim() && (blk.classList.contains('ayah') || blk.nodeName === 'BLOCKQUOTE')) {
+      if (blk && !blk.textContent.trim() && (blk.classList.contains('ayah') || blk.classList.contains('dline') || blk.nodeName === 'BLOCKQUOTE')) {
         if (blk.nodeName === 'BLOCKQUOTE') document.execCommand('formatBlock', false, '<p>');
-        const nb = wrBlock(); if (nb) nb.classList.remove('ayah');
+        const nb = wrBlock(); if (nb) nb.classList.remove('ayah', 'dline');
       }
       wrKeepSize(); // (v196)
     }
@@ -1736,7 +1798,7 @@ function wrDocx(b) {
     if (PST === 'classic') { const fl = `w:firstLine="${first ? 0 : 448}"`; ppr = /<w:ind /.test(ppr) ? ppr.replace('<w:ind ', `<w:ind ${fl} `) : `${ppr}<w:ind ${fl}/>`; }
     return ppr;
   };
-  let pFirst = true;
+  let pFirst = true, dlN = 0;
   const block = (el, ch, top) => {
     const N = el.nodeName;
     inAy = false; // (a ﴿ left open does not colour the paragraphs after it)
@@ -1762,6 +1824,11 @@ function wrDocx(b) {
           if (!inner) inner = para('Normal', '');
           return `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/></w:tcPr>${inner}</w:tc>`;
         }).join('')}</w:tr>`).join('') + '</w:tbl><w:p><w:pPr><w:bidi/></w:pPr></w:p>';
+    }
+    if (N === 'P' && el.classList.contains('dline')) { // (v206) its number in maroon, a light bar, then the date in grey
+      const num = rawRun(wrNum(++dlN), `<w:b/><w:bCs/><w:color w:val="7F1D1D"/>${szv(38)}`) + rawRun('\u2003|\u2003', `<w:color w:val="D9B8B8"/>${szv(32)}`);
+      const pp = pprOf(el), ln = /<w:spacing ([^/]*)\/>/.exec(pp); // (one spacing: Word reads two as a broken file)
+      return para('Normal', num + runs(el, { base: 30, color: '6B7280' }, ch), `<w:keepNext/><w:spacing w:before="240" w:after="60"${ln ? ` ${ln[1].trim()}` : ''}/>${pp.replace(/<w:spacing [^/]*\/>/, '')}`);
     }
     const style = styleOf(el);
     const look = PST && top && style === 'Normal' && N === 'P' && !wrIsStars(el);
@@ -1809,7 +1876,7 @@ function wrDocx(b) {
     pFirst = true;
     for (const el of tpl.content.children) {
       body += block(el, ch, true);
-      pFirst = el.nodeName !== 'P' || el.classList.contains('ayah') || wrIsStars(el) || el.classList.contains('pgbreak');
+      pFirst = el.nodeName !== 'P' || el.classList.contains('ayah') || el.classList.contains('dline') || wrIsStars(el) || el.classList.contains('pgbreak');
       if (el.nodeName === 'DIV' && el.classList.contains('pgbreak')) pFirst = true;
     }
     // (each chapter a section of its own, so its footnotes start again from one; its first page is its heading's)
@@ -2047,7 +2114,7 @@ async function wrPgLay(b, box, alive, upto) {
     }
     if (!fresh && body.childElementCount) {
       // a heading does not stay alone at a page's foot: it goes over with what follows it
-      const last = body.lastElementChild, carry = last && /^(H1|H2|H3)$/.test(last.nodeName) && body.childElementCount > 1 ? last : null;
+      const last = body.lastElementChild, carry = last && (/^(H1|H2|H3)$/.test(last.nodeName) || last.classList.contains('dline')) && body.childElementCount > 1 ? last : null; // (v206: a dating line goes on with its text, as a heading)
       const k = carry ? carry.querySelectorAll('sup.fn').length : 0, cfn = k ? [...fns.children].slice(-k) : []; // (its footnotes go over with it)
       newPage();
       if (carry) { body.append(carry); for (const n of cfn) fns.append(n); }
@@ -2062,6 +2129,7 @@ async function wrPgLay(b, box, alive, upto) {
   const t = document.createElement('div'); t.className = 'wp-title'; t.textContent = b.title || 'كتاب بلا عنوان';
   body.append(t);
   const starts = [];
+  let dlN = 0; // (v206) the dating lines' numbers through the book
   for (let ci = 0; ci < b.chapters.length; ci++) {
     if (!alive()) return null;
     const ch = b.chapters[ci], nums = {};
@@ -2073,6 +2141,7 @@ async function wrPgLay(b, box, alive, upto) {
     body.append(h);
     for (const el of wrPgBlocks(ch.html, AYC)) {
       if (el.nodeName === 'DIV' && el.classList.contains('pgbreak')) { newPage(); continue; }
+      for (const d of [el, ...el.querySelectorAll('p.dline')]) if (d.nodeName === 'P' && d.classList.contains('dline')) d.dataset.n = wrNum(++dlN);
       if (el.nodeName === 'HR') { const p = document.createElement('p'); p.className = 'wp-hr'; p.append(document.createElement('br')); place(p, ch, nums); continue; }
       if (el.nodeName === 'IMG') { const p = document.createElement('p'); p.append(el); place(p, ch, nums); continue; }
       if (el.nodeName === 'TABLE') { place(el, ch, nums); const p = document.createElement('p'); p.append(document.createElement('br')); place(p, ch, nums); continue; }
@@ -2459,7 +2528,7 @@ function wrPaperMeasure(body, flow, k) {
     const el = tw.currentNode.parentElement; if (el.closest('tr:not(.wrp-tall), .pgbreak, sup')) continue; // (a mark's raised figure is no line)
     const rg = document.createRange(); rg.selectNodeContents(tw.currentNode);
     const h = lh(el.closest('p, li, td, th, h2, h3, blockquote, div') || el) * k;
-    const hd = !!el.closest('h2, h3') || null; // (v202) a heading's lines: it goes on with the words under it
+    const hd = !!el.closest('h2, h3, p.dline') || null; // (v202) a heading's lines: it goes on with the words under it
     for (const r of rg.getClientRects()) { if (r.height < 1) continue; const m = (r.top + r.bottom) / 2, hh = Math.max(h, r.height) / 2; add(m - hh, m + hh, hd && { hd }); }
   }
   for (const x of body.querySelectorAll('img, tr, hr, .pgbreak')) { if (x.nodeName === 'TR' ? x.classList.contains('wrp-tall') : x.parentElement.closest('tr:not(.wrp-tall)')) continue; const r = x.getBoundingClientRect(); add(r.top, r.bottom, x.classList.contains('pgbreak') ? { brk: x } : null); }
