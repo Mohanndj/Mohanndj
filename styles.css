@@ -2310,6 +2310,11 @@ li.sel .sel-box { background: var(--high); }
 .wr-fonts button { flex: none; padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--fg); font-size: 1.05rem; }
 .wr-num { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; }
 .wr-num input { width: 3.2em; text-align: center; }
+.wr-num select { width: auto; padding: 6px 8px; }
+#wrDlY { width: 4.2em; }
+.wr-dl-pv { align-self: center; flex: 1 1 100%; font-size: .95rem; color: #6b7280; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.wr-dl-pv b { color: #7f1d1d; font-size: 1.15em; margin-left: .7em; padding-left: .6em; border-left: 2px solid #e5c9c9; display: inline-block; line-height: 1; }
+.wr-dl-pv.bad { color: var(--danger, #b91c1c); border-color: currentColor; }
 .wr-note { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; margin-bottom: 8px; }
 .wr-note .ghost.sm { margin-top: 4px; }
 .wr-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -2581,6 +2586,9 @@ li.sel .sel-box { background: var(--high); }
 #wrPaper .wr-note > button { position: absolute; left: -92px; top: 0; display: none; font-size: 14px; }
 #wrPaper .wr-note:focus-within > button { display: inline-block; }
 #wrPaper .wr-note:focus-within .wr-fn-ed { background: rgba(15,118,110,.06); }
+/* (v208) a footnote cut between two sheets shows whole while written in */
+#wrPaper .wr-note.wrp-cut:focus-within { clip-path: none !important; z-index: 4; background: #fff; box-shadow: 0 0 0 6px #fff, 0 4px 18px rgba(0,0,0,.18); }
+#wrPaper .wrp-conts .wr-note { cursor: text; }
 /* (v199) «صفحات PDF»: its window, and the pages picked in the print */
 .wpd-sec { display: grid; gap: 8px; margin: 12px 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .wpd-range { display: flex; gap: 8px; align-items: flex-end; }

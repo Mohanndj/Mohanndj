@@ -239,7 +239,7 @@ function wrSafe(html) {
       const tag = N === 'DIV' ? 'p' : N === 'H1' ? 'h2' : /^H[4-6]$/.test(N) ? 'h3' : N.toLowerCase();
       const el = document.createElement(tag);
       if (tag === 'p' && n.classList.contains('ayah')) el.className = 'ayah';
-      else if (tag === 'p' && n.classList.contains('dline')) el.className = 'dline'; // (v206: a dating line)
+      else if (tag === 'p' && n.classList.contains('dline')) { el.className = 'dline'; const v = Number(n.dataset.num); if (v >= 1 && v <= 99999) el.dataset.num = String(Math.round(v)); } // (v206: a dating line; v208: the number he chose)
       blockStyle(n, el);
       return kids(n, el);
     }
@@ -303,14 +303,70 @@ const WR_CALM = [['#7f1d1d', 'عنابي'], ['#1e3a5f', 'كحلي'], ['#7c4a1e',
 function wrMyColors() { try { const v = JSON.parse(localStorage.getItem('mahami-wrcolors') || '[]'); return Array.isArray(v) ? v.filter((c) => /^#[0-9a-f]{6}$/.test(c)) : []; } catch { return []; } }
 // (v206, as in «أوشال»: «أ: رقم ملون ثم التاريخ») a dating line: a maroon number counting by itself through the book, then the date
 const wrDlToday = () => wrNum(fmtDate(today(), { day: 'numeric', month: 'long', year: 'numeric' }));
-const wrDlCount = (html) => (String(html || '').match(/<p class="dline"/g) || []).length;
+// (v208, his choice «ب: لا تتأثر») a number he chose (data-num) is its line's alone: the others count on as if it were not there
+const wrDlOwn = (p) => Number(p && p.dataset ? p.dataset.num : p) || 0;
+const wrDlInc = (n, p) => (wrDlOwn(p) > 0 ? n : n + 1);
+const wrDlShow = (n, p) => wrDlOwn(p) || n; // (after wrDlInc)
+const wrDlEnd = (html, n = 0) => { for (const m of String(html || '').matchAll(/<p class="dline"([^>]*)>/g)) if (!/data-num="\d+"/.test(m[1])) n++; return n; };
 function wrDlNumber() {
   if (!wrState) return;
   const c = wrState.ch, bk = wrState.book;
-  if (wrState.dlCh !== c.id) { let n = 0; for (const x of bk.chapters) { if (x.id === c.id) break; n += wrDlCount(x.html); } wrState.dl0 = n; wrState.dlCh = c.id; }
+  if (wrState.dlCh !== c.id) { let n = 0; for (const x of bk.chapters) { if (x.id === c.id) break; n = wrDlEnd(x.html, n); } wrState.dl0 = n; wrState.dlCh = c.id; }
   let i = wrState.dl0;
-  for (const p of $('wrBody').querySelectorAll('p.dline')) { const v = wrNum(++i); if (p.dataset.n !== v) p.dataset.n = v; }
+  for (const p of $('wrBody').querySelectorAll('p.dline')) { i = wrDlInc(i, p); const v = wrNum(wrDlShow(i, p)); if (p.dataset.n !== v) p.dataset.n = v; }
 }
+// (v208, his words: «خانة التاريخ خلها خانة مرنة قبل وضعها أختار الرقم والتاريخ لأن المكتوب ليس اليوم وإنما لتواريخ سابقة»)
+const WR_HMONTHS = ['محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'];
+const WR_GMONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const wrDlCal = () => { try { return localStorage.getItem('mahami-wrdlcal') === 'h' ? 'h' : 'g'; } catch { return 'g'; } };
+function wrDlTodayParts(cal) {
+  const p = {};
+  try { for (const x of new Intl.DateTimeFormat(cal === 'h' ? 'en-u-ca-islamic-umalqura-nu-latn' : 'en-u-nu-latn', { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(parse(today()))) p[x.type] = parseInt(x.value, 10); } catch {}
+  return { d: p.day || 1, m: p.month || 1, y: p.year || 1 };
+}
+const wrDlText = (cal, d, m, y) => `${wrNum(d)} ${(cal === 'h' ? WR_HMONTHS : WR_GMONTHS)[m - 1]} ${wrNum(y)}${cal === 'h' ? ' هـ' : ''}`;
+// the number the line would take where the cursor is
+function wrDlNext() {
+  wrDlNumber();
+  const r = wrState.range, body = $('wrBody');
+  let i = wrState.dl0;
+  for (const p of body.querySelectorAll('p.dline')) {
+    if (r && body.contains(r.startContainer) && !(p.compareDocumentPosition(r.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+    i = wrDlInc(i, p);
+  }
+  return i + 1;
+}
+function wrDlPalHTML(cal = wrDlCal(), num0) {
+  const nx = wrDlNext(), t = wrDlTodayParts(cal), ms = cal === 'h' ? WR_HMONTHS : WR_GMONTHS;
+  return `<label class="wr-num">الرقم <input type="text" inputmode="numeric" id="wrDlN" value="${num0 || wrNum(nx)}" data-novoice></label><span class="wr-ayc-l">التالي في الكتاب: ${wrNum(nx)}</span>`
+    + `<span class="wr-pal-br"></span><span class="wr-ayc-l">التقويم:</span>${[['h', 'هجري'], ['g', 'ميلادي']].map(([v, n]) => `<button type="button" class="wr-thb${v === cal ? ' on' : ''}" data-wdl="cal" data-v="${v}">${n}</button>`).join('')}`
+    + `<span class="wr-pal-br"></span><label class="wr-num">اليوم <input type="text" inputmode="numeric" id="wrDlD" value="${wrNum(t.d)}" data-novoice></label>`
+    + `<label class="wr-num">الشهر <select id="wrDlM">${ms.map((n, i) => `<option value="${i + 1}"${i + 1 === t.m ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`
+    + `<label class="wr-num">السنة <input type="text" inputmode="numeric" id="wrDlY" value="${wrNum(t.y)}" data-novoice></label>`
+    + `<span class="wr-pal-br"></span><span class="wr-dl-pv" id="wrDlPv" data-cal="${cal}"></span><button type="button" class="primary" data-wdl="go">ضع السطر</button><button type="button" class="chip" data-wdl="x">إلغاء</button>`;
+}
+// what the palette holds, or why not
+function wrDlRead() {
+  const pv = $('wrDlPv'); if (!pv) return null;
+  const cal = pv.dataset.cal, int = (id) => { const v = num(($(id) || {}).value || ''); return Number.isInteger(v) ? v : NaN; };
+  const n = int('wrDlN'), d = int('wrDlD'), m = Number($('wrDlM').value), y = int('wrDlY');
+  if (!(n >= 1 && n <= 99999)) return { err: 'اكتب الرقم.' };
+  if (!(y >= 1 && y <= 9999)) return { err: 'اكتب السنة.' };
+  const dm = cal === 'h' ? 30 : new Date(Date.UTC(2000, m, 0)).getUTCDate() - (m === 2 && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 1 : 0);
+  if (!(d >= 1 && d <= dm)) return { err: `اكتب اليوم من ١ إلى ${wrNum(dm)}.` };
+  return { n, text: wrDlText(cal, d, m, y) };
+}
+function wrDlPreview() {
+  const pv = $('wrDlPv'); if (!pv) return;
+  const r = wrDlRead();
+  pv.classList.toggle('bad', !!r.err);
+  pv.textContent = '';
+  if (r.err) { pv.textContent = r.err; return; }
+  const b = document.createElement('b'); b.textContent = wrNum(r.n);
+  pv.append('سيظهر هكذا: ', b, r.text);
+}
+document.addEventListener('input', (e) => { if (wrState && e.target.closest && e.target.closest('#wrDlN, #wrDlD, #wrDlY')) wrDlPreview(); });
+document.addEventListener('change', (e) => { if (wrState && e.target.id === 'wrDlM') wrDlPreview(); });
 
 // ---------- a footnote written with the text's own tools (v186, his words: «تحرير الهوامش من نفس محرر نص المتن») ----------
 // it keeps what the text keeps, less what Word cannot hold in a footnote: headings, a verse box, a quotation, a footnote,
@@ -459,7 +515,7 @@ function wrFindHTML(b) {
 function wrCopyText(b) {
   const c = b.chapters[0];
   let html = c.html;
-  if (/class="dline"/.test(html || '')) { const t = document.createElement('template'); t.innerHTML = html; [...t.content.querySelectorAll('p.dline')].forEach((p, i) => p.prepend(`${wrNum(i + 1)}  `)); html = t.innerHTML; } // (v206)
+  if (/class="dline"/.test(html || '')) { const t = document.createElement('template'); t.innerHTML = html; let i = 0; for (const p of t.content.querySelectorAll('p.dline')) { i = wrDlInc(i, p); p.prepend(`${wrNum(wrDlShow(i, p))}  `); } html = t.innerHTML; } // (v206)
   let s = wrPlain(html, true).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   const ids = wrNoteIds(c.html);
   if (ids.length) s += `\n\n${ids.map((id, i) => `(${wrNum(i + 1)}) ${(c.notes[id] || '').trim()}`).join('\n')}`;
@@ -1215,6 +1271,7 @@ function wrCmd(cmd) {
   const body = wrEd();
   if (cmd.startsWith('pal:')) { wrPal(cmd.slice(4)); return; }
   wrBack();
+  if (cmd === 'dline' && !wrState.dlGo) { const b0 = wrBlock(); if (!(b0 && b0.classList.contains('dline'))) { wrPal('dline'); return; } } // (v208: its number and date chosen first)
   if (cmd === 'undo' || cmd === 'redo') { wrHistory(cmd === 'undo' ? -1 : 1); return; }
   if (cmd === 'image') { wrKeep(); $('wrImgIn').value = ''; $('wrImgIn').click(); return; }
   wrMark(); // (what was typed before this change is one step of «تراجع»)
@@ -1224,18 +1281,18 @@ function wrCmd(cmd) {
   else if (cmd === 'ul' || cmd === 'ol') wrList(cmd);
   else if (cmd === 'indent' || cmd === 'outdent') wrIndent(cmd === 'indent' ? 1 : -1);
   else if (cmd === 'pgbreak') wrExec('insertHTML', '<div class="pgbreak" contenteditable="false">صفحة جديدة</div><p><br></p>');
-  else if (cmd === 'dline') { // (v206) a dating line: its number counts by itself, the date (today's) is his to change
-    const blk = wrBlock();
+  else if (cmd === 'dline') { // (v206) a dating line: its number counts by itself; (v208) the number and date from its palette
+    const blk = wrBlock(), go = wrState.dlGo || { text: wrDlToday() }, own = (p) => { if (go.num) p.dataset.num = String(go.num); };
     if (blk && blk.classList.contains('dline')) blk.classList.remove('dline');
     else if (blk && blk.nodeName === 'P' && !blk.classList.contains('ayah') && !blk.textContent.trim() && !blk.querySelector('img, table, sup.fn')) {
-      blk.className = 'dline'; blk.textContent = wrDlToday();
+      blk.className = 'dline'; blk.textContent = go.text; own(blk);
       const np = document.createElement('p'); np.append(document.createElement('br')); blk.after(np);
       const r = document.createRange(); r.setStart(np, 0); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);
     } else { // (built by hand: the browser's own insertion glued the date to the text before the cursor)
       const sel = getSelection();
       if (!sel.rangeCount || !body.contains(sel.anchorNode)) return;
       let top = sel.anchorNode; while (top && top.parentNode !== body) top = top.parentNode;
-      const dl = document.createElement('p'); dl.className = 'dline'; dl.textContent = wrDlToday();
+      const dl = document.createElement('p'); dl.className = 'dline'; dl.textContent = go.text; own(dl);
       let np;
       if (top && top.nodeName === 'P' && !top.classList.contains('ayah')) { // the text after the cursor goes under the line
         const r = sel.getRangeAt(0).cloneRange(); r.collapse(true);
@@ -1320,6 +1377,7 @@ function wrPalHTML(k) {
     return `<div class="wr-fn-row"><span class="wr-ayc-l">${lab}</span>${list.map(([v, n]) => `<button type="button" class="wr-thb${v === on ? ' on' : ''}" data-wfk="${key}" data-wfv="${v}"${v && key !== 'fns' ? ` data-${key}="${v}"` : ''}>${n}</button>`).join('')}</div>`;
   }).join('');
   if (k === 'bmk') return wrBmkPalHTML();
+  if (k === 'dline') return wrDlPalHTML();
   if (k === 'theme') {
     const on = wrThemeOf(), sh = wrSheetOf();
     return WR_THEMES.map(([v, n]) => `<button type="button" class="wr-thb${v === on ? ' on' : ''}" data-wtheme="${v}"${v ? ` data-th="${v}"` : ''}>${n}</button>`).join('')
@@ -1343,6 +1401,7 @@ function wrPal(k) {
   host.innerHTML = wrPalHTML(k);
   host.hidden = false;
   if (focus) $('wrFabMenu').hidden = true;
+  if (k === 'dline') wrDlPreview();
 }
 // what floats over the text closes (back, Escape, a tool used); true when something was open
 function wrPopsClose() {
@@ -1442,8 +1501,23 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (!wrState) return;
-  const t = e.target.closest('[data-wcmd], [data-wr], [data-wcolor], [data-whi], [data-wfont], [data-walign], [data-wlh], [data-wtbl], [data-wtm], [data-wtheme], [data-wsheet], [data-wpst], [data-wayc], [data-wfk], [data-wbmk], #wrBody sup.fn');
+  const t = e.target.closest('[data-wcmd], [data-wr], [data-wcolor], [data-whi], [data-wfont], [data-walign], [data-wlh], [data-wtbl], [data-wtm], [data-wtheme], [data-wsheet], [data-wpst], [data-wayc], [data-wfk], [data-wbmk], [data-wdl], #wrBody sup.fn');
   if (!t) return;
+  if (t.dataset.wdl === 'cal') { // (v208) the palette again in the other calendar, the number kept
+    try { localStorage.setItem('mahami-wrdlcal', t.dataset.v); } catch {}
+    const host = t.closest('#wrPal, #wrFloat'), n0 = ($('wrDlN') || {}).value;
+    if (host) { host.innerHTML = wrDlPalHTML(t.dataset.v, n0 && esc(n0)); wrDlPreview(); }
+    return;
+  }
+  if (t.dataset.wdl === 'x') { wrPopsClose(); wrBack(); return; }
+  if (t.dataset.wdl === 'go') {
+    const r = wrDlRead();
+    if (!r || r.err) { wrDlPreview(); return; }
+    wrState.dlGo = { text: r.text, num: r.n === wrDlNext() ? 0 : r.n };
+    try { wrCmd('dline'); } finally { wrState.dlGo = null; }
+    wrPopsClose();
+    return;
+  }
   if (t.dataset.wcmd) { const fab = t.closest('#wrFabMenu'); wrCmd(t.dataset.wcmd); if (fab && !t.dataset.wcmd.startsWith('pal:')) $('wrFabMenu').hidden = true; return; }
   // (v157, «اجعل مدخلات التحرير تبقى إذا ضغطتها … ليتسنى لي التنقل بينها»: a font, colour, highlight, alignment or spacing
   // palette stays open with the text still selected, to try one after another; the table's closes)
@@ -1826,7 +1900,7 @@ function wrDocx(b) {
         }).join('')}</w:tr>`).join('') + '</w:tbl><w:p><w:pPr><w:bidi/></w:pPr></w:p>';
     }
     if (N === 'P' && el.classList.contains('dline')) { // (v206) its number in maroon, a light bar, then the date in grey
-      const num = rawRun(wrNum(++dlN), `<w:b/><w:bCs/><w:color w:val="7F1D1D"/>${szv(38)}`) + rawRun('\u2003|\u2003', `<w:color w:val="D9B8B8"/>${szv(32)}`);
+      const num = rawRun(wrNum(wrDlShow(dlN = wrDlInc(dlN, el), el)), `<w:b/><w:bCs/><w:color w:val="7F1D1D"/>${szv(38)}`) + rawRun('\u2003|\u2003', `<w:color w:val="D9B8B8"/>${szv(32)}`);
       const pp = pprOf(el), ln = /<w:spacing ([^/]*)\/>/.exec(pp); // (one spacing: Word reads two as a broken file)
       return para('Normal', num + runs(el, { base: 30, color: '6B7280' }, ch), `<w:keepNext/><w:spacing w:before="240" w:after="60"${ln ? ` ${ln[1].trim()}` : ''}/>${pp.replace(/<w:spacing [^/]*\/>/, '')}`);
     }
@@ -2141,7 +2215,7 @@ async function wrPgLay(b, box, alive, upto) {
     body.append(h);
     for (const el of wrPgBlocks(ch.html, AYC)) {
       if (el.nodeName === 'DIV' && el.classList.contains('pgbreak')) { newPage(); continue; }
-      for (const d of [el, ...el.querySelectorAll('p.dline')]) if (d.nodeName === 'P' && d.classList.contains('dline')) d.dataset.n = wrNum(++dlN);
+      for (const d of [el, ...el.querySelectorAll('p.dline')]) if (d.nodeName === 'P' && d.classList.contains('dline')) d.dataset.n = wrNum(wrDlShow(dlN = wrDlInc(dlN, d), d));
       if (el.nodeName === 'HR') { const p = document.createElement('p'); p.className = 'wp-hr'; p.append(document.createElement('br')); place(p, ch, nums); continue; }
       if (el.nodeName === 'IMG') { const p = document.createElement('p'); p.append(el); place(p, ch, nums); continue; }
       if (el.nodeName === 'TABLE') { place(el, ch, nums); const p = document.createElement('p'); p.append(document.createElement('br')); place(p, ch, nums); continue; }
@@ -2294,7 +2368,7 @@ function wrPaperSet(on, keep) {
     for (const x of body.querySelectorAll('.pgbreak')) x.style.marginBottom = ''; // (v200: the room under a new page is the sheets')
     sc.prepend(body, notes);
     pp.remove();
-    for (const n of notes.querySelectorAll('.wr-note')) n.style.top = '';
+    for (const n of notes.querySelectorAll('.wr-note')) { n.style.top = ''; n.style.clipPath = ''; n.classList.remove('wrp-cut'); }
     d.classList.remove('wr-paper', 'wr-zbig');
     sc.style.removeProperty('--wp-lh'); sc.style.removeProperty('--wp-l1');
     wrBmkPaint(); wrAycPaint(); wrFnhPaint(); // (v198) moving the text and footnotes empties what was painted over them
@@ -2382,6 +2456,13 @@ document.addEventListener('pointerup', (e) => {
     if (last) wrCaretEnd(last);
   }
 });
+// (v208) a touch on what a footnote shows on the sheet it goes on to: the footnote itself, its end, to write in
+document.addEventListener('pointerup', (e) => {
+  const cp = wrState && e.target.closest && e.target.closest('#wrConts .wr-note');
+  if (!cp) return;
+  const ed = $('wrNotes').querySelector(`.wr-fn-ed[data-fn="${cp.dataset.cfn}"]`);
+  if (ed) { ed.focus({ preventScroll: true }); wrCaretEnd(ed); }
+});
 function wrPaperSoon() { if (!wrPaperIs()) return; clearTimeout(wrPaperT); wrPaperT = setTimeout(() => wrPaperLay(), 90); }
 // where each sheet ends: the footnotes of its marks at its foot, the room they take off its text, again until it holds
 function wrPaperLay(now) {
@@ -2405,6 +2486,18 @@ function wrPaperLay(now) {
   const boxes = {}; for (const n of notes.querySelectorAll('.wr-note')) { const ed = n.querySelector('.wr-fn-ed'); if (ed) boxes[ed.dataset.fn] = n; }
   const k = scale();
   const nh = {}; for (const id of ids) nh[id] = boxes[id] ? boxes[id].getBoundingClientRect().height / k : 0;
+  // (v208) each footnote's lines' feet under its top, where it may be cut between two sheets
+  const nl = {};
+  for (const id of ids) {
+    const bx = boxes[id]; if (!bx) continue;
+    bx.style.clipPath = ''; bx.classList.remove('wrp-cut');
+    const t0 = bx.getBoundingClientRect().top, ys = [], w = document.createTreeWalker(bx.querySelector('.wr-fn-ed') || bx, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { const rg = document.createRange(); rg.selectNodeContents(w.currentNode); for (const r of rg.getClientRects()) if (r.height >= 1) ys.push((r.bottom - t0) / k); }
+    ys.sort((a, b) => a - b);
+    const out = []; for (const y of ys) { if (out.length && y - out[out.length - 1] < 4) out[out.length - 1] = Math.max(out[out.length - 1], y); else out.push(y); }
+    if (out.length) out[out.length - 1] = nh[id]; else out.push(nh[id]);
+    nl[id] = out;
+  }
   let foot = [], n = 1, at = {};
   // (v207) each float as tall as it takes for its foot to fall where it is meant to, on the grid the zoomed page is laid
   // out on (a 64th of a point): each one rounded there by itself, the sheets' words came a little lower on each sheet,
@@ -2426,8 +2519,8 @@ function wrPaperLay(now) {
   // whose words still run under its footnotes is set again, the sheets after it guessed again from it. (It was every
   // sheet a mark had stood on in any round, begun from the last layout's rooms: rooms stayed on sheets their marks had
   // left, and after some writing the sheets emptied, a paragraph alone on each, or the words ran under the footnotes.)
-  const tried = [], fixed = [];
-  let real = [], last = 1;
+  const tried = [], fixed = [], CAP0 = CH - 3 * one * 21.333;
+  let real = [], last = 1, own = [], cins = [];
   const read = () => {
     build();
     const top = flow.getBoundingClientRect().top;
@@ -2439,11 +2532,20 @@ function wrPaperLay(now) {
       at[m.dataset.fn] = Math.min(pages - 1, Math.max(0, Math.floor(y / STEP)));
     }
     last = pages;
-    real = new Array(last).fill(0);
-    for (const id of Object.keys(at)) real[at[id]] += nh[id] || 0;
-    for (let i = 0; i < last; i++) if (real[i]) real[i] += SEP;
+    // (v208) each sheet's least room: what went on to it from the sheet before, and its marks' footnotes, the last of
+    // them its first line at least; what its room does not hold goes on (`cins`)
+    own = Array.from({ length: last }, () => []);
+    for (const id of ids) if (at[id] != null) own[at[id]].push(id);
+    real = new Array(last).fill(0); cins = [];
+    let cin = [];
+    for (let i = 0; i < last; i++) {
+      cins[i] = cin;
+      const seq = wrFnSeq(cin, own[i]);
+      real[i] = Math.min(CAP0, wrFnMin(seq, nh, nl, SEP, CAP0));
+      cin = wrFnCut(seq, Math.max(Math.min(foot[i] || 0, CAP0), real[i]), nh, nl, SEP).rest;
+    }
   };
-  const d0 = wrState.pd0 || (wrState.pd0 = {}), us = wrPaperUnits(body, flow, k, nh, SEP, CH - 3 * one * 21.333, d0), guess = (pre) => wrPaperGuess(us, pre, STEP, CH, nh, SEP, CH - 3 * one * 21.333);
+  const d0 = wrState.pd0 || (wrState.pd0 = {}), us = wrPaperUnits(body, flow, k, nh, SEP, CH - 3 * one * 21.333, d0), guess = (pre) => wrPaperGuess(us, pre, STEP, CH, nh, SEP, CH - 3 * one * 21.333, nl);
   foot = guess([]);
   // (a picture or a table taller than a sheet goes under every sheet added for it: the sheets stop a few past the guess)
   const lim = Math.max(1, foot.length) + 3, grow = () => { while (last > n && n < lim) { n = Math.min(last, lim); read(); } };
@@ -2476,7 +2578,7 @@ function wrPaperLay(now) {
     for (let v = a; v < b; v++) col.push(Object.assign({}, lv[v], { t: lv[v].t - j * STEP, b: lv[v].b - j * STEP }, lv[v].nt != null ? { nt: lv[v].nt - j * STEP } : null));
     const d = col[col.length - 1].b - us[b - 1].b; // (the units after it as in one column: the same, once laid out)
     for (let v = b; v < us.length && v < b + 400; v++) col.push(Object.assign({}, us[v], { t: us[v].t + d, b: us[v].b + d }, us[v].nt != null ? { nt: us[v].nt + d } : null));
-    const w = wrPaperGuess(col, [], STEP, CH, nh, SEP, CAP)[0] || 0;
+    const w = wrPaperGuess(col, [], STEP, CH, nh, SEP, CAP, nl, cins[j] || [])[0] || 0;
     // (the lines a room holds there, as the sheets lay them: a room off by a little that holds the same lines is let be)
     const held = (r) => { let v = 1; while (v < col.length && !col[v - 1].brk && col[v].b <= CH - Math.min(r, CAP) + 0.5) v++; return v; };
     return { w, same: held(w) === held(foot[j] || 0) };
@@ -2504,23 +2606,46 @@ function wrPaperLay(now) {
   }
   foot.length = Math.min(last, lim); // (the sheets the words reach)
   n = foot.length; build(false);
+  // (v208) each sheet's footnotes: what went on to it, then its marks', as much as its room holds, the rest on the next
+  // sheet (and on sheets of their own after the last): the footnote itself where it begins, cut under its last line
+  // there; a copy of it on each sheet it goes on to, moved up by what was shown before (only to be seen: it is written in
+  // where it begins, and shows whole while written in)
+  const parts = [], shownH = [];
+  { let cin = [];
+    for (let i = 0; i < n || (cin.length && i < n + 20); i++) {
+      const seq = wrFnSeq(cin, i < n ? own[i] || [] : []);
+      if (!seq.length) { shownH[i] = 0; cin = []; continue; }
+      const room = i < n ? Math.max(Math.min(foot[i] || 0, CAP0), real[i] || 0) : CH, c = wrFnCut(seq, room, nh, nl, SEP);
+      let y = 0; parts[i] = [];
+      seq.forEach((s, q) => { if (c.shown[q] > 0) { parts[i].push({ id: s.id, off: s.off, h: c.shown[q], y }); y += c.shown[q]; } });
+      shownH[i] = y ? y + SEP : 0;
+      cin = c.rest;
+    } }
+  const N = Math.max(n, shownH.length);
   // the sheets, their numbers, the line over their footnotes; and each footnote at the foot of its sheet
   const from = wrState.pgFrom || 0;
-  pp.style.height = `${n * STEP - WRP.G - 2 * WP.M}px`;
+  pp.style.height = `${N * STEP - WRP.G - 2 * WP.M}px`;
   let sh = '';
-  for (let i = 0; i < n; i++) {
-    const f = Math.min(real[i] || 0, CH - 3 * one * 21.333);
+  for (let i = 0; i < N; i++) {
+    const f = shownH[i] || 0;
     sh += `<div class="wrp-sheet" style="top:${i * STEP}px">${hd && i ? `<i class="wrp-hd">${hd}</i>` : ''}${f ? `<i class="wrp-sep" style="top:${WP.M + CH - f + one * 10.67}px"></i>` : ''}${from ? `<b class="wrp-no">${wrNum(from + i + 1)}</b>` : ''}</div>`;
   }
   sheets.innerHTML = sh;
-  const y0 = {};
-  for (const id of ids) {
-    const b = boxes[id]; if (!b) continue;
-    const pg = at[id] || 0, f = Math.min(real[pg] || 0, CH - 3 * one * 21.333);
-    if (y0[pg] == null) y0[pg] = WP.M + pg * STEP + CH - f + SEP;
-    b.style.top = `${y0[pg]}px`;
-    y0[pg] += nh[id];
+  let conts = $('wrConts');
+  if (!conts) { conts = document.createElement('div'); conts.id = 'wrConts'; conts.className = 'wr-notes wrp-conts'; conts.setAttribute('aria-hidden', 'true'); pp.append(conts); }
+  conts.replaceChildren();
+  for (let i = 0; i < N; i++) for (const x of parts[i] || []) {
+    const b = boxes[x.id]; if (!b) continue;
+    const y = WP.M + i * STEP + CH - shownH[i] + SEP + x.y - x.off, low = Math.max(0, nh[x.id] - x.off - x.h);
+    const clip = x.off || low > 0.5 ? `inset(${x.off}px 0 ${low}px 0)` : '';
+    if (!x.off) { b.style.top = `${y}px`; b.style.clipPath = clip; b.classList.toggle('wrp-cut', !!clip); continue; }
+    const cp = b.cloneNode(true);
+    cp.classList.remove('wrp-cut');
+    for (const e of cp.querySelectorAll('[data-wr], [data-fn], [contenteditable], [id]')) { e.removeAttribute('data-wr'); e.removeAttribute('data-fn'); e.removeAttribute('contenteditable'); e.removeAttribute('id'); }
+    cp.style.top = `${y}px`; cp.style.clipPath = clip; cp.dataset.cfn = x.id;
+    conts.append(cp);
   }
+  if (conts.childElementCount) wrFnhPaint();
   wrBmkPaint();
 }
 
@@ -2571,37 +2696,78 @@ function wrPaperMeasure(body, flow, k, d0 = {}) {
   }
   return us;
 }
-function wrPaperGuess(us, pre, STEP, CH, nh, SEP, CAP) {
-  const foot = [], need = (ids) => { let r = 0; for (const id of ids) r += nh[id] || 0; return r ? r + SEP : 0; };
-  let u = 0, off = 0;
+// (v208, his choice «أ: نعم، اقسمها كوورد») the footnotes a sheet holds, as Word sets them: what went on from the sheet
+// before (each {id, off}: the height of it shown before), then its marks'; all but the last whole, of the last its first
+// line at least (the line of its mark stays where it is); what its room does not hold goes on to the next sheet's foot.
+// «nl»: each footnote's lines' feet, under its top (where it is cut: a whole line)
+const wrFnSeq = (cin, ids) => [...cin, ...ids.map((id) => ({ id, off: 0 }))];
+const wrFnLeft = (s, nh) => Math.max(0, (nh[s.id] || 0) - s.off);
+function wrFnNeed(seq, nh, SEP) { let r = 0; for (const s of seq) r += wrFnLeft(s, nh); return r ? r + SEP : 0; }
+function wrFnLeast(seq, nh, nl, SEP) {
+  if (!seq.length) return 0;
+  let r = 0; for (let i = 0; i < seq.length - 1; i++) r += wrFnLeft(seq[i], nh);
+  const s = seq[seq.length - 1], y = (nl[s.id] || []).find((v) => v > s.off + 0.5);
+  return r + (y != null ? Math.min(y, nh[s.id] || 0) - s.off : wrFnLeft(s, nh)) + SEP;
+}
+// (the least room, a footnote before the last taller than «cap»: up to the last footnote whose first line fits, the next
+// marks' going on; never fewer than «must» of them)
+function wrFnMin(seq, nh, nl, SEP, cap, must = 1) {
+  let q = seq.length, a = wrFnLeast(seq, nh, nl, SEP);
+  while (a > cap && q > must) a = wrFnLeast(seq.slice(0, --q), nh, nl, SEP);
+  return a;
+}
+// what a room shows of each (`shown`, by the seq's order) and what goes on ([] when it holds them all)
+function wrFnCut(seq, room, nh, nl, SEP) {
+  let a = room - SEP; const shown = [], rest = [];
+  for (const s of seq) {
+    const h = wrFnLeft(s, nh);
+    if (rest.length) { shown.push(0); rest.push(s); continue; }
+    if (h <= a + 0.5) { shown.push(h); a -= h; continue; }
+    let got = 0; for (const y of nl[s.id] || []) if (y > s.off + 0.5 && y - s.off <= a + 0.5) got = Math.min(y, nh[s.id] || 0) - s.off;
+    shown.push(got); a -= got; rest.push({ id: s.id, off: s.off + got });
+  }
+  return { shown, rest };
+}
+function wrPaperGuess(us, pre, STEP, CH, nh, SEP, CAP, nl = {}, cin0 = []) {
+  const foot = [], need = (ids) => wrFnNeed(wrFnSeq(cin, ids), nh, SEP), least = (ids) => wrFnLeast(wrFnSeq(cin, ids), nh, nl, SEP);
+  // (v208) a line with a mark stays if its footnote's first line fits under it (the rest goes on); a line without one
+  // only if all the footnotes there fit still (as Word: the words do not push a footnote on, a mark's footnote does)
+  // (a footnote before it in the line taller than the room: the line stays with that one's first line, the next mark's goes on)
+  const req = (ids, x) => (x.ids.length ? wrFnMin(wrFnSeq(cin, [...ids, ...x.ids]), nh, nl, SEP, CAP, cin.length + ids.length + 1) : Math.min(CAP, need(ids)));
+  let u = 0, off = 0, cin = cin0;
   for (let i = 0; u < us.length && i < 400; i++) {
     // as Word: the lines it holds with their marks' footnotes under them; the room the first line it does not hold
     // would leave stays empty, so that line goes on (a sheet already found keeps its room)
     const ids = [], nids = [], base = i * STEP, given = i < pre.length;
-    let v = u, o = off, f = given ? pre[i] : 0;
+    let v = u, o = off, f = given ? pre[i] : 0, rq = 0;
     for (; v < us.length; v++) {
       const x = us[v], y0 = x.t + o, y1 = x.b + o, first = v === u;
       if (!first) {
-        if (given ? y1 > base + CH - Math.min(f, CAP) - 0.5 : y1 > base + CH - Math.min(need([...ids, ...x.ids]), CAP) - 0.5) {
+        if (given ? y1 > base + CH - Math.min(f, CAP) - 0.5 : y1 > base + CH - req(ids, x) - 0.5) {
           // (v202) as Word: a heading is not left alone at the foot of a sheet, it goes on with its words
           let w = v;
           while (!given && w - 1 > u && us[w - 1].hd) w--;
           if (w < v && !us[w - 1].hd) { ids.length = nids[w - u]; v = w; }
           const z = us[v], z0 = z.t + o, z1 = z.b + o;
-          if (!given) f = Math.max(need(ids), Math.min(CAP, base + CH - (z0 + z1) / 2)); // (v205) to its middle: it goes on, a line a little taller than measured too (it was its foot)
+          if (!given) f = Math.max(nids[w - u] === ids.length && w === v ? rq : Math.min(CAP, need(ids)), Math.min(CAP, base + CH - (z0 + z1) / 2)); // (v205) to its middle: it goes on, a line a little taller than measured too (it was its foot)
           o += (i + 1) * STEP - z0; break;
         }
       }
+      if (!given) rq = req(ids, x);
       nids[v - u] = ids.length; ids.push(...x.ids);
       // (v207) the block after it at the next sheet's top, as the room under it sets it (`wrPaperBreaks`), its first line
       // a little under it: the line's top there was the sheet's, a few points too high, and the sheets after it, guessed
       // a line off, were set again one by one, each layout (a long chapter slow to open and to write in)
       if (x.brk && !(first && x.brk.previousElementSibling)) { v++; if (v < us.length) o += (i + 1) * STEP - (Math.min(us[v].t, x.nt != null ? x.nt : us[v].t) + o); break; }
     }
-    if (!given && v >= us.length) f = need(ids);
-    if (!given && v < us.length && us[v - 1] && us[v - 1].brk) f = need(ids);
-    foot[i] = f; u = v; off = o;
+    // (v208) the sheet's last line: its footnotes under it, what they do not hold going on
+    const low = () => Math.max(rq, Math.min(CAP, need(ids), base + CH - (us[v - 1].b + o) - 0.5));
+    if (!given && v >= us.length) f = low();
+    if (!given && v < us.length && us[v - 1] && us[v - 1].brk) f = low();
+    foot[i] = f; (foot.cin = foot.cin || [])[i] = cin; u = v; off = o;
+    cin = wrFnCut(wrFnSeq(cin, ids), Math.max(Math.min(f, CAP), least(ids)), nh, nl, SEP).rest;
   }
+  foot.rest = cin; // (after the last sheet: footnotes going on to sheets of their own)
   return foot;
 }
 
