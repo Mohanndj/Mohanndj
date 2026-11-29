@@ -2396,18 +2396,28 @@ function wrPaperLay(now) {
   const hd = wrHeadHTML(pst, wrState.book.title || 'كتاب بلا عنوان', wrChParts($('wrTitle').value, ci, pst).t);
   const fresh = (pp.dataset.w || '') !== String(WP.W);
   pp.dataset.w = String(WP.W);
-  const scale = () => pp.getBoundingClientRect().width / WP.W || 1;
+  // (v207) the zoom it is laid out at, as set: the sheet's width on the screen is rounded (to a 64th of a point), and the
+  // scale read from it was off by as much: every place read from it a little more off on each sheet down the chapter,
+  // some points far down, lines a hair from a sheet's foot guessed on the wrong side of it and the sheets after them set
+  // again one by one (a long chapter slow to open and to write in; «صفحة جديدة» brought it about there)
+  const scale = () => { const w = pp.getBoundingClientRect().width / WP.W || 1, z = parseFloat(pp.style.zoom) || 1; return Math.abs(w - z) < 0.01 ? z : w; };
   const ids = [...body.querySelectorAll('sup.fn')].map((m) => m.dataset.fn);
   const boxes = {}; for (const n of notes.querySelectorAll('.wr-note')) { const ed = n.querySelector('.wr-fn-ed'); if (ed) boxes[ed.dataset.fn] = n; }
   const k = scale();
   const nh = {}; for (const id of ids) nh[id] = boxes[id] ? boxes[id].getBoundingClientRect().height / k : 0;
   let foot = [], n = 1, at = {};
+  // (v207) each float as tall as it takes for its foot to fall where it is meant to, on the grid the zoomed page is laid
+  // out on (a 64th of a point): each one rounded there by itself, the sheets' words came a little lower on each sheet,
+  // some points by the hundredth, and lines a hair from a sheet's foot were guessed on the wrong side of it, the sheets
+  // after them set again one by one (a long chapter slow to open and to write in, «صفحة جديدة» moving them there)
+  const zg = 64 * k, snap = (y) => Math.round(y * zg) / zg;
+  const tall = (y0, y1) => `${snap(y1) - snap(y0) + 1 / (512 * k)}px`;
   const build = (trail = true) => {
     let h = '';
     for (let i = 0; i < n; i++) {
-      const f = Math.min(foot[i] || 0, CH - 3 * one * 21.333);
-      h += `<div class="wrp-push" style="height:${CH - f}px"></div>`;
-      if (trail || i < n - 1) h += `<div class="wrp-gap" style="height:${f + 2 * WP.M + WRP.G}px"></div>`; // (while laid out, one after the last sheet too: words past it are counted on a sheet of their own)
+      const f = Math.min(foot[i] || 0, CH - 3 * one * 21.333), y = i * STEP;
+      h += `<div class="wrp-push" style="height:${tall(y, y + CH - f)}"></div>`;
+      if (trail || i < n - 1) h += `<div class="wrp-gap" style="height:${tall(y + CH - f, y + STEP)}"></div>`; // (while laid out, one after the last sheet too: words past it are counted on a sheet of their own)
     }
     flow.innerHTML = h;
     wrPaperBreaks(body, flow, k, STEP);
@@ -2433,11 +2443,24 @@ function wrPaperLay(now) {
     for (const id of Object.keys(at)) real[at[id]] += nh[id] || 0;
     for (let i = 0; i < last; i++) if (real[i]) real[i] += SEP;
   };
-  const us = wrPaperUnits(body, flow, k, nh, SEP, CH - 3 * one * 21.333), guess = (pre) => wrPaperGuess(us, pre, STEP, CH, nh, SEP, CH - 3 * one * 21.333);
+  const d0 = wrState.pd0 || (wrState.pd0 = {}), us = wrPaperUnits(body, flow, k, nh, SEP, CH - 3 * one * 21.333, d0), guess = (pre) => wrPaperGuess(us, pre, STEP, CH, nh, SEP, CH - 3 * one * 21.333);
   foot = guess([]);
   // (a picture or a table taller than a sheet goes under every sheet added for it: the sheets stop a few past the guess)
   const lim = Math.max(1, foot.length) + 3, grow = () => { while (last > n && n < lim) { n = Math.min(last, lim); read(); } };
   n = Math.max(1, foot.length); read(); grow();
+  // (v207) a line's measured top is a point or two from its line box's (the font's height in it): where the sheets set
+  // a sheet's first line, its line box at the sheet's top, tells how far, for each line height (found on opening a
+  // chapter, and read again on each layout). The lines are read in their line boxes' place, and the guess again if the shift was not known: a line a
+  // hair from a sheet's foot was guessed on the wrong side of it, the sheets after it set again one by one
+  { const lv = wrPaperMeasure(body, flow, k, d0), got = {}; let pi = 0;
+    for (let v = 1; v < lv.length; v++) { const pg = Math.floor((lv[v].t + 4) / STEP); if (pg === pi) continue; pi = pg; if (lv[v - 1].brk || !lv[v].lk || lv[v].ids.length) continue; (got[lv[v].lk] = got[lv[v].lk] || []).push(lv[v].t - pg * STEP); }
+    const add = {};
+    for (const key of Object.keys(got)) { const a = got[key].sort((x, y) => x - y), m = a[a.length >> 1]; if (Math.abs(m) > 0.1 && Math.abs((d0[key] || 0) + m) < 8) add[key] = m; }
+    if (Object.keys(add).length) {
+      for (const key of Object.keys(add)) d0[key] = (d0[key] || 0) + add[key];
+      for (const u of us) if (add[u.lk] != null) { u.t -= add[u.lk]; u.b -= add[u.lk]; }
+      foot = guess([]); n = Math.max(1, foot.length); read(); grow();
+    } }
   // (v205) then each sheet's room as Word finds it from its lines as they stand now, the lines after it coming on after
   // them in one column: those it holds stay, the first it does not hold goes on (a mark's line with its footnote, or a
   // heading with its words). It was set only when its words ran under its footnotes, and then to all its marks'
@@ -2450,9 +2473,9 @@ function wrPaperLay(now) {
     let b = a; while (b < lv.length && lv[b].t < j * STEP + CH) b++;
     if (a === b || b >= lv.length) return null; // (no lines on it, or none after it: as its marks need)
     const col = [];
-    for (let v = a; v < b; v++) col.push(Object.assign({}, lv[v], { t: lv[v].t - j * STEP, b: lv[v].b - j * STEP }));
+    for (let v = a; v < b; v++) col.push(Object.assign({}, lv[v], { t: lv[v].t - j * STEP, b: lv[v].b - j * STEP }, lv[v].nt != null ? { nt: lv[v].nt - j * STEP } : null));
     const d = col[col.length - 1].b - us[b - 1].b; // (the units after it as in one column: the same, once laid out)
-    for (let v = b; v < us.length && v < b + 400; v++) col.push(Object.assign({}, us[v], { t: us[v].t + d, b: us[v].b + d }));
+    for (let v = b; v < us.length && v < b + 400; v++) col.push(Object.assign({}, us[v], { t: us[v].t + d, b: us[v].b + d }, us[v].nt != null ? { nt: us[v].nt + d } : null));
     const w = wrPaperGuess(col, [], STEP, CH, nh, SEP, CAP)[0] || 0;
     // (the lines a room holds there, as the sheets lay them: a room off by a little that holds the same lines is let be)
     const held = (r) => { let v = 1; while (v < col.length && !col[v - 1].brk && col[v].b <= CH - Math.min(r, CAP) + 0.5) v++; return v; };
@@ -2460,7 +2483,7 @@ function wrPaperLay(now) {
   };
   let from0 = 0; // (the sheets before the one last set keep their rooms, so their lines: they are not looked at again)
   for (let round = 0; round < 6 + 3 * lim; round++) {
-    const lv = wrPaperMeasure(body, flow, k), same = lv.length === us.length;
+    const lv = wrPaperMeasure(body, flow, k, d0), same = lv.length === us.length;
     let j = -1, want = 0;
     for (let i = from0; i < Math.min(last, lim); i++) {
       if (fixed[i]) continue;
@@ -2505,7 +2528,7 @@ function wrPaperLay(now) {
 // the words laid out once in one column (`wrPaperUnits`: their lines, a table, a picture, a new page), each line that
 // the sheet's foot (its footnotes' room) does not hold going on to the next sheet's top, as the column of floats does;
 // sheet by sheet. The sheets already found (`pre`) keep their rooms.
-function wrPaperUnits(body, flow, k, nh = {}, SEP = 0, CAP = 1e9) {
+function wrPaperUnits(body, flow, k, nh = {}, SEP = 0, CAP = 1e9, d0 = {}) {
   flow.innerHTML = '';
   for (const x of body.querySelectorAll('.pgbreak')) x.style.marginBottom = '';
   // (v203) a table goes on row by row, as Word's (each row its own box between the sheets; a whole table taller than a
@@ -2516,10 +2539,10 @@ function wrPaperUnits(body, flow, k, nh = {}, SEP = 0, CAP = 1e9) {
   const room = (tr) => { let f = 0; for (const m of tr.querySelectorAll('sup.fn')) f += nh[m.dataset.fn] || 0; return WP.H - 2 * WP.M - (f ? Math.min(f + SEP, CAP) : 0); }; // (its footnotes' room under it too)
   const tall = rows.filter((tr) => tr.getBoundingClientRect().height / k > room(tr) - 2);
   for (const tr of tall) tr.classList.add('wrp-tall');
-  return wrPaperMeasure(body, flow, k);
+  return wrPaperMeasure(body, flow, k, d0);
 }
 // (v205) the words' units where they stand now: in one column (above), or on the sheets as laid out (`wrPaperLay`)
-function wrPaperMeasure(body, flow, k) {
+function wrPaperMeasure(body, flow, k, d0 = {}) {
   const top = flow.getBoundingClientRect().top, rs = [], lhs = new Map();
   const lh = (el) => { if (!lhs.has(el)) lhs.set(el, parseFloat(getComputedStyle(el).lineHeight) || 0); return lhs.get(el); };
   const add = (t, b, o) => rs.push(Object.assign({ t: (t - top) / k, b: (b - top) / k }, o));
@@ -2529,9 +2552,9 @@ function wrPaperMeasure(body, flow, k) {
     const rg = document.createRange(); rg.selectNodeContents(tw.currentNode);
     const h = lh(el.closest('p, li, td, th, h2, h3, blockquote, div') || el) * k;
     const hd = !!el.closest('h2, h3, p.dline') || null; // (v202) a heading's lines: it goes on with the words under it
-    for (const r of rg.getClientRects()) { if (r.height < 1) continue; const m = (r.top + r.bottom) / 2, hh = Math.max(h, r.height) / 2; add(m - hh, m + hh, hd && { hd }); }
+    for (const r of rg.getClientRects()) { if (r.height < 1) continue; const m = (r.top + r.bottom) / 2, hh = Math.max(h, r.height) / 2; const lk = Math.round(h / k * 100), dd = d0[lk] || 0; add(m - hh - dd * k, m + hh - dd * k, hd ? { hd, lk } : { lk }); }
   }
-  for (const x of body.querySelectorAll('img, tr, hr, .pgbreak')) { if (x.nodeName === 'TR' ? x.classList.contains('wrp-tall') : x.parentElement.closest('tr:not(.wrp-tall)')) continue; const r = x.getBoundingClientRect(); add(r.top, r.bottom, x.classList.contains('pgbreak') ? { brk: x } : null); }
+  for (const x of body.querySelectorAll('img, tr, hr, .pgbreak')) { if (x.nodeName === 'TR' ? x.classList.contains('wrp-tall') : x.parentElement.closest('tr:not(.wrp-tall)')) continue; const r = x.getBoundingClientRect(), nx = x.classList.contains('pgbreak') && x.nextElementSibling; add(r.top, r.bottom, x.classList.contains('pgbreak') ? { brk: x, nt: nx ? (nx.getBoundingClientRect().top - top) / k : null } : null); } // (v207: where the block after a new page begins, its line under its own top)
   for (const m of body.querySelectorAll('sup.fn')) { const r = m.getBoundingClientRect(); add(r.top, r.bottom, { id: m.dataset.fn }); }
   rs.sort((a, b) => a.t - b.t);
   const us = [];
@@ -2539,12 +2562,12 @@ function wrPaperMeasure(body, flow, k) {
     const u = us[us.length - 1];
     if (u && r.t < u.b - 2) {
       if (r.id) u.ids.push(r.id);
-      else if (u.mk) { u.t = r.t; u.b = r.b; u.mk = false; u.hd = !!r.hd; } // (a mark raised over its line's top: the line is the unit)
+      else if (u.mk) { u.t = r.t; u.b = r.b; u.mk = false; u.hd = !!r.hd; u.lk = r.lk || 0; } // (a mark raised over its line's top: the line is the unit)
       else { u.b = Math.max(u.b, r.b); u.hd = u.hd && !!r.hd; }
-      if (r.brk) u.brk = r.brk;
+      if (r.brk) { u.brk = r.brk; u.nt = r.nt; }
       continue;
     }
-    us.push({ t: r.t, b: r.b, ids: r.id ? [r.id] : [], brk: r.brk || null, mk: !!r.id, hd: !!r.hd });
+    us.push({ t: r.t, b: r.b, lk: r.lk || 0, ids: r.id ? [r.id] : [], brk: r.brk || null, nt: r.brk ? r.nt : null, mk: !!r.id, hd: !!r.hd });
   }
   return us;
 }
@@ -2570,7 +2593,10 @@ function wrPaperGuess(us, pre, STEP, CH, nh, SEP, CAP) {
         }
       }
       nids[v - u] = ids.length; ids.push(...x.ids);
-      if (x.brk && !(first && x.brk.previousElementSibling)) { v++; if (v < us.length) o += (i + 1) * STEP - (us[v].t + o); break; }
+      // (v207) the block after it at the next sheet's top, as the room under it sets it (`wrPaperBreaks`), its first line
+      // a little under it: the line's top there was the sheet's, a few points too high, and the sheets after it, guessed
+      // a line off, were set again one by one, each layout (a long chapter slow to open and to write in)
+      if (x.brk && !(first && x.brk.previousElementSibling)) { v++; if (v < us.length) o += (i + 1) * STEP - (Math.min(us[v].t, x.nt != null ? x.nt : us[v].t) + o); break; }
     }
     if (!given && v >= us.length) f = need(ids);
     if (!given && v < us.length && us[v - 1] && us[v - 1].brk) f = need(ids);
