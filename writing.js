@@ -49,13 +49,17 @@ function normalizeWChapter(c) {
   // (v186) a footnote with formatting (lists, bold, colour…) keeps it here; its words stay in «notes» for every other reader
   const nhtml = {};
   if (c.nhtml && typeof c.nhtml === 'object') for (const [k, v] of Object.entries(c.nhtml)) if (typeof v === 'string' && v && k in notes) nhtml[k] = v;
-  return { id: c.id || uid(), title: typeof c.title === 'string' ? c.title : '', html: typeof c.html === 'string' ? c.html : '', notes, nhtml, updated: Number(c.updated) || Date.now() };
+  return { id: c.id || uid(), title: typeof c.title === 'string' ? c.title : '', html: typeof c.html === 'string' ? c.html : '', notes, nhtml, updated: Number(c.updated) || Date.now(), ...(c.main === true ? { main: true } : {}) };
 }
 function normalizeWBook(b) {
   b = b && typeof b === 'object' ? b : {};
   const kind = WR_KINDS[b.kind] ? b.kind : 'book';
   const chapters = (Array.isArray(b.chapters) ? b.chapters : []).map(normalizeWChapter);
   if (kind !== 'book' && !chapters.length) chapters.push(normalizeWChapter({})); // (an article or a post is one text)
+  // (v210) one merged book at most, the first chapter
+  const mi = kind === 'book' ? chapters.findIndex((c) => c.main) : -1;
+  if (mi > 0) chapters.unshift(chapters.splice(mi, 1)[0]);
+  chapters.forEach((c, i) => { if (c.main && (i || mi < 0)) delete c.main; });
   return { id: b.id || uid(), kind, title: typeof b.title === 'string' ? b.title : '', status: b.status === 'pub' ? 'pub' : 'draft', ayc: WR_AYC[b.ayc] ? b.ayc : '', fnc: WR_FNC[b.fnc] ? b.fnc : '', fnb: WR_FNB[b.fnb] ? b.fnb : '', fnh: WR_FNH[b.fnh] ? b.fnh : '', fns: WR_FNS[b.fns] ? b.fns : '', pst: WR_PST[b.pst] ? b.pst : '', mark: wrMarkOk(b.mark), created: Number(b.created) || Date.now(), updated: Number(b.updated) || Date.now(), chapters };
 }
 // (v185) the bookmark of a book, «أعرف بها أين توقفت»: its chapter, where it stands in that chapter's text (counted in letters),
@@ -114,6 +118,19 @@ const WR_KINDS = {
   article: { tab: 'المقالات', one: 'مقالة', none: 'مقالة بلا عنوان', pub: 'منشورة' },
   post: { tab: 'المنشورات', one: 'منشور', none: 'منشور', pub: 'منشور ✓' },
 };
+// (v210, his words: «أريد فصول الكتاب تكون مدمجة ببعض… واجعل لي خيار دمج الفصل… والكتاب المجموع في الأعلى وما دمج
+// إليه لم يظهر خارجه»; and «ضع لي خانة أضع فيها عنوان وأختار هل هو فصل أم باب أم مسألة أم مبحث ويرتبها من الأكبر للأصغر
+// في الفهرس… وإن لم أضغط… بقيت داخل الكتاب»; his answers: four kinds, a parent picked for each, its title never repeated
+// in the text, باب and فصل from a new page, the footnotes from one on each page as Word): the merged book is a chapter
+// marked «main», always the first; a typed heading is an h2/h3 with its kind (data-hk), its own id (data-hid), the
+// heading it falls under (data-hp) and data-toc="0" when it stays out of the table of contents.
+const WR_HK = { bab: ['باب', 0], fasl: ['فصل', 1], mabhath: ['مبحث', 2], masala: ['مسألة', 3] };
+const WR_HID = /^[a-z0-9]{1,24}$/;
+const WR_MAIN = 'الكتاب مجموعاً';
+const wrMainOf = (b) => (b && b.chapters[0] && b.chapters[0].main ? b.chapters[0] : null);
+const wrOrd = (b, ci) => (wrMainOf(b) && ci > 0 ? ci - 1 : ci); // (a chapter's place among the chapters, the merged book left aside)
+const wrChName = (b, c) => (c.main ? WR_MAIN : c.title || `فصل ${wrNum(wrOrd(b, b.chapters.indexOf(c)) + 1)}`);
+const wrBrkHead = (el) => !!el && /^H[23]$/.test(el.nodeName) && (el.dataset.hk === 'bab' || el.dataset.hk === 'fasl'); // (from a new page)
 
 const wrUi = { list: null, loading: false, book: '', armed: '', find: '', imp: null, tab: (() => { try { const t = localStorage.getItem('mahami-wrtab'); return WR_KINDS[t] ? t : 'book'; } catch { return 'book'; } })() };
 const wrBook = (id) => (wrUi.list || []).find((b) => b.id === id);
@@ -240,6 +257,12 @@ function wrSafe(html) {
       const el = document.createElement(tag);
       if (tag === 'p' && n.classList.contains('ayah')) el.className = 'ayah';
       else if (tag === 'p' && n.classList.contains('dline')) { el.className = 'dline'; const v = Number(n.dataset.num); if (v >= 1 && v <= 99999) el.dataset.num = String(Math.round(v)); } // (v206: a dating line; v208: the number he chose)
+      else if ((tag === 'h2' || tag === 'h3') && WR_HK[n.dataset.hk]) { // (v210) a typed heading
+        el.dataset.hk = n.dataset.hk;
+        if (WR_HID.test(n.dataset.hid || '')) el.dataset.hid = n.dataset.hid;
+        if (WR_HID.test(n.dataset.hp || '')) el.dataset.hp = n.dataset.hp;
+        if (n.dataset.toc === '0') el.dataset.toc = '0';
+      }
       blockStyle(n, el);
       return kids(n, el);
     }
@@ -298,6 +321,77 @@ const wrChWords = (c) => wrWords(wrPlain(c.html));
 const wrBookWords = (b) => b.chapters.reduce((n, c) => n + wrChWords(c), 0);
 const wrNoteIds = (html) => { const t = document.createElement('template'); t.innerHTML = html || ''; return [...t.content.querySelectorAll('sup.fn')].map((s) => s.dataset.fn); };
 const wrNum = (n) => digitsOut(n);
+
+// (v210) the book's headings in its order: each chapter apart from the merged book, then the typed headings in it
+function wrHeads(b) {
+  const out = [];
+  b.chapters.forEach((c, ci) => {
+    if (!c.main) out.push({ ch: c.id, ci, k: 'ch', lv: 1, t: wrChName(b, c), hid: '', hp: '', toc: true });
+    const t = document.createElement('template'); t.innerHTML = c.html;
+    for (const h of t.content.querySelectorAll('h2[data-hk], h3[data-hk]')) {
+      if (WR_HK[h.dataset.hk]) out.push({ ch: c.id, ci, k: h.dataset.hk, lv: WR_HK[h.dataset.hk][1], t: h.textContent.replace(/\s+/g, ' ').trim(), hid: h.dataset.hid || '', hp: h.dataset.hp || '', toc: h.dataset.toc !== '0' });
+    }
+  });
+  return out;
+}
+// the table of contents: each heading under the one it falls under (the one picked; or, that one gone, the nearest larger
+// before it), children in the text's order; a heading left out of it gives its place to its children. [] while the book
+// has no typed heading in it (its Word file and PDF as before)
+function wrToc(b) {
+  const hs = wrHeads(b);
+  if (!hs.some((h) => h.k !== 'ch' && h.toc)) return [];
+  const byId = {}; for (const h of hs) if (h.hid && !byId[h.hid]) byId[h.hid] = h;
+  const up = new Map(), kids = new Map(), root = [];
+  let chRoot = null, before = [];
+  for (const h of hs) {
+    if (h.k === 'ch') { chRoot = h; before = []; root.push(h); continue; }
+    let p = h.hp && byId[h.hp] && byId[h.hp].lv < h.lv && byId[h.hp].ch === h.ch ? byId[h.hp] : null;
+    if (!p && h.hp) p = [...before].reverse().find((x) => x.lv < h.lv) || null;
+    if (!p && chRoot && chRoot.ch === h.ch) p = chRoot;
+    up.set(h, p);
+    before.push(h);
+    if (!h.toc) continue;
+    let d = p; while (d && !d.toc) d = up.get(d);
+    if (d) { if (!kids.has(d)) kids.set(d, []); kids.get(d).push(h); } else root.push(h);
+  }
+  const out = [];
+  const walk = (list, d) => { for (const h of list) { out.push({ t: h.t || WR_HK[h.k] && WR_HK[h.k][0] || '', k: h.k, ch: h.ch, ci: h.ci, hid: h.hid, d }); walk(kids.get(h) || [], d + 1); } };
+  walk(root, 0);
+  return out;
+}
+// a heading's page in the laid-out book (`wrPgLay`): its own, or its chapter's first
+const wrTocPage = (e, lay) => (!lay ? 0 : e.hid ? lay.hp[e.hid] || 0 : lay.starts[e.ci] != null ? lay.starts[e.ci] + 1 : 0);
+// (v210) «ادمجه»: the chapter's text and footnotes at the end of the merged book (made if there is none), under a «فصل»
+// heading of its title, falling under the last «باب» there; the chapter leaves the list
+function wrMerge(b, id) {
+  const c = b.chapters.find((x) => x.id === id);
+  if (!c || c.main) return;
+  let m = wrMainOf(b);
+  if (!m) { m = normalizeWChapter({ title: '', main: true }); b.chapters.unshift(m); }
+  const t = document.createElement('template'); t.innerHTML = m.html;
+  const babs = t.content.querySelectorAll('[data-hk="bab"][data-hid]');
+  const h = document.createElement('h2');
+  h.dataset.hk = 'fasl'; h.dataset.hid = uid();
+  if (babs.length) h.dataset.hp = babs[babs.length - 1].dataset.hid;
+  h.textContent = wrChName(b, c);
+  // (its smaller headings that fell under its own title fall under the new «فصل»)
+  const ct = document.createElement('template'); ct.innerHTML = c.html || '';
+  const own = new Set([...ct.content.querySelectorAll('[data-hid]')].map((x) => x.dataset.hid));
+  for (const x of ct.content.querySelectorAll('h2[data-hk], h3[data-hk]')) if (WR_HK[x.dataset.hk] && WR_HK[x.dataset.hk][1] > 1 && !own.has(x.dataset.hp || '')) x.dataset.hp = h.dataset.hid;
+  let html = ct.innerHTML;
+  for (const fid of Object.keys(c.notes)) {
+    let nid = fid;
+    if (fid in m.notes) { nid = uid(); html = html.split(`data-fn="${fid}"`).join(`data-fn="${nid}"`); }
+    m.notes[nid] = c.notes[fid];
+    if (c.nhtml && c.nhtml[fid]) m.nhtml[nid] = c.nhtml[fid];
+  }
+  const pre = t.content.textContent.length + h.textContent.length;
+  m.html = wrSafe(m.html + h.outerHTML + html);
+  m.updated = Date.now();
+  if (b.mark && b.mark.ch === c.id) b.mark = { ch: m.id, at: pre + b.mark.at, snip: b.mark.snip };
+  b.chapters = b.chapters.filter((x) => x !== c);
+  return m;
+}
 // (v206, his choice «ج: الاثنان معاً») the calm colours of books, and the ones he picked himself (this device)
 const WR_CALM = [['#7f1d1d', 'عنابي'], ['#1e3a5f', 'كحلي'], ['#7c4a1e', 'بني'], ['#5f6b2d', 'زيتوني'], ['#14532d', 'أخضر داكن'], ['#374151', 'رمادي فحمي']];
 function wrMyColors() { try { const v = JSON.parse(localStorage.getItem('mahami-wrcolors') || '[]'); return Array.isArray(v) ? v.filter((c) => /^#[0-9a-f]{6}$/.test(c)) : []; } catch { return []; } }
@@ -366,12 +460,151 @@ function wrDlPreview() {
   pv.append('سيظهر هكذا: ', b, r.text);
 }
 document.addEventListener('input', (e) => { if (wrState && e.target.closest && e.target.closest('#wrDlN, #wrDlD, #wrDlY')) wrDlPreview(); });
+document.addEventListener('keydown', (e) => { if (wrState && e.key === 'Enter' && e.target.id === 'wrHT') { e.preventDefault(); wrHdPut(); } }); // (v210)
+document.addEventListener('change', (e) => { if (wrState && wrState.hd && e.target.id === 'wrHUp') wrState.hd.upSet = true; });
 document.addEventListener('change', (e) => { if (wrState && e.target.id === 'wrDlM') wrDlPreview(); });
 
 // ---------- a footnote written with the text's own tools (v186, his words: «تحرير الهوامش من نفس محرر نص المتن») ----------
 // it keeps what the text keeps, less what Word cannot hold in a footnote: headings, a verse box, a quotation, a footnote,
 // a table, a picture, a page break and a line (their words stay, as plain lines)
-const WR_NOTE_NO = new Set(['h2', 'h3', 'ayah', 'dline', 'quote', 'note', 'pal:table', 'image', 'pgbreak', 'hr', 'stars']);
+// ---------- (v210) a typed heading: its title, its kind, the heading it falls under (the nearest larger before the
+// cursor, picked first; a «باب» falls under none) and «يظهر في الفهرس»; the heading the cursor is in is changed, a short
+// plain line becomes the heading, else it goes after the paragraph
+// (each heading its own id: one split in two by «Enter», or one without, gets a new one)
+function wrHkFix() {
+  const seen = new Set();
+  for (const h of $('wrBody').querySelectorAll('h2[data-hk], h3[data-hk]')) {
+    if (!h.dataset.hid || seen.has(h.dataset.hid)) h.dataset.hid = uid();
+    seen.add(h.dataset.hid);
+  }
+}
+const wrHkName = (k) => (WR_HK[k] ? WR_HK[k][0] : '');
+function wrHdUps(lv) {
+  const hd = wrState.hd, ref = hd.el || hd.top;
+  return [...$('wrBody').querySelectorAll('h2[data-hk][data-hid], h3[data-hk][data-hid]')].filter((h) => WR_HK[h.dataset.hk] && WR_HK[h.dataset.hk][1] < lv && h !== ref
+    && (!ref || (h.compareDocumentPosition(ref) & Node.DOCUMENT_POSITION_FOLLOWING)));
+}
+function wrHdStart() {
+  const body = $('wrBody'), sel = getSelection();
+  let top = sel.rangeCount && body.contains(sel.anchorNode) ? sel.anchorNode : null;
+  while (top && top.parentNode !== body) top = top.parentNode;
+  if (top && top.nodeType !== 1) top = null;
+  const el = top && /^H[23]$/.test(top.nodeName) && WR_HK[top.dataset.hk] ? top : null;
+  const txt = top ? top.textContent.replace(/\s+/g, ' ').trim() : '';
+  const conv = !el && top && top.nodeName === 'P' && !top.className && txt && txt.length <= 120 && !top.querySelector('img, table, sup.fn') ? top : null;
+  const prev = [...body.querySelectorAll('h2[data-hk], h3[data-hk]')].filter((h) => !top || h === top || (h.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
+  const said = !sel.isCollapsed ? String(sel).replace(/\s+/g, ' ').trim() : '';
+  wrState.hd = { top, el, conv, k: el ? el.dataset.hk : prev && WR_HK[prev.dataset.hk] ? prev.dataset.hk : 'bab', t: el || conv ? txt : said.length <= 120 ? said : '', toc: el ? el.dataset.toc !== '0' : true, hp: el ? el.dataset.hp || '' : null };
+}
+function wrHdPalHTML() {
+  const hd = wrState.hd, lv = WR_HK[hd.k][1];
+  const ups = lv ? wrHdUps(lv) : [];
+  const pick = hd.hp != null && (hd.hp === '' || ups.some((h) => h.dataset.hid === hd.hp)) ? hd.hp : ups.length ? ups[ups.length - 1].dataset.hid : '';
+  const under = ['', 'الباب', 'الفصل', 'المبحث'][lv];
+  return `<div class="wr-hd">
+    <label class="field wr-hd-t"><span>العنوان</span><input id="wrHT" value="${esc(hd.t)}" autocomplete="off" placeholder="اكتب العنوان" data-novoice></label>
+    <div class="wr-hd-row"><span class="wr-ayc-l">نوعه:</span>${Object.entries(WR_HK).map(([k, [n]]) => `<button type="button" class="wr-thb${k === hd.k ? ' on' : ''}" data-whk="${k}">${n}</button>`).join('')}</div>
+    ${lv ? `<label class="field wr-hd-up"><span>يندرج تحت ${under}</span><select id="wrHUp"><option value="">لا يندرج تحت شيء</option>${ups.map((h) => `<option value="${h.dataset.hid}"${h.dataset.hid === pick ? ' selected' : ''}>${wrHkName(h.dataset.hk)}: ${esc(h.textContent.replace(/\s+/g, ' ').trim().slice(0, 60))}</option>`).join('')}</select></label>` : '<p class="wr-hd-note">الباب أكبر العناوين: لا يندرج تحت شيء.</p>'}
+    <label class="wr-hd-toc"><input type="checkbox" id="wrHToc"${hd.toc ? ' checked' : ''}><span>يظهر في الفهرس</span></label>
+    <p class="wr-hd-note">${hd.el ? 'يتغيّر العنوان الذي فيه المؤشر.' : hd.conv ? 'يصير السطر الذي فيه المؤشر عنواناً.' : 'يُضاف العنوان بعد الفقرة التي فيها المؤشر.'}${lv < 2 ? ' ويبدأ من صفحة جديدة في «الورق» وPDF ووورد.' : ''}</p>
+    <div class="wr-hd-row"><button type="button" class="primary" data-whk="go">${hd.el ? 'احفظ العنوان' : 'ضع العنوان'}</button><button type="button" class="chip" data-whk="x">إلغاء</button></div>
+  </div>`;
+}
+// (the palette again for another kind, what was written in it kept)
+function wrHdKind(k, host) {
+  const hd = wrState.hd;
+  hd.t = ($('wrHT') || {}).value || hd.t; hd.toc = $('wrHToc') ? $('wrHToc').checked : hd.toc;
+  const up = $('wrHUp'); if (up && hd.upSet && WR_HK[k][1]) hd.hp = up.value; // (only the one he picked himself; else the nearest for the new kind)
+  hd.k = k;
+  host.innerHTML = wrHdPalHTML();
+}
+function wrHdPut() {
+  const hd = wrState.hd, t = ($('wrHT').value || '').replace(/\s+/g, ' ').trim();
+  if (!t) { toast('اكتب العنوان أولاً'); $('wrHT').focus(); return; }
+  const k = hd.k, up = $('wrHUp'), hp = WR_HK[k][1] && up ? up.value : '', toc = $('wrHToc').checked;
+  const body = $('wrBody');
+  wrPopsClose();
+  body.focus({ preventScroll: true });
+  wrMark();
+  const old = hd.el && hd.el.isConnected ? hd.el : hd.conv && hd.conv.isConnected ? hd.conv : null;
+  const h = document.createElement(WR_HK[k][1] < 2 ? 'h2' : 'h3');
+  h.dataset.hk = k; h.dataset.hid = hd.el && hd.el.dataset.hid ? hd.el.dataset.hid : uid();
+  if (hp) h.dataset.hp = hp;
+  if (!toc) h.dataset.toc = '0';
+  if (old && old.textContent.replace(/\s+/g, ' ').trim() === t) h.append(...old.childNodes); else h.textContent = t; // (its footnotes and formatting kept if its words are)
+  if (old) old.replaceWith(h);
+  else if (hd.top && hd.top.isConnected && hd.top.nodeName === 'P' && !hd.top.textContent.trim() && !hd.top.querySelector('img, table, sup.fn')) hd.top.replaceWith(h);
+  else if (hd.top && hd.top.isConnected) hd.top.after(h);
+  else body.append(h);
+  let np = h.nextElementSibling;
+  if (!old || !np) { if (!np || np.nodeName !== 'P' || np.textContent.trim()) { np = document.createElement('p'); np.append(document.createElement('br')); h.after(np); } }
+  const r = document.createRange();
+  if (old) { r.selectNodeContents(h); r.collapse(false); } else { r.setStart(np, 0); r.collapse(true); }
+  getSelection().removeAllRanges(); getSelection().addRange(r);
+  h.scrollIntoView({ block: 'nearest' });
+  wrRenumber(); wrDirty(); wrMark();
+  toast(`${old ? 'حُفظ' : 'وُضع'} العنوان: ${wrHkName(k)}${toc ? '' : '، ولا يظهر في الفهرس'}`);
+}
+
+// ---------- (v210) «الفهرس» in the editor: the book's table of contents, each heading going to its place
+function wrTocPalHTML() {
+  if (wrState.dirty) wrSaveNow();
+  const toc = wrToc(wrState.book), L = wrState.lay;
+  if (!toc.length) return '<p class="wr-hd-note">لا عناوين في الفهرس بعد. ضعها من أداة «باب/فصل…».</p>';
+  return `<div class="wr-toc">${toc.map((e) => { const n = wrTocPage(e, L); return `<button type="button" class="wr-toc-e${e.d ? '' : ' top'}" data-wtoc="${e.ch}" data-hid="${e.hid}" style="padding-inline-start:${10 + 16 * e.d}px"><span>${esc(e.t)}</span><small>${n ? wrNum(n) : ''}</small></button>`; }).join('')}</div>${L ? '' : '<p class="wr-hd-note">أرقام الصفحات تظهر بعد لحظات.</p>'}`;
+}
+function wrTocGo(ch, hid) {
+  wrPopsClose();
+  const go = () => {
+    const h = hid && $('wrBody').querySelector(`[data-hid="${hid}"]`);
+    if (!h) return;
+    $('wrBody').focus({ preventScroll: true }); wrCaretEnd(h);
+    h.scrollIntoView({ block: 'center' }); wrFlash(h);
+  };
+  if (ch !== wrState.ch.id) { wrSaveNow(); wrEdit(wrState.book, ch); if (!hid) return; setTimeout(go, 60); setTimeout(() => { const h = $('wrBody').querySelector(`[data-hid="${hid}"]`); if (h) h.scrollIntoView({ block: 'center' }); }, 700); }
+  else if (hid) go();
+  else $('wrScroll').scrollTop = 0; // (a chapter's own entry: its top)
+}
+
+// ---------- (v210) «صفحة X من N»: the book laid out out of sight once he stops writing (as its PDF), the page of the
+// block on the screen (or of the sheet, in «الورق»)
+let wrPgCountJob = 0, wrPgCountT = 0;
+function wrPgCountSoon(ms = 4000) {
+  clearTimeout(wrPgCountT);
+  if (wrState && wrState.book.kind === 'book') wrPgCountT = setTimeout(wrPgCount, ms);
+}
+async function wrPgCount() {
+  if (!wrState || wrState.book.kind !== 'book') return;
+  if (wrState.dirty) { wrPgCountSoon(); return; }
+  const job = ++wrPgCountJob, b = wrState.book;
+  const box = document.createElement('div'); box.className = 'wp-hold'; $('wrEditor').append(box);
+  try {
+    const r = await wrPgLay(b, box, () => job === wrPgCountJob && !!wrState && wrState.book === b);
+    if (!r || job !== wrPgCountJob || !wrState) return;
+    wrState.lay = { n: r.pages.length, rec: r.rec, hp: r.hp, starts: r.starts };
+    wrStatusPg();
+    for (const host of [$('wrPal'), $('wrFloat')]) if (host && !host.hidden && host.dataset.k === 'toc') host.innerHTML = wrTocPalHTML();
+  } catch {} finally { box.remove(); }
+}
+function wrPageAt() {
+  const L = wrState && wrState.lay;
+  if (!L) return '';
+  const ci = wrState.book.chapters.indexOf(wrState.ch), first = L.starts[ci] != null ? L.starts[ci] + 1 : 0;
+  const sc = $('wrScroll'), y = sc.getBoundingClientRect().top + sc.clientHeight / 3;
+  const at = (list) => { let lo = 0, hi = list.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].getBoundingClientRect().bottom < y) lo = m + 1; else hi = m; } return lo; };
+  let x = 0;
+  if (wrPaperIs()) {
+    const sh = [...$('wrSheets').children];
+    if (sh.length) x = (wrState.pgFrom || Math.max(0, first - 1)) + at(sh) + 1;
+  } else {
+    const kids = [...$('wrBody').children], rec = L.rec[wrState.ch.id] || [];
+    if (kids.length) for (let j = Math.min(at(kids), rec.length - 1); j >= 0; j--) if (rec[j]) { x = rec[j]; break; }
+  }
+  x = x || first;
+  return x ? `صفحة ${wrNum(Math.min(x, L.n))} من ${wrNum(L.n)}` : `الصفحات: ${wrNum(L.n)}`;
+}
+
+const WR_NOTE_NO = new Set(['h2', 'h3', 'pal:head', 'ayah', 'dline', 'quote', 'note', 'pal:table', 'image', 'pgbreak', 'hr', 'stars']);
 function wrNoteSafe(html) {
   const t = document.createElement('template');
   t.innerHTML = wrSafe(html);
@@ -475,19 +708,24 @@ function wrListHTML() {
 
 function wrBookHTML(b) {
   const notes = b.chapters.reduce((n, c) => n + wrNoteIds(c.html).length, 0);
-  const del = wrUi.armed === `b:${b.id}`, mk = wrMarkCh(b);
+  const del = wrUi.armed === `b:${b.id}`, mk = wrMarkCh(b), main = wrMainOf(b), list = b.chapters.filter((c) => !c.main);
   return `${moreCrumb()}
   <div class="crumbs"><button type="button" class="back" data-action="wr-list">${icon('back')} ${esc(pageName('writing'))}</button></div>
   <section class="panel">
     <div class="section-head"><h2>${esc(b.title || 'كتاب بلا عنوان')}</h2><button type="button" class="ghost sm" data-action="wr-rename">${icon('edit')} العنوان</button></div>
-    <p class="book-line">الفصول: ${b.chapters.length} | الكلمات: ${wrBookWords(b)} | الحواشي: ${notes}</p>
-    ${mk ? `<button type="button" class="wr-mk-go" data-action="wr-ch" data-v="${mk.id}"><span aria-hidden="true">🔖</span><span>علامتك: ${esc(mk.title || `فصل ${wrNum(b.chapters.indexOf(mk) + 1)}`)}</span><small>افتح عندها</small></button>` : ''}
-    ${b.chapters.length ? `<div class="wr-chs">${b.chapters.map((c, i) => `<div class="wr-ch">
-      <button type="button" class="wr-ch-open" data-action="wr-ch" data-v="${c.id}"><b>${mk === c ? '<span class="wr-mk-tag" aria-label="فيه علامتك">🔖</span> ' : ''}${esc(c.title || `فصل ${wrNum(i + 1)}`)}</b><small>الكلمات: ${wrChWords(c)}</small></button>
+    <p class="book-line">الفصول: ${list.length} | الكلمات: ${wrBookWords(b)} | الحواشي: ${notes}</p>
+    ${mk ? `<button type="button" class="wr-mk-go" data-action="wr-ch" data-v="${mk.id}"><span aria-hidden="true">🔖</span><span>علامتك: ${esc(wrChName(b, mk))}</span><small>افتح عندها</small></button>` : ''}
+    <div class="wr-main">
+      <button type="button" class="wr-ch-open" data-action="wr-main"><b>${mk && mk === main ? '<span class="wr-mk-tag" aria-label="فيه علامتك">🔖</span> ' : ''}📚 ${WR_MAIN}</b><small>${main && main.html ? `الكلمات: ${wrChWords(main)}` : 'لم تدمج فيه فصلاً بعد'}</small></button>
+      <p class="wr-main-tip">«ادمجه» بجانب الفصل ينقل نصه وحواشيه إلى آخره عنواناً من نوع «فصل»، ويختفي الفصل من القائمة.</p>
+    </div>
+    ${list.length ? `<div class="wr-chs">${list.map((c, i) => `<div class="wr-ch">
+      <button type="button" class="wr-ch-open" data-action="wr-ch" data-v="${c.id}"><b>${mk === c ? '<span class="wr-mk-tag" aria-label="فيه علامتك">🔖</span> ' : ''}${esc(wrChName(b, c))}</b><small>الكلمات: ${wrChWords(c)}</small></button>
       <button type="button" class="icon-btn" data-action="wr-up" data-v="${c.id}" aria-label="إلى الأعلى"${i ? '' : ' disabled'}>▲</button>
-      <button type="button" class="icon-btn" data-action="wr-down" data-v="${c.id}" aria-label="إلى الأسفل"${i < b.chapters.length - 1 ? '' : ' disabled'}>▼</button>
+      <button type="button" class="icon-btn" data-action="wr-down" data-v="${c.id}" aria-label="إلى الأسفل"${i < list.length - 1 ? '' : ' disabled'}>▼</button>
+      <button type="button" class="ghost sm wr-merge" data-action="wr-merge" data-v="${c.id}">${wrUi.armed === `m:${c.id}` ? 'متأكد؟' : 'ادمجه'}</button>
       <button type="button" class="ghost sm danger-text" data-action="wr-ch-del" data-v="${c.id}">${wrUi.armed === `c:${c.id}` ? 'متأكد؟' : 'حذف'}</button>
-    </div>`).join('')}</div>` : '<p class="note-text">لا فصول بعد.</p>'}
+    </div>`).join('')}</div>` : main ? '' : '<p class="note-text">لا فصول بعد.</p>'}
     <div class="btn-row"><button type="button" class="primary" data-action="wr-ch-new">${icon('plus')} فصل جديد</button>
       <button type="button" class="ghost" data-action="wr-docx"${b.chapters.length ? '' : ' disabled'}>${icon('sheet')} ملف وورد</button>
       <button type="button" class="ghost" data-action="wr-pdf"${b.chapters.length ? '' : ' disabled'}>📄 صفحات PDF</button></div>
@@ -505,10 +743,10 @@ function wrBookHTML(b) {
 const wrCount = (text, q) => { let n = 0, i = 0; if (!q) return 0; while ((i = text.indexOf(q, i)) !== -1) { n++; i += q.length; } return n; };
 function wrFindHTML(b) {
   const q = wrUi.find;
-  const hits = b.chapters.map((c, i) => ({ c, i, n: wrCount(wrPlain(c.html), q) + wrNoteIds(c.html).reduce((s, id) => s + wrCount(c.notes[id] || '', q), 0) })).filter((h) => h.n);
+  const hits = b.chapters.map((c) => ({ c, n: wrCount(wrPlain(c.html), q) + wrNoteIds(c.html).reduce((s, id) => s + wrCount(c.notes[id] || '', q), 0) })).filter((h) => h.n);
   if (!hits.length) return '<p class="note-text">لم يوجد في الكتاب.</p>';
   return `<p class="book-line">وُجد: ${hits.reduce((s, h) => s + h.n, 0)} مرة في ${hits.length} ${hits.length === 1 ? 'فصل' : 'فصول'}</p>
-  <div class="wr-chs">${hits.map((h) => `<button type="button" class="wr-ch-open" data-action="wr-ch" data-v="${h.c.id}" data-find="1"><b>${esc(h.c.title || `فصل ${wrNum(h.i + 1)}`)}</b><small>${h.n} مرة</small></button>`).join('')}</div>`;
+  <div class="wr-chs">${hits.map((h) => `<button type="button" class="wr-ch-open" data-action="wr-ch" data-v="${h.c.id}" data-find="1"><b>${esc(wrChName(b, h.c))}</b><small>${h.n} مرة</small></button>`).join('')}</div>`;
 }
 
 // an article's or a post's text to paste elsewhere: an article with its title, and its footnotes after it
@@ -555,7 +793,7 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-action^="wr-"]');
   if (!t) return;
   const a = t.dataset.action, v = t.dataset.v;
-  if (!['wr-ch-del', 'wr-book-del', 'wr-del'].includes(a)) wrUi.armed = '';
+  if (!['wr-ch-del', 'wr-book-del', 'wr-del', 'wr-merge'].includes(a)) wrUi.armed = '';
   if (a === 'wr-tab') { wrUi.tab = WR_KINDS[v] ? v : 'book'; try { localStorage.setItem('mahami-wrtab', wrUi.tab); } catch {} render(); return; }
   if (a === 'wr-cloud-set') { go('settings'); return; }
   if (a === 'wr-cloud-now') { WrCloud.soon(0); return; }
@@ -575,9 +813,16 @@ document.addEventListener('click', (e) => {
     const c = normalizeWChapter({ title: '' });
     b.chapters.push(c); wrSave(b); wrEdit(b, c.id);
   } else if (a === 'wr-ch') wrEdit(b, v, t.dataset.find ? wrUi.find : '');
-  else if (a === 'wr-up' || a === 'wr-down') {
+  else if (a === 'wr-main') { // (v210) the merged book: made (empty) if there is none yet
+    let m = wrMainOf(b);
+    if (!m) { m = normalizeWChapter({ title: '', main: true }); b.chapters.unshift(m); wrSave(b); }
+    wrEdit(b, m.id);
+  } else if (a === 'wr-merge') {
+    if (!wrArm(`m:${v}`)) return;
+    if (wrMerge(b, v)) { wrSave(b, 3000); render(); toast(`نُقل الفصل إلى «${WR_MAIN}»`); }
+  } else if (a === 'wr-up' || a === 'wr-down') {
     const i = b.chapters.findIndex((c) => c.id === v), j = a === 'wr-up' ? i - 1 : i + 1;
-    if (i < 0 || j < 0 || j >= b.chapters.length) return;
+    if (i < 0 || j < (wrMainOf(b) ? 1 : 0) || j >= b.chapters.length) return; // (the merged book stays first)
     [b.chapters[i], b.chapters[j]] = [b.chapters[j], b.chapters[i]];
     wrSave(b, 3000); render();
   } else if (a === 'wr-ch-del') {
@@ -600,7 +845,7 @@ const WR_SVG = {
 const wrSvg = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${WR_SVG[k]}</svg>`;
 // the tools: [command, its face, its name]; «pal:…» opens a palette under the bar (or above, in focus)
 const WR_TOOLS = [
-  ['h2', 'عنوان', 'عنوان'], ['h3', 'فرعي', 'عنوان فرعي'], ['p', 'نص', 'نص عادي'], '|',
+  ['h2', 'عنوان', 'عنوان'], ['h3', 'فرعي', 'عنوان فرعي'], ['p', 'نص', 'نص عادي'], ['pal:head', 'باب/فصل…', 'عنوان مصنّف: باب أو فصل أو مبحث أو مسألة'], '|',
   ['bold', '<b>غ</b>', 'غامق'], ['italic', '<i>م</i>', 'مائل'], ['underline', '<u>ت</u>', 'تسطير'], ['strike', '<s>ش</s>', 'شطب'], '|',
   ['pal:color', '<span class="tool-color">أ</span>', 'لون الخط'], ['pal:hi', '<span class="tool-hi">أ</span>', 'تظليل'], ['pal:font', 'الخط', 'نوع الخط'],
   ['bigger', 'أ+', 'كبّر النص المحدد'], ['smaller', 'أ−', 'صغّر النص المحدد'], '|',
@@ -613,7 +858,7 @@ const WR_TOOLS = [
 const wrToolBtn = ([c, face, name]) => `<button type="button" data-wcmd="${c}" aria-label="${name}" title="${name}">${face}</button>`;
 // in focus: what a selection needs (the bubble), and what needs none (the floating button)
 const WR_BUBBLE = ['bold', 'italic', 'underline', 'strike', 'pal:color', 'pal:hi', 'pal:font', 'bigger', 'smaller', 'clear'];
-const WR_FAB = ['h2', 'h3', 'p', 'ayah', 'quote', 'note', 'dline', 'ul', 'ol', 'pal:align', 'pal:lh', 'pal:table', 'image', 'pgbreak', 'hr', 'stars', 'undo', 'redo'];
+const WR_FAB = ['h2', 'h3', 'p', 'pal:head', 'ayah', 'quote', 'note', 'dline', 'ul', 'ol', 'pal:align', 'pal:lh', 'pal:table', 'image', 'pgbreak', 'hr', 'stars', 'undo', 'redo'];
 const wrTool = (c) => WR_TOOLS.find((t) => t[0] === c);
 function wrDialog() {
   let d = $('wrEditor');
@@ -627,6 +872,7 @@ function wrDialog() {
       <button type="button" class="icon-btn" data-wr="close" aria-label="رجوع وحفظ">${wrSvg('close')}</button>
       <input id="wrTitle" placeholder="عنوان الفصل" aria-label="العنوان" autocomplete="off">
       <button type="button" class="icon-btn" data-wr="copy" id="wrCopyBtn" aria-label="نسخ النص" hidden>${wrSvg('copy')}</button>
+      <button type="button" class="icon-btn wr-toc-btn" data-wr="toc" aria-label="الفهرس" title="الفهرس" hidden>📑</button>
       <button type="button" class="icon-btn wr-bmk-btn" data-wr="bmk" aria-label="علامة: أين توقفت" title="علامة: أين توقفت" hidden>🔖</button>
       <button type="button" class="icon-btn wr-paper-btn" data-wr="paper" aria-label="الكتابة في أوراق كالوورد" title="الكتابة في أوراق كالوورد" aria-pressed="false" hidden>📄</button>
       <button type="button" class="icon-btn wr-ayc-btn" data-wr="ayc" aria-label="لون الآيات" title="لون الآيات" hidden>﴿﴾</button>
@@ -655,13 +901,15 @@ function wrDialog() {
   <div class="wr-bubble" id="wrBubble" role="toolbar" aria-label="أدوات النص المحدد" hidden>${WR_BUBBLE.map((c) => wrToolBtn(wrTool(c))).join('')}</div>
   <button type="button" class="wr-fab" id="wrFab" data-wr="fab" aria-label="الأدوات">✎</button>
   <div class="wr-fabmenu" id="wrFabMenu" role="toolbar" aria-label="الأدوات" hidden>${WR_FAB.map((c) => wrToolBtn(wrTool(c))).join('')}
-    <button type="button" data-wr="bmk" class="wr-bmk-fab" aria-label="علامة: أين توقفت">🔖 علامة</button><button type="button" data-wr="paper" aria-pressed="false">📄 الورق</button><button type="button" data-wr="find" aria-label="بحث واستبدال">بحث</button><button type="button" data-wr="focus" class="wr-unfocus">كل الأدوات</button></div>
+    <button type="button" data-wr="toc">الفهرس</button><button type="button" data-wr="bmk" class="wr-bmk-fab" aria-label="علامة: أين توقفت">🔖 علامة</button><button type="button" data-wr="paper" aria-pressed="false">📄 الورق</button><button type="button" data-wr="find" aria-label="بحث واستبدال">بحث</button><button type="button" data-wr="focus" class="wr-unfocus">كل الأدوات</button></div>
   <div class="wr-float" id="wrFloat" hidden></div>
   <div class="wr-tmpop" id="wrTmPop" hidden></div>
   <input type="file" id="wrImgIn" accept="image/*" hidden>
   <input type="color" id="wrColorIn" class="wr-color-in" tabindex="-1" aria-hidden="true">
 `;
   document.body.append(d);
+  let pgT = 0; // (v210) «صفحة X من N» follows the page on the screen
+  $('wrScroll').addEventListener('scroll', () => { if (pgT) return; pgT = setTimeout(() => { pgT = 0; if (wrState && wrState.lay) wrStatusPg(); }, 250); }, { passive: true });
   d.addEventListener('close', () => { if (wrState) wrClose(true); });
   d.addEventListener('cancel', (e) => { if (wrPopsClose() || (typeof wrIdeasClose === 'function' && wrIdeasClose())) e.preventDefault(); }); // (Escape closes a palette first)
   return d;
@@ -864,15 +1112,16 @@ function wrEdit(b, chId, find) {
   const d = wrDialog();
   wrFonts();
   if (!c.nhtml) c.nhtml = {};
-  wrState = { book: b, ch: c, timer: null, dirty: false, hist: [], hi: -1, htimer: null, range: null, noteEd: null, others: wrBookWords(b) - wrChWords(c) };
+  wrState = { book: b, ch: c, timer: null, dirty: false, hist: [], hi: -1, htimer: null, range: null, noteEd: null, others: wrBookWords(b) - wrChWords(c), lay: null, st: '' };
   d.classList.remove('wr-in-note');
   const one = b.kind !== 'book';
-  $('wrTitle').value = one ? b.title : c.title;
+  $('wrTitle').value = one ? b.title : c.main ? WR_MAIN : c.title;
+  $('wrTitle').readOnly = !!c.main; // (v210: the merged book's name is not a chapter's title)
   $('wrTitle').placeholder = b.kind === 'article' ? 'عنوان المقالة' : b.kind === 'post' ? 'عنوان (اختياري، لا يُنسخ)' : 'عنوان الفصل';
   $('wrCopyBtn').hidden = !one;
   $('wrEditor').querySelector('[data-wr="ayc"]').hidden = one;
   $('wrEditor').querySelector('[data-wr="fnc"]').hidden = one;
-  for (const x of $('wrEditor').querySelectorAll('[data-wr="bmk"], [data-wr="paper"]')) x.hidden = one;
+  for (const x of $('wrEditor').querySelectorAll('[data-wr="bmk"], [data-wr="paper"], [data-wr="toc"], [data-wcmd="pal:head"]')) x.hidden = one;
   wrPaperSet(false, true); // (the sheets of the work before go: they come back below once this one is in)
   wrAycSet(one ? '' : b.ayc);
   wrFnSet(one ? null : b);
@@ -899,6 +1148,7 @@ function wrEdit(b, chId, find) {
   if (!one && wrPaperOn()) wrPaperSet(true, true); // (v187) on the sheets, as he left the editor
   $('wrScroll').scrollTop = 0;
   wrBmkOpen(!find);
+  wrPgCountSoon(1200); // (v210) the book's pages, for «صفحة X من N» and the table of contents
   if (find) setTimeout(() => wrFindNext(), 50);
   else if (!c.html) setTimeout(() => $(c.title || b.title || b.kind === 'post' ? 'wrBody' : 'wrTitle').focus(), 50);
 }
@@ -906,8 +1156,13 @@ function wrEdit(b, chId, find) {
 function wrClose(fromEvent) {
   if (!wrState) return;
   wrSaveNow();
+  { // (v210) the merged book opened and left empty is not kept (else an empty page in the Word file and the PDF)
+    const b = wrState.book, c = wrState.ch;
+    if (c.main && !wrPlain(c.html).trim() && !/<(img|table)\b/.test(c.html) && !Object.keys(c.notes).length) { b.chapters = b.chapters.filter((x) => x !== c); if (b.mark && b.mark.ch === c.id) b.mark = null; wrSave(b); }
+  }
   wrPaperSet(false, true);
   clearTimeout(wrState.htimer);
+  clearTimeout(wrPgCountT); wrPgCountJob++;
   wrState = null;
   if (typeof wrIdeasClose === 'function') wrIdeasClose();
   WrCloud.soon(1500);
@@ -932,7 +1187,14 @@ function wrStatus(s) {
   const b = wrState.book, n = wrBodyWords();
   const words = b.kind === 'book' ? `الكلمات: الفصل ${wrNum(n)} | الكتاب ${wrNum(wrState.others + n)}`
     : b.kind === 'article' ? `الكلمات: ${wrNum(n)} | وقت القراءة: ${wrNum(wrReadMin(n))} د` : `الكلمات: ${wrNum(n)}`;
-  $('wrStatus').textContent = `${words}${s ? ` | ${s}` : ''}`;
+  wrState.st = s || ''; wrState.words = words;
+  wrStatusPg();
+}
+// (v210) the page on the screen before the words (the words are counted when the text changes, not on each scroll)
+function wrStatusPg() {
+  if (!wrState || wrState.words == null) return;
+  const pg = wrState.book.kind === 'book' ? wrPageAt() : '', s = wrState.st;
+  $('wrStatus').textContent = `${pg ? `${pg} | ` : ''}${wrState.words}${s ? ` | ${s}` : ''}`;
 }
 // the editor keeps its own history of the chapter (text, footnotes and the cursor), so «تراجع» also undoes
 // a «استبدل الكل», a footnote or a verse box, which the browser's own undo does not know
@@ -1016,6 +1278,8 @@ function wrStarsInsert(body) {
 function wrDirty() {
   if (!wrState) return;
   wrStarsMark($('wrBody'));
+  wrHkFix(); // (v210)
+  wrPgCountJob++; wrState.fnRe = 0; // (v210: the pages are counted again once he stops; the footnotes numbered again on their sheets)
   if (wrState.noteEd) wrNoteRead(wrState.noteEd); // (v186) a footnote's words and formatting into the chapter
   wrPaperSoon(); // (v187) the sheets follow what is written
   clearTimeout(wrState.htimer);
@@ -1044,13 +1308,14 @@ function wrSaveNow() {
   if (!wrState || !wrState.dirty) return;
   clearTimeout(wrState.timer);
   const c = wrState.ch, b = wrState.book;
-  if (b.kind === 'book') c.title = $('wrTitle').value.trim(); else b.title = $('wrTitle').value.trim();
+  if (b.kind !== 'book') b.title = $('wrTitle').value.trim(); else if (!c.main) c.title = $('wrTitle').value.trim();
   wrEmSizes();
   wrBmkKeep();
   c.html = wrSafe($('wrBody').innerHTML);
   c.updated = Date.now();
   wrState.dirty = false;
   wrSave(b).then(() => wrStatus('حُفظ ✓'));
+  wrPgCountSoon();
 }
 
 // footnote marks are numbered in the order they stand, between small parentheses «(١)»; the notes under the text follow them
@@ -1072,18 +1337,34 @@ function wrRenumber() {
     }
     seen.add(id);
     m.contentEditable = 'false';
-    const n = `(${wrNum(i + 1)})`;
-    if (m.textContent !== n) m.textContent = n;
   });
   const box = $('wrNotes');
-  const ids = marks.map((m) => m.dataset.fn);
+  const ids = marks.map((m) => m.dataset.fn), lab = wrFnLabels(ids);
+  marks.forEach((m, i) => { const n = `(${wrNum(lab[i])})`; if (m.textContent !== n) m.textContent = n; });
   if (!ids.length) { box.innerHTML = ''; wrPaperSoon(); return; }
   const have = [...box.querySelectorAll('.wr-fn-ed')].map((x) => x.dataset.fn).join();
-  if (have === ids.join()) { box.querySelectorAll('.wr-note > b').forEach((x, i) => { x.textContent = `(${wrNum(i + 1)})`; }); wrNoteBar(); wrPaperSoon(); return; }
+  if (have === ids.join()) { box.querySelectorAll('.wr-note > b').forEach((x, i) => { x.textContent = `(${wrNum(lab[i])})`; }); wrNoteBar(); wrPaperSoon(); return; }
   // (v186) each footnote is written like the text, with its tools
-  box.innerHTML = `<h3>الحواشي</h3><p class="wr-ntip" id="wrNTip" hidden></p>${ids.map((id, i) => `<div class="wr-note"><b data-wr="fngo" data-fn="${id}" role="button" aria-label="إلى موضعها في النص">(${wrNum(i + 1)})</b><div class="wr-fn-ed" contenteditable="true" role="textbox" aria-multiline="true" dir="rtl" data-fn="${id}" aria-label="الحاشية ${i + 1}">${wrNoteHTML(c, id)}</div><button type="button" class="ghost sm danger-text" data-wr="fndel" data-fn="${id}">حذف</button></div>`).join('')}`;
+  box.innerHTML = `<h3>الحواشي</h3><p class="wr-ntip" id="wrNTip" hidden></p>${ids.map((id, i) => `<div class="wr-note"><b data-wr="fngo" data-fn="${id}" role="button" aria-label="إلى موضعها في النص">(${wrNum(lab[i])})</b><div class="wr-fn-ed" contenteditable="true" role="textbox" aria-multiline="true" dir="rtl" data-fn="${id}" aria-label="الحاشية ${i + 1}">${wrNoteHTML(c, id)}</div><button type="button" class="ghost sm danger-text" data-wr="fndel" data-fn="${id}">حذف</button></div>`).join('')}`;
   wrNoteBar();
   wrPaperLay(); // (v187) at once: a new footnote stands at the foot of its sheet
+}
+// (v210, his answer: «الحواشي… كل ترقيم مستقل في الصفحة… أسوة بوورد») the footnotes' numbers: on the sheets of «الورق»
+// from one on each sheet (the sheet each mark stood on in the last layout); in the plain editor in the text's order
+function wrFnLabels(ids) {
+  const at = wrPaperIs() && wrState && wrState.fnSheet;
+  if (!at) return ids.map((_, i) => i + 1);
+  const cnt = {}; let s = 0;
+  return ids.map((id) => { if (at[id] != null) s = at[id]; cnt[s] = (cnt[s] || 0) + 1; return cnt[s]; });
+}
+// the numbers written again where they changed (no other change to the text); true if one did
+function wrFnRelabel() {
+  const marks = [...$('wrBody').querySelectorAll('sup.fn')], lab = wrFnLabels(marks.map((m) => m.dataset.fn));
+  let any = false;
+  marks.forEach((m, i) => { const n = `(${wrNum(lab[i])})`; if (m.textContent !== n) { m.textContent = n; any = true; } });
+  const bs = $('wrNotes').querySelectorAll('.wr-note > b');
+  if (bs.length === marks.length) bs.forEach((x, i) => { const n = `(${wrNum(lab[i])})`; if (x.textContent !== n) x.textContent = n; });
+  return any;
 }
 // between a footnote and its mark: the one gone to is in the middle of the screen and glows a moment
 // (an animation, not a class: nothing of it goes into the text, its saves or its undo steps)
@@ -1377,6 +1658,8 @@ function wrPalHTML(k) {
     return `<div class="wr-fn-row"><span class="wr-ayc-l">${lab}</span>${list.map(([v, n]) => `<button type="button" class="wr-thb${v === on ? ' on' : ''}" data-wfk="${key}" data-wfv="${v}"${v && key !== 'fns' ? ` data-${key}="${v}"` : ''}>${n}</button>`).join('')}</div>`;
   }).join('');
   if (k === 'bmk') return wrBmkPalHTML();
+  if (k === 'head') { wrHdStart(); return wrHdPalHTML(); } // (v210)
+  if (k === 'toc') return wrTocPalHTML();
   if (k === 'dline') return wrDlPalHTML();
   if (k === 'theme') {
     const on = wrThemeOf(), sh = wrSheetOf();
@@ -1402,6 +1685,7 @@ function wrPal(k) {
   host.hidden = false;
   if (focus) $('wrFabMenu').hidden = true;
   if (k === 'dline') wrDlPreview();
+  if (k === 'head' && !wrState.hd.t) $('wrHT').focus();
 }
 // what floats over the text closes (back, Escape, a tool used); true when something was open
 function wrPopsClose() {
@@ -1485,9 +1769,9 @@ function wrReplace(all) {
 // the tools keep the cursor (and the selection) in the text
 document.addEventListener('pointerdown', (e) => {
   if (!wrState) return;
-  if (e.target.closest('#wrTools button, #wrPal button, #wrBubble button, #wrFabMenu button, #wrFloat button, #wrFab, [data-wr="theme"], [data-wr="ayc"], [data-wr="fnc"], [data-wr="bmk"]')) e.preventDefault();
+  if (e.target.closest('#wrTools button, #wrPal button, #wrBubble button, #wrFabMenu button, #wrFloat button, #wrFab, [data-wr="theme"], [data-wr="ayc"], [data-wr="fnc"], [data-wr="bmk"], [data-wr="toc"]')) e.preventDefault();
   // a tap elsewhere closes what floats (not a tap in it, nor on what opens it)
-  if (!e.target.closest('#wrPal, #wrFloat, #wrFabMenu, #wrTmPop, #wrBubble, #wrTools, #wrFab, #wrTmBtn, [data-wr="theme"], [data-wr="ayc"], [data-wr="fnc"], [data-wr="bmk"]')) wrPopsClose();
+  if (!e.target.closest('#wrPal, #wrFloat, #wrFabMenu, #wrTmPop, #wrBubble, #wrTools, #wrFab, #wrTmBtn, [data-wr="theme"], [data-wr="ayc"], [data-wr="fnc"], [data-wr="bmk"], [data-wr="toc"]')) wrPopsClose();
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'wrImgIn' && wrState) wrImage(e.target.files && e.target.files[0]); });
 // (v206) «لون آخر…»: the colour he chose goes on the text kept selected, and stays in the palette (this device)
@@ -1501,8 +1785,15 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (!wrState) return;
-  const t = e.target.closest('[data-wcmd], [data-wr], [data-wcolor], [data-whi], [data-wfont], [data-walign], [data-wlh], [data-wtbl], [data-wtm], [data-wtheme], [data-wsheet], [data-wpst], [data-wayc], [data-wfk], [data-wbmk], [data-wdl], #wrBody sup.fn');
+  const t = e.target.closest('[data-wcmd], [data-wr], [data-wcolor], [data-whi], [data-wfont], [data-walign], [data-wlh], [data-wtbl], [data-wtm], [data-wtheme], [data-wsheet], [data-wpst], [data-wayc], [data-wfk], [data-wbmk], [data-wdl], [data-whk], [data-wtoc], #wrBody sup.fn');
   if (!t) return;
+  if (t.dataset.whk) { // (v210) the heading's palette
+    if (t.dataset.whk === 'go') wrHdPut();
+    else if (t.dataset.whk === 'x') { wrPopsClose(); wrBack(); }
+    else if (WR_HK[t.dataset.whk]) wrHdKind(t.dataset.whk, t.closest('#wrPal, #wrFloat'));
+    return;
+  }
+  if (t.dataset.wtoc) { wrTocGo(t.dataset.wtoc, t.dataset.hid); return; }
   if (t.dataset.wdl === 'cal') { // (v208) the palette again in the other calendar, the number kept
     try { localStorage.setItem('mahami-wrdlcal', t.dataset.v); } catch {}
     const host = t.closest('#wrPal, #wrFloat'), n0 = ($('wrDlN') || {}).value;
@@ -1574,6 +1865,7 @@ document.addEventListener('click', (e) => {
   else if (a === 'ayc') wrPal('ayc');
   else if (a === 'fnc') wrPal('fnc');
   else if (a === 'bmk') wrPal('bmk');
+  else if (a === 'toc') { $('wrFabMenu').hidden = true; wrPal('toc'); }
   else if (a === 'copy') { wrSaveNow(); wrCopy(wrState.book); }
   else if (a === 'focus') { $('wrFabMenu').hidden = true; wrSetFocus(!$('wrEditor').classList.contains('wr-focus')); }
   else if (a === 'fab') { const m = $('wrFabMenu'), show = m.hidden; wrPopsClose(); m.hidden = !show; }
@@ -1771,7 +2063,7 @@ function wrTmShow() {
 setTimeout(() => { if (typeof S !== 'undefined') wrTmShow(); }, 1500); // (one that ended while the app was closed is counted)
 
 // ---------- a Word file: the book's title, each chapter from a new page, its headings, and footnotes at the foot ----------
-function wrDocx(b) {
+function wrDocx(b, pages) {
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const x = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
@@ -1779,7 +2071,7 @@ function wrDocx(b) {
   const F = PST ? WR_PST[PST].font : 'Amiri'; // (v157: the editor's own font, so the file reads as it was written; Traditional Arabic is not on a phone)
   const notes = [], media = [];
   // (Word reads a paragraph's settings in the schema's order only: bidi stands after the borders and before the spacing)
-  const PPR = ['pStyle', 'keepNext', 'pageBreakBefore', 'pBdr', 'shd', 'bidi', 'spacing', 'ind', 'jc', 'outlineLvl'];
+  const PPR = ['pStyle', 'keepNext', 'pageBreakBefore', 'pBdr', 'shd', 'tabs', 'bidi', 'spacing', 'ind', 'jc', 'outlineLvl'];
   const ordered = (ppr) => (ppr.match(/<w:(\w+)(?:[^>]*\/>|[^>]*>[\s\S]*?<\/w:\1>)/g) || []).concat('<w:bidi/>')
     .sort((m, n) => PPR.indexOf(m.match(/^<w:(\w+)/)[1]) - PPR.indexOf(n.match(/^<w:(\w+)/)[1])).join('');
   // (v156) a run's look: font, bold, italic, strike, colour, size (the paragraph's own times its «em»), underline, highlight
@@ -1863,7 +2155,8 @@ function wrDocx(b) {
     return o;
   };
   const para = (style, inner, extra = '') => `<w:p><w:pPr>${ordered(`<w:pStyle w:val="${style}"/>${extra}`)}</w:pPr>${inner}</w:p>`;
-  const styleOf = (el) => (el.nodeName === 'H2' ? 'Heading2' : el.nodeName === 'H3' ? 'Heading3' : el.nodeName === 'BLOCKQUOTE' ? 'Quote' : el.classList.contains('ayah') ? 'Ayah' : 'Normal');
+  const HKS = { bab: 'Heading1', fasl: 'Heading2', mabhath: 'Heading3', masala: 'Heading3' }; // (v210) a typed heading's style by its kind
+  const styleOf = (el) => (/^H[23]$/.test(el.nodeName) && HKS[el.dataset.hk] ? HKS[el.dataset.hk] : el.nodeName === 'H2' ? 'Heading2' : el.nodeName === 'H3' ? 'Heading3' : el.nodeName === 'BLOCKQUOTE' ? 'Quote' : el.classList.contains('ayah') ? 'Ayah' : 'Normal');
   // (v200) a paragraph of the text in the book's look: «الكلاسيكي» its first line in (not after a heading, a verse, a
   // quote or at the chapter's start) and no room after it; «الحديث» room after it
   const lookP = (ppr, first) => {
@@ -1872,7 +2165,12 @@ function wrDocx(b) {
     if (PST === 'classic') { const fl = `w:firstLine="${first ? 0 : 448}"`; ppr = /<w:ind /.test(ppr) ? ppr.replace('<w:ind ', `<w:ind ${fl} `) : `${ppr}<w:ind ${fl}/>`; }
     return ppr;
   };
-  let pFirst = true, dlN = 0;
+  let pFirst = true, dlN = 0, pTop = true;
+  // (v210) the table of contents: a bookmark on each heading in it, and its page (as the PDF lays the book out) written
+  // in a PAGEREF field Word can update
+  const toc = b.kind === 'book' ? wrToc(b) : [], bmk = new Map();
+  toc.forEach((e, i) => bmk.set(e.hid || `ch:${e.ch}`, i + 1));
+  const bmWrap = (key, xml) => { const i = key && bmk.get(key); return !i ? xml : xml.replace('</w:pPr>', `</w:pPr><w:bookmarkStart w:id="${i}" w:name="_TocWr${i}"/>`).replace(/<\/w:p>$/, `<w:bookmarkEnd w:id="${i}"/></w:p>`); };
   const block = (el, ch, top) => {
     const N = el.nodeName;
     inAy = false; // (a ﴿ left open does not colour the paragraphs after it)
@@ -1906,26 +2204,31 @@ function wrDocx(b) {
     }
     const style = styleOf(el);
     const look = PST && top && style === 'Normal' && N === 'P' && !wrIsStars(el);
-    return para(style, runs(el, { base: BASE[style] }, ch), look ? lookP(pprOf(el), pFirst) : pprOf(el));
+    const brk = top && wrBrkHead(el) && !pTop ? '<w:pageBreakBefore/>' : ''; // (v210) a «باب» or «فصل» from a new page
+    return bmWrap(el.dataset && el.dataset.hid, para(style, runs(el, { base: BASE[style] }, ch), (look ? lookP(pprOf(el), pFirst) : pprOf(el)) + brk));
   };
-  function sect(first) {
-    return `<w:sectPr>${first ? '<w:footerReference w:type="first" r:id="rIdF2"/>' : ''}<w:footerReference w:type="default" r:id="rIdF1"/>`
-      + `<w:footnotePr><w:numFmt w:val="${NF}"/><w:numStart w:val="1"/><w:numRestart w:val="eachSect"/></w:footnotePr><w:type w:val="continuous"/>`
+  // (v210, his answer «كل ترقيم مستقل في الصفحة… أسوة بوورد») the footnotes from one on each page; the sections of the
+  // chapters as they were. «start»: the first chapter's page number after the table of contents (whose pages are not
+  // counted, so the book's pages keep the numbers they have in «الورق» and the PDF; it starts a new page itself, or the
+  // number would count from the contents' page); «blank»: no number on its pages
+  function sect(first, start, blank) {
+    return `<w:sectPr>${first ? '<w:footerReference w:type="first" r:id="rIdF2"/>' : ''}<w:footerReference w:type="default" r:id="${blank ? 'rIdF2' : 'rIdF1'}"/>`
+      + `<w:footnotePr><w:numFmt w:val="${NF}"/><w:numRestart w:val="eachPage"/></w:footnotePr><w:type w:val="${start ? 'nextPage' : 'continuous'}"/>`
       + '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/>'
-      + `<w:pgNumType w:fmt="${NF}"/>${first ? '<w:titlePg/>' : ''}<w:bidi/></w:sectPr>`;
+      + `<w:pgNumType w:fmt="${NF}"${start ? ` w:start="${start}"` : ''}/>${first ? '<w:titlePg/>' : ''}<w:bidi/></w:sectPr>`;
   }
   // (v200) in a look: each chapter a section that starts a new page, its first page without the running head (the
   // title's section none at all), its page's number on every page but the title's; the head of «الحديث» names the chapter
   const hdrs = [];
   const szv = (n) => `<w:sz w:val="${n}"/><w:szCs w:val="${n}"/>`;
   const tw = PST ? WR_PST[PST].tw : 1440;
-  function sectL(kind, i) {
-    const h = kind === 'title' ? 'rIdH0' : PST === 'modern' ? `rIdH${i + 1}` : 'rIdH1';
+  function sectL(kind, i, start) {
+    const h = kind !== 'ch' ? 'rIdH0' : PST === 'modern' ? `rIdH${i + 1}` : 'rIdH1', f = kind !== 'ch' ? 'rIdF2' : 'rIdF1';
     return `<w:sectPr><w:headerReference w:type="default" r:id="${h}"/><w:headerReference w:type="first" r:id="rIdH0"/>`
-      + `<w:footerReference w:type="default" r:id="${kind === 'title' ? 'rIdF2' : 'rIdF1'}"/><w:footerReference w:type="first" r:id="${kind === 'title' ? 'rIdF2' : 'rIdF1'}"/>`
-      + `<w:footnotePr><w:numFmt w:val="${NF}"/><w:numStart w:val="1"/><w:numRestart w:val="eachSect"/></w:footnotePr><w:type w:val="nextPage"/>`
+      + `<w:footerReference w:type="default" r:id="${f}"/><w:footerReference w:type="first" r:id="${f}"/>`
+      + `<w:footnotePr><w:numFmt w:val="${NF}"/><w:numRestart w:val="eachPage"/></w:footnotePr><w:type w:val="nextPage"/>`
       + `<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="${tw}" w:right="${tw}" w:bottom="${tw}" w:left="${tw}" w:header="708" w:footer="708" w:gutter="0"/>`
-      + `<w:pgNumType w:fmt="${NF}"/><w:titlePg/><w:bidi/></w:sectPr>`;
+      + `<w:pgNumType w:fmt="${NF}"${start ? ` w:start="${start}"` : ''}/><w:titlePg/><w:bidi/></w:sectPr>`;
   }
   const rawRun = (t, rp) => `<w:r><w:rPr>${rp}<w:rtl/></w:rPr><w:t xml:space="preserve">${x(t)}</w:t></w:r>`;
   const chHead = (ch, idx) => {
@@ -1940,23 +2243,38 @@ function wrDocx(b) {
   };
   let body = para('Title', run(b.title || 'كتاب بلا عنوان', {}));
   if (PST && b.chapters.length) body += `<w:p><w:pPr><w:bidi/>${sectL('title')}</w:pPr></w:p>`;
+  const T = toc.length && b.chapters.length ? 2 : 0; // (v210) the first chapter's number after the table of contents
+  if (T) { // (v210) the table of contents on pages of its own after the title's, without numbers
+    const tabs = `<w:tabs><w:tab w:val="end" w:leader="dot" w:pos="${11906 - 2 * tw}"/></w:tabs>`, fr = (t) => `<w:r><w:rPr><w:rtl/></w:rPr>${t}</w:r>`;
+    body += `<w:p><w:pPr>${ordered(`<w:keepNext/>${PST ? '' : '<w:pageBreakBefore/>'}<w:spacing w:after="360"/>`)}</w:pPr>${rawRun('الفهرس', `<w:b/><w:bCs/>${szv(44)}`)}</w:p>`;
+    toc.forEach((e, i) => {
+      const n = wrTocPage(e, pages);
+      body += `<w:p><w:pPr>${ordered(`${tabs}<w:spacing w:after="80"/>${e.d ? `<w:ind w:left="${425 * e.d}"/>` : ''}<w:jc w:val="left"/>`)}</w:pPr>${rawRun(e.t, e.d ? '' : '<w:b/><w:bCs/>')}${fr('<w:tab/>')}`
+        + `${fr('<w:fldChar w:fldCharType="begin"/>')}${fr(`<w:instrText xml:space="preserve"> PAGEREF _TocWr${i + 1} \\h </w:instrText>`)}${fr('<w:fldChar w:fldCharType="separate"/>')}${rawRun(n ? wrNum(n) : '', '')}${fr('<w:fldChar w:fldCharType="end"/>')}</w:p>`;
+    });
+    body += `<w:p><w:pPr><w:bidi/>${PST ? sectL('toc') : sect(true, 0, true)}</w:pPr></w:p>`;
+  }
   b.chapters.forEach((ch, idx) => {
-    if (PST) {
-      body += chHead(ch, idx);
-      if (PST === 'modern') hdrs[idx] = wrChParts(ch.title, idx, PST).t;
-    } else body += para('Heading1', run(ch.title || `فصل ${wrNum(idx + 1)}`, {}), '<w:pageBreakBefore/>');
+    const ord = wrOrd(b, idx);
+    if (ch.main) { // (v210) the merged book: no chapter's heading, its headings are in its text; a new page all the same
+      if (!PST && !(T && !idx)) body += `<w:p><w:pPr>${ordered('<w:pageBreakBefore/><w:spacing w:after="0" w:line="20" w:lineRule="exact"/>')}</w:pPr></w:p>`;
+    } else if (PST) {
+      body += bmWrap(`ch:${ch.id}`, chHead(ch, ord));
+      if (PST === 'modern') hdrs[idx] = wrChParts(ch.title, ord, PST).t;
+    } else body += bmWrap(`ch:${ch.id}`, para('Heading1', run(wrChName(b, ch), {}), T && !idx ? '' : '<w:pageBreakBefore/>'));
     const tpl = document.createElement('template');
     tpl.innerHTML = wrSafe(ch.html);
-    pFirst = true;
+    pFirst = true; pTop = true;
     for (const el of tpl.content.children) {
       body += block(el, ch, true);
       pFirst = el.nodeName !== 'P' || el.classList.contains('ayah') || el.classList.contains('dline') || wrIsStars(el) || el.classList.contains('pgbreak');
       if (el.nodeName === 'DIV' && el.classList.contains('pgbreak')) pFirst = true;
+      pTop = el.nodeName === 'DIV' && el.classList.contains('pgbreak');
     }
-    // (each chapter a section of its own, so its footnotes start again from one; its first page is its heading's)
-    if (idx < b.chapters.length - 1) body += `<w:p><w:pPr><w:bidi/>${PST ? sectL('ch', idx) : sect(idx === 0)}</w:pPr></w:p>`;
+    // (each chapter a section of its own; its first page is its heading's)
+    if (idx < b.chapters.length - 1) body += `<w:p><w:pPr><w:bidi/>${PST ? sectL('ch', idx, idx ? 0 : T) : sect(idx === 0 && !T, idx ? 0 : T)}</w:pPr></w:p>`;
   });
-  const lastSect = PST && b.chapters.length ? sectL('ch', b.chapters.length - 1) : sect(b.chapters.length < 2);
+  const lastSect = PST && b.chapters.length ? sectL('ch', b.chapters.length - 1, b.chapters.length > 1 ? 0 : T) : sect(b.chapters.length < 2 && !T, b.chapters.length > 1 ? 0 : T);
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document xmlns:w="${W}" xmlns:r="${R}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${body}${lastSect}</w:body></w:document>`;
   // (v200) the running heads: none (H0); the book's title in the middle (H1, «الكلاسيكي»); or the book's title at the
   // start and the chapter's at the end (one for each chapter, «الحديث»)
@@ -2061,17 +2379,17 @@ function wrPgBlocks(html, ayc, step = 37.8) {
   const tpl = document.createElement('template');
   tpl.innerHTML = wrSafe(html);
   const out = [];
-  for (const el of [...tpl.content.children]) {
+  for (const [bi, el] of [...tpl.content.children].entries()) {
     if (el.nodeName === 'UL' || el.nodeName === 'OL') {
       [...el.children].filter((li) => li.nodeName === 'LI').forEach((li, i) => {
         const p = document.createElement('p');
-        p.className = 'wp-li';
+        p.className = 'wp-li'; p.dataset.bi = String(bi);
         p.style.cssText = li.style.cssText;
         p.style.paddingRight = `${step * (1 + (Number(li.dataset.ind) || 0))}px`;
         p.append(el.nodeName === 'UL' ? '• ' : `${wrNum((Number(el.getAttribute('start')) || 1) + i)}- `, ...li.childNodes);
         out.push(p);
       });
-    } else out.push(el);
+    } else { el.dataset.bi = String(bi); out.push(el); }
   }
   for (const el of out) if (wrIsStars(el)) el.classList.add('wr-stars'); // (v189)
   if (ayc) for (const el of out) wrPgAyc(el, ayc);
@@ -2139,7 +2457,7 @@ async function wrPgLay(b, box, alive, upto) {
   let pg = null, body = null, fns = null;
   const CH = WP.H - 2 * WP.M;
   const newPage = () => {
-    pg = document.createElement('div'); pg.className = 'wp-page';
+    pg = document.createElement('div'); pg.className = 'wp-page'; pg.dataset.i = String(pages.length + 1);
     body = document.createElement('div'); body.className = 'wp-body';
     fns = document.createElement('div'); fns.className = 'wp-fns';
     pg.append(body, fns);
@@ -2147,11 +2465,17 @@ async function wrPgLay(b, box, alive, upto) {
     pages.push(pg);
   };
   const fits = () => body.offsetHeight + (fns.childElementCount ? fns.offsetHeight : 0) <= CH + 0.5;
-  // a block and its footnotes on the page; true if they fit
-  const put = (el, ch, nums) => {
-    body.append(el);
+  // (v210, his answer «كل ترقيم مستقل في الصفحة… أسوة بوورد») a block's footnotes at the page's foot, numbered from one
+  // on each page, their marks in the text with them
+  const fnAdd = (el, ch) => {
     const added = [];
-    for (const m of el.querySelectorAll('sup.fn')) { const n = wrPgNote(ch, m.dataset.fn, nums[m.dataset.fn] || 0); fns.append(n); added.push(n); }
+    for (const m of el.querySelectorAll('sup.fn')) { const n = fns.childElementCount + 1; m.textContent = `(${wrNum(n)})`; const x = wrPgNote(ch, m.dataset.fn, n); fns.append(x); added.push(x); }
+    return added;
+  };
+  // a block and its footnotes on the page; true if they fit
+  const put = (el, ch) => {
+    body.append(el);
+    const added = fnAdd(el, ch);
     if (fits()) return true;
     el.remove(); for (const n of added) n.remove();
     return false;
@@ -2167,8 +2491,8 @@ async function wrPgLay(b, box, alive, upto) {
     rest.classList.add('wp-rest'); // (v200: not a paragraph's first line, so no indent in «الكلاسيكي»)
     return [first, rest];
   };
-  const place = (el, ch, nums, fresh) => {
-    if (put(el, ch, nums)) return;
+  const place = (el, ch, fresh) => {
+    if (put(el, ch)) return;
     // a paragraph goes on to the next page from the last word that fits
     if (/^(P|BLOCKQUOTE)$/.test(el.nodeName) && !el.querySelector('img, table')) {
       const pts = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -2176,54 +2500,69 @@ async function wrPgLay(b, box, alive, upto) {
       let lo = 0, hi = pts.length - 1, best = -1;
       while (lo <= hi) {
         const mid = (lo + hi) >> 1, [f] = cut(el, ...pts[mid]);
-        if (put(f, ch, nums)) { f.remove(); for (const m of f.querySelectorAll('sup.fn')) { const x = fns.lastElementChild; if (x) x.remove(); } best = mid; lo = mid + 1; } else hi = mid - 1;
+        if (put(f, ch)) { f.remove(); for (const m of f.querySelectorAll('sup.fn')) { const x = fns.lastElementChild; if (x) x.remove(); } best = mid; lo = mid + 1; } else hi = mid - 1;
       }
       if (best >= 0) {
         const [f, rest] = cut(el, ...pts[best]);
-        put(f, ch, nums);
+        put(f, ch);
         newPage();
-        place(rest, ch, nums, true);
+        place(rest, ch, true);
         return;
       }
     }
     if (!fresh && body.childElementCount) {
       // a heading does not stay alone at a page's foot: it goes over with what follows it
       const last = body.lastElementChild, carry = last && (/^(H1|H2|H3)$/.test(last.nodeName) || last.classList.contains('dline')) && body.childElementCount > 1 ? last : null; // (v206: a dating line goes on with its text, as a heading)
-      const k = carry ? carry.querySelectorAll('sup.fn').length : 0, cfn = k ? [...fns.children].slice(-k) : []; // (its footnotes go over with it)
+      const k = carry ? carry.querySelectorAll('sup.fn').length : 0; // (its footnotes go over with it, numbered there)
+      if (k) for (const n of [...fns.children].slice(-k)) n.remove();
       newPage();
-      if (carry) { body.append(carry); for (const n of cfn) fns.append(n); }
-      place(el, ch, nums, !carry);
+      if (carry) { body.append(carry); fnAdd(carry, ch); }
+      place(el, ch, !carry);
       return;
     }
     // (too tall for a page of its own: it stands there as it is)
     body.append(el);
-    for (const m of el.querySelectorAll('sup.fn')) fns.append(wrPgNote(ch, m.dataset.fn, nums[m.dataset.fn] || 0));
+    fnAdd(el, ch);
   };
   newPage();
   const t = document.createElement('div'); t.className = 'wp-title'; t.textContent = b.title || 'كتاب بلا عنوان';
   body.append(t);
   const starts = [];
-  let dlN = 0; // (v206) the dating lines' numbers through the book
+  let dlN = 0, cnt = 0; // (v206) the dating lines' numbers through the book
   for (let ci = 0; ci < b.chapters.length; ci++) {
     if (!alive()) return null;
-    const ch = b.chapters[ci], nums = {};
+    const ch = b.chapters[ci];
     if (upto && ch.id === upto) return { n: pages.length };
-    wrNoteIds(ch.html).forEach((id, i) => { nums[id] = i + 1; });
     newPage();
     starts.push(pages.length - 1);
-    const h = document.createElement('h1'); wrChHead(h, ch.title, ci, pst);
-    body.append(h);
+    if (!ch.main) { const h = document.createElement('h1'); wrChHead(h, ch.title, wrOrd(b, ci), pst); body.append(h); } // (v210: the merged book's headings are in its text)
     for (const el of wrPgBlocks(ch.html, AYC)) {
+      if (++cnt % 40 === 0) { await new Promise((ok) => setTimeout(ok, 0)); if (!alive()) return null; } // (v210: a long merged book, the screen breathes)
       if (el.nodeName === 'DIV' && el.classList.contains('pgbreak')) { newPage(); continue; }
+      if (wrBrkHead(el) && [...body.children].some((x) => x.nodeName !== 'H1')) newPage(); // (v210) a «باب» or «فصل» from a new page
       for (const d of [el, ...el.querySelectorAll('p.dline')]) if (d.nodeName === 'P' && d.classList.contains('dline')) d.dataset.n = wrNum(wrDlShow(dlN = wrDlInc(dlN, d), d));
-      if (el.nodeName === 'HR') { const p = document.createElement('p'); p.className = 'wp-hr'; p.append(document.createElement('br')); place(p, ch, nums); continue; }
-      if (el.nodeName === 'IMG') { const p = document.createElement('p'); p.append(el); place(p, ch, nums); continue; }
-      if (el.nodeName === 'TABLE') { place(el, ch, nums); const p = document.createElement('p'); p.append(document.createElement('br')); place(p, ch, nums); continue; }
-      place(el, ch, nums);
+      el.dataset.c = String(ci); // (v210: its chapter, for where it begins below)
+      if (el.nodeName === 'HR') { const p = document.createElement('p'); p.className = 'wp-hr'; p.dataset.c = el.dataset.c; p.dataset.bi = el.dataset.bi; p.append(document.createElement('br')); place(p, ch); continue; }
+      if (el.nodeName === 'IMG') { const p = document.createElement('p'); p.dataset.c = el.dataset.c; p.dataset.bi = el.dataset.bi; p.append(el); place(p, ch); continue; }
+      if (el.nodeName === 'TABLE') { place(el, ch); const p = document.createElement('p'); p.append(document.createElement('br')); place(p, ch); continue; }
+      place(el, ch);
     }
     await new Promise((ok) => setTimeout(ok, 0)); // (the screen breathes between chapters)
   }
-  return upto ? null : { pages, starts, lab };
+  if (upto) return null;
+  // (v210) the page each block and each heading begins on: the page on the screen in the editor, the table of contents
+  const rec = {}, hp = {};
+  for (const pg of pages) {
+    const i = Number(pg.dataset.i);
+    for (const el of pg.querySelectorAll('.wp-body > [data-c]')) {
+      const c = b.chapters[Number(el.dataset.c)], bi = Number(el.dataset.bi);
+      if (!c) continue;
+      const rc = rec[c.id] || (rec[c.id] = []);
+      if (bi >= 0 && rc[bi] == null) rc[bi] = i;
+      if (el.dataset.hid && !hp[el.dataset.hid]) hp[el.dataset.hid] = i;
+    }
+  }
+  return { pages, starts, lab, rec, hp };
 }
 
 // ---------- (v199, his words: «اجعل لي القدرة على تصدير صفحات مختارة من كتبي pdf», his choices «ج: الاثنان معاً»
@@ -2246,6 +2585,27 @@ function wrPdfOpen(b) {
     wrPdfBody();
   }, () => { if (alive()) $('wpdBody').innerHTML = '<p class="note-text">تعذّر ترتيب الصفحات.</p>'; });
 }
+// (v210) the table of contents on pages of its own (unnumbered: the book's pages keep their numbers), each heading
+// under the one it falls under, its page in the book
+function wrTocPages(lay, b) {
+  const toc = wrToc(b);
+  if (!toc.length) return [];
+  wrGeo(b);
+  const CH = WP.H - 2 * WP.M, out = [];
+  let body = null;
+  const np = () => { const pg = document.createElement('div'); pg.className = 'wp-page wp-tocpg'; body = document.createElement('div'); body.className = 'wp-body'; pg.append(body); lay.lab.append(pg); out.push(pg); };
+  np();
+  const h = document.createElement('h1'); h.textContent = 'الفهرس'; body.append(h);
+  for (const e of toc) {
+    const r = document.createElement('p'), n = wrTocPage(e, lay);
+    r.className = `wp-toc${e.d ? '' : ' wp-toc0'}`; r.style.paddingRight = `${e.d * 37.8}px`;
+    r.innerHTML = `<span>${esc(e.t)}</span><i></i><b>${n ? wrNum(n) : ''}</b>`;
+    body.append(r);
+    if (body.offsetHeight > CH + 0.5 && body.childElementCount > 1) { r.remove(); np(); body.append(r); }
+  }
+  for (const pg of out) pg.remove();
+  return out;
+}
 const wrPgWord = (n) => (n === 1 ? 'صفحة واحدة' : n === 2 ? 'صفحتان' : `${wrNum(n)} ${n > 10 ? 'صفحة' : 'صفحات'}`);
 const wrPdfRange = (rm) => `<div class="wpd-range"><label class="field"><span>من صفحة</span><input inputmode="numeric" data-wpd="a" autocomplete="off"></label><label class="field"><span>إلى صفحة</span><input inputmode="numeric" data-wpd="z" autocomplete="off"></label>${rm ? '<button type="button" class="icon-btn" data-action="wr-pdf-rm" aria-label="احذف هذا المدى">✕</button>' : ''}</div>`;
 // (each page's place in the book: page 1 is the title's, unnumbered as in the Word file)
@@ -2258,7 +2618,8 @@ function wrPdfBody() {
       <button type="button" class="ghost sm" data-action="wr-pdf-add">＋ مدى آخر</button></div>
     <div class="wpd-sec"><b>أو فصول مختارة</b>
       <label class="wpd-ch"><input type="checkbox" data-wpd="c" data-a="1" data-z="1"><span>صفحة العنوان (${sp(1, 1)})</span></label>
-      ${b.chapters.map((c, i) => { const [a, z] = span(i); return `<label class="wpd-ch"><input type="checkbox" data-wpd="c" data-a="${a}" data-z="${z}"><span>${esc(c.title || `فصل ${N(i + 1)}`)} (${sp(a, z)})</span></label>`; }).join('')}</div>
+      ${b.chapters.map((c, i) => { const [a, z] = span(i); return `<label class="wpd-ch"><input type="checkbox" data-wpd="c" data-a="${a}" data-z="${z}"><span>${esc(wrChName(b, c))} (${sp(a, z)})</span></label>`; }).join('')}</div>
+    ${wrToc(b).length ? '<div class="wpd-sec"><b>الفهرس</b><label class="wpd-ch"><input type="checkbox" id="wpdToc" checked><span>أضف الفهرس بعد صفحة العنوان، بأرقام صفحات الكتاب</span></label></div>' : ''}
     <p class="note-text" id="wpdSum"></p>
     <div class="sheet-actions"><button type="submit" class="primary">صدّر PDF</button></div>`;
   wrPdfSum();
@@ -2299,6 +2660,7 @@ function wrPdfGo() {
   if (!ps) { ps = document.createElement('style'); ps.id = 'pageSize'; document.head.appendChild(ps); }
   ps.textContent = '@page{size:A4 portrait;margin:0}';
   const pst = wrPstOf(b), starts = new Set(lay.starts);
+  const toc = $('wpdToc') && $('wpdToc').checked ? wrTocPages(lay, b) : []; // (v210)
   box.className = pst ? `wpp wpst-${pst}` : 'wpp';
   for (const k of ['--wp-lh', '--wp-l1', '--wp-fns', '--wp-m']) { const v = lay.lab.style.getPropertyValue(k); if (v) box.style.setProperty(k, v); else box.style.removeProperty(k); }
   const fnc = WR_FNC[b.fnc] ? `#${WR_FNC[b.fnc][1]}` : '', fnb = WR_FNB[b.fnb] ? `#${WR_FNB[b.fnb][1]}` : '', fnh = WR_FNH[b.fnh] ? `#${WR_FNH[b.fnh][1]}` : '';
@@ -2308,7 +2670,8 @@ function wrPdfGo() {
     if (pst && i > 1 && !starts.has(i - 1)) { // (v200) the running head, as the book's look has it
       let ci = 0; lay.starts.forEach((s, k) => { if (s <= i - 1) ci = k; });
       const hd = document.createElement('div'); hd.className = 'wp-hd';
-      hd.innerHTML = wrHeadHTML(pst, b.title || 'كتاب بلا عنوان', wrChParts(b.chapters[ci] && b.chapters[ci].title, ci, pst).t);
+      const c = b.chapters[ci];
+      hd.innerHTML = wrHeadHTML(pst, b.title || 'كتاب بلا عنوان', c && c.main ? '' : wrChParts(c && c.title, wrOrd(b, ci), pst).t);
       pg.append(hd);
     }
     // (as the Word file has them: the footnote's number in the text and its words in its colour, its paragraphs on
@@ -2326,6 +2689,7 @@ function wrPdfGo() {
     }
     return pg;
   }));
+  if (toc.length) { const t1 = p[0] === 1 ? box.firstChild : null; if (t1) t1.after(...toc); else box.prepend(...toc); } // (after the title's page)
   toast('اختر «حفظ PDF» أو «حفظ في الملفات» من نافذة الطباعة');
   setTimeout(() => window.print(), 300);
   return true;
@@ -2366,8 +2730,10 @@ function wrPaperSet(on, keep) {
     if (!pp) return;
     if (wrPaperRO) wrPaperRO.disconnect();
     for (const x of body.querySelectorAll('.pgbreak')) x.style.marginBottom = ''; // (v200: the room under a new page is the sheets')
+    for (const x of body.querySelectorAll('h2[data-hk], h3[data-hk]')) x.style.marginTop = ''; // (v210: a «باب» or «فصل» on a new sheet)
     sc.prepend(body, notes);
     pp.remove();
+    wrState.fnSheet = null; wrFnRelabel(); // (v210) the footnotes in the text's order again
     for (const n of notes.querySelectorAll('.wr-note')) { n.style.top = ''; n.style.clipPath = ''; n.classList.remove('wrp-cut'); }
     d.classList.remove('wr-paper', 'wr-zbig');
     sc.style.removeProperty('--wp-lh'); sc.style.removeProperty('--wp-l1');
@@ -2385,7 +2751,7 @@ function wrPaperSet(on, keep) {
   pp.append(body, notes);
   wrAycPaint(); wrFnhPaint();
   d.classList.add('wr-paper');
-  wrState.pgFrom = 0;
+  wrState.pgFrom = 0; wrState.fnSheet = null; wrState.fnRe = 0;
   if (typeof ResizeObserver === 'function') { if (!wrPaperRO) wrPaperRO = new ResizeObserver(() => wrPaperSoon()); wrPaperRO.observe(body); }
   // the line of Amiri as Word spaces it (as in the measure of the pages, `WP`), once the font is there
   const lines = () => {
@@ -2472,9 +2838,10 @@ function wrPaperLay(now) {
   const CH = WP.H - 2 * WP.M, STEP = WP.H + WRP.G;
   const one = parseFloat(getComputedStyle($('wrScroll')).getPropertyValue('--wp-l1')) || 1.6;
   const SEP = one * 21.333; // (the short line over the footnotes, as Word draws it)
-  const ci = wrState.book.chapters.indexOf(wrState.ch), pst = wrPstOf(wrState.book);
-  wrChHead(h1, $('wrTitle').value, ci, pst);
-  const hd = wrHeadHTML(pst, wrState.book.title || 'كتاب بلا عنوان', wrChParts($('wrTitle').value, ci, pst).t);
+  const ci = wrOrd(wrState.book, wrState.book.chapters.indexOf(wrState.ch)), pst = wrPstOf(wrState.book), main = !!wrState.ch.main;
+  wrChHead(h1, main ? '' : $('wrTitle').value, ci, pst);
+  h1.hidden = main; // (v210: the merged book has no chapter's heading; its own headings are in its text)
+  const hd = wrHeadHTML(pst, wrState.book.title || 'كتاب بلا عنوان', main ? '' : wrChParts($('wrTitle').value, ci, pst).t);
   const fresh = (pp.dataset.w || '') !== String(WP.W);
   pp.dataset.w = String(WP.W);
   // (v207) the zoom it is laid out at, as set: the sheet's width on the screen is rounded (to a 64th of a point), and the
@@ -2555,7 +2922,7 @@ function wrPaperLay(now) {
   // chapter, and read again on each layout). The lines are read in their line boxes' place, and the guess again if the shift was not known: a line a
   // hair from a sheet's foot was guessed on the wrong side of it, the sheets after it set again one by one
   { const lv = wrPaperMeasure(body, flow, k, d0), got = {}; let pi = 0;
-    for (let v = 1; v < lv.length; v++) { const pg = Math.floor((lv[v].t + 4) / STEP); if (pg === pi) continue; pi = pg; if (lv[v - 1].brk || !lv[v].lk || lv[v].ids.length) continue; (got[lv[v].lk] = got[lv[v].lk] || []).push(lv[v].t - pg * STEP); }
+    for (let v = 1; v < lv.length; v++) { const pg = Math.floor((lv[v].t + 4) / STEP); if (pg === pi) continue; pi = pg; if (lv[v - 1].brk || lv[v].pre || !lv[v].lk || lv[v].ids.length) continue; (got[lv[v].lk] = got[lv[v].lk] || []).push(lv[v].t - pg * STEP); }
     const add = {};
     for (const key of Object.keys(got)) { const a = got[key].sort((x, y) => x - y), m = a[a.length >> 1]; if (Math.abs(m) > 0.1 && Math.abs((d0[key] || 0) + m) < 8) add[key] = m; }
     if (Object.keys(add).length) {
@@ -2575,12 +2942,12 @@ function wrPaperLay(now) {
     let b = a; while (b < lv.length && lv[b].t < j * STEP + CH) b++;
     if (a === b || b >= lv.length) return null; // (no lines on it, or none after it: as its marks need)
     const col = [];
-    for (let v = a; v < b; v++) col.push(Object.assign({}, lv[v], { t: lv[v].t - j * STEP, b: lv[v].b - j * STEP }, lv[v].nt != null ? { nt: lv[v].nt - j * STEP } : null));
+    for (let v = a; v < b; v++) col.push(Object.assign({}, lv[v], { t: lv[v].t - j * STEP, b: lv[v].b - j * STEP }, lv[v].nt != null ? { nt: lv[v].nt - j * STEP } : null, lv[v].pt != null ? { pt: lv[v].pt - j * STEP } : null));
     const d = col[col.length - 1].b - us[b - 1].b; // (the units after it as in one column: the same, once laid out)
-    for (let v = b; v < us.length && v < b + 400; v++) col.push(Object.assign({}, us[v], { t: us[v].t + d, b: us[v].b + d }, us[v].nt != null ? { nt: us[v].nt + d } : null));
+    for (let v = b; v < us.length && v < b + 400; v++) col.push(Object.assign({}, us[v], { t: us[v].t + d, b: us[v].b + d }, us[v].nt != null ? { nt: us[v].nt + d } : null, us[v].pt != null ? { pt: us[v].pt + d } : null));
     const w = wrPaperGuess(col, [], STEP, CH, nh, SEP, CAP, nl, cins[j] || [])[0] || 0;
     // (the lines a room holds there, as the sheets lay them: a room off by a little that holds the same lines is let be)
-    const held = (r) => { let v = 1; while (v < col.length && !col[v - 1].brk && col[v].b <= CH - Math.min(r, CAP) + 0.5) v++; return v; };
+    const held = (r) => { let v = 1; while (v < col.length && !col[v - 1].brk && !col[v].pre && col[v].b <= CH - Math.min(r, CAP) + 0.5) v++; return v; };
     return { w, same: held(w) === held(foot[j] || 0) };
   };
   let from0 = 0; // (the sheets before the one last set keep their rooms, so their lines: they are not looked at again)
@@ -2647,6 +3014,14 @@ function wrPaperLay(now) {
   }
   if (conts.childElementCount) wrFnhPaint();
   wrBmkPaint();
+  // (v210) each footnote numbered on its sheet: written again if a mark's sheet changed (a few times at most after a
+  // change: a number's width may move a line, and its mark, to another sheet)
+  const was = wrState.fnSheet || {};
+  if (ids.some((id) => was[id] !== at[id])) {
+    wrState.fnSheet = Object.assign({}, at);
+    if ((wrState.fnRe = (wrState.fnRe || 0) + 1) <= 3 && wrFnRelabel()) wrPaperSoon();
+  }
+  if (wrState.lay) wrStatusPg();
 }
 
 // (v201) a guess of each sheet's footnotes' room, so that the layout above holds in a few reads and not one a sheet:
@@ -2656,6 +3031,7 @@ function wrPaperLay(now) {
 function wrPaperUnits(body, flow, k, nh = {}, SEP = 0, CAP = 1e9, d0 = {}) {
   flow.innerHTML = '';
   for (const x of body.querySelectorAll('.pgbreak')) x.style.marginBottom = '';
+  for (const x of body.querySelectorAll('h2[data-hk], h3[data-hk]')) x.style.marginTop = '';
   // (v203) a table goes on row by row, as Word's (each row its own box between the sheets; a whole table taller than a
   // sheet stood under every sheet added for it, the sheets left empty); a row taller than a sheet, its cells one under
   // another, their lines going on (the mark is the view's only: the saved text keeps no class on a row, `wrSafe`)
@@ -2671,13 +3047,15 @@ function wrPaperMeasure(body, flow, k, d0 = {}) {
   const top = flow.getBoundingClientRect().top, rs = [], lhs = new Map();
   const lh = (el) => { if (!lhs.has(el)) lhs.set(el, parseFloat(getComputedStyle(el).lineHeight) || 0); return lhs.get(el); };
   const add = (t, b, o) => rs.push(Object.assign({ t: (t - top) / k, b: (b - top) / k }, o));
-  const tw = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const tw = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), pres = new Set();
   while (tw.nextNode()) {
     const el = tw.currentNode.parentElement; if (el.closest('tr:not(.wrp-tall), .pgbreak, sup')) continue; // (a mark's raised figure is no line)
     const rg = document.createRange(); rg.selectNodeContents(tw.currentNode);
     const h = lh(el.closest('p, li, td, th, h2, h3, blockquote, div') || el) * k;
     const hd = !!el.closest('h2, h3, p.dline') || null; // (v202) a heading's lines: it goes on with the words under it
-    for (const r of rg.getClientRects()) { if (r.height < 1) continue; const m = (r.top + r.bottom) / 2, hh = Math.max(h, r.height) / 2; const lk = Math.round(h / k * 100), dd = d0[lk] || 0; add(m - hh - dd * k, m + hh - dd * k, hd ? { hd, lk } : { lk }); }
+    // (v210) a «باب» or «فصل» (not at the chapter's start, nor after a new page): its first line starts a new sheet
+    const ph = hd && el.closest('h2, h3'), pre = ph && wrPaperPre(ph) && !pres.has(ph) ? ph : null;
+    for (const r of rg.getClientRects()) { if (r.height < 1) continue; const m = (r.top + r.bottom) / 2, hh = Math.max(h, r.height) / 2; const lk = Math.round(h / k * 100), dd = d0[lk] || 0; const o = hd ? { hd, lk } : { lk }; if (pre && !pres.has(pre)) { o.pre = pre; o.pt = (pre.getBoundingClientRect().top - top) / k; pres.add(pre); } add(m - hh - dd * k, m + hh - dd * k, o); }
   }
   for (const x of body.querySelectorAll('img, tr, hr, .pgbreak')) { if (x.nodeName === 'TR' ? x.classList.contains('wrp-tall') : x.parentElement.closest('tr:not(.wrp-tall)')) continue; const r = x.getBoundingClientRect(), nx = x.classList.contains('pgbreak') && x.nextElementSibling; add(r.top, r.bottom, x.classList.contains('pgbreak') ? { brk: x, nt: nx ? (nx.getBoundingClientRect().top - top) / k : null } : null); } // (v207: where the block after a new page begins, its line under its own top)
   for (const m of body.querySelectorAll('sup.fn')) { const r = m.getBoundingClientRect(); add(r.top, r.bottom, { id: m.dataset.fn }); }
@@ -2686,13 +3064,14 @@ function wrPaperMeasure(body, flow, k, d0 = {}) {
   for (const r of rs) {
     const u = us[us.length - 1];
     if (u && r.t < u.b - 2) {
+      if (r.pre) { u.pre = r.pre; u.pt = r.pt; }
       if (r.id) u.ids.push(r.id);
       else if (u.mk) { u.t = r.t; u.b = r.b; u.mk = false; u.hd = !!r.hd; u.lk = r.lk || 0; } // (a mark raised over its line's top: the line is the unit)
       else { u.b = Math.max(u.b, r.b); u.hd = u.hd && !!r.hd; }
       if (r.brk) { u.brk = r.brk; u.nt = r.nt; }
       continue;
     }
-    us.push({ t: r.t, b: r.b, lk: r.lk || 0, ids: r.id ? [r.id] : [], brk: r.brk || null, nt: r.brk ? r.nt : null, mk: !!r.id, hd: !!r.hd });
+    us.push({ t: r.t, b: r.b, lk: r.lk || 0, ids: r.id ? [r.id] : [], brk: r.brk || null, nt: r.brk ? r.nt : null, mk: !!r.id, hd: !!r.hd, pre: r.pre || null, pt: r.pre ? r.pt : null });
   }
   return us;
 }
@@ -2742,6 +3121,10 @@ function wrPaperGuess(us, pre, STEP, CH, nh, SEP, CAP, nl = {}, cin0 = []) {
     let v = u, o = off, f = given ? pre[i] : 0, rq = 0;
     for (; v < us.length; v++) {
       const x = us[v], y0 = x.t + o, y1 = x.b + o, first = v === u;
+      if (!first && x.pre) { // (v210) a «باب» or «فصل»: the sheet ends before it, it starts the next
+        if (!given) f = Math.max(rq, Math.min(CAP, need(ids), base + CH - (us[v - 1].b + o) - 0.5));
+        o += (i + 1) * STEP - (Math.min(x.t, x.pt != null ? x.pt : x.t) + o); break; // (its top, over its first line, at the sheet's top)
+      }
       if (!first) {
         if (given ? y1 > base + CH - Math.min(f, CAP) - 0.5 : y1 > base + CH - req(ids, x) - 0.5) {
           // (v202) as Word: a heading is not left alone at the foot of a sheet, it goes on with its words
@@ -2778,21 +3161,42 @@ function wrPaperGuess(us, pre, STEP, CH, nh, SEP, CAP, nl = {}, cin0 = []) {
 // at the top of the next sheet: room under it to there, out of the text (the saved text has no style on it, `wrSafe`).
 // A new page that stands at a sheet's top already (its line went over by itself) adds none.
 function wrPaperBreaks(body, flow, k, STEP) {
-  const bs = body.querySelectorAll('.pgbreak');
+  const bs = body.querySelectorAll('.pgbreak, h2[data-hk], h3[data-hk]');
   if (!bs.length) return;
-  for (const x of bs) x.style.marginBottom = '';
+  for (const x of bs) if (x.classList.contains('pgbreak')) x.style.marginBottom = ''; else x.style.marginTop = '';
   const top = flow.getBoundingClientRect().top;
   for (const x of bs) {
     const r = x.getBoundingClientRect(), y0 = (r.top - top) / k, y1 = (r.bottom - top) / k;
     const pg = Math.floor(y0 / STEP);
+    if (!x.classList.contains('pgbreak')) { // (v210) a «باب» or «فصل» at the top of the next sheet, the room over it out of the text
+      if (!wrPaperPre(x) || y0 - pg * STEP < 2) continue;
+      x.style.marginTop = `${(pg + 1) * STEP - y0}px`;
+      continue;
+    }
     if (y0 - pg * STEP < 2 && x.previousElementSibling) continue;
     const to = (pg + 1) * STEP;
     if (to - y1 > 8) x.style.marginBottom = `${to - y1}px`;
   }
 }
+// (v210) a «باب» or «فصل» starts a new sheet: not the chapter's first block, nor one after a new page
+const wrPaperPre = (h) => wrBrkHead(h) && !!h.previousElementSibling && !h.previousElementSibling.classList.contains('pgbreak') && h.parentElement && h.parentElement.id === 'wrBody';
 
-function wrDocxSave(b) {
-  try { downloadBlob(wrDocx(b), `mahami-book-${today()}.docx`); toast('حُفظ ملف وورد'); }
+let wrDocxBusy = false;
+async function wrDocxSave(b) {
+  // (v210) with a table of contents: the book laid out first as its PDF, for each heading's page
+  if (wrDocxBusy) return;
+  wrDocxBusy = true;
+  try { await wrDocxMake(b); } finally { wrDocxBusy = false; }
+}
+async function wrDocxMake(b) {
+  let pages = null;
+  if (b.kind === 'book' && wrToc(b).length) {
+    toast('أرتّب الصفحات لأرقام الفهرس…');
+    wrFonts();
+    const box = document.createElement('div'); box.className = 'wp-hold'; document.body.append(box);
+    try { pages = await wrPgLay(b, box, () => true); } catch {} finally { box.remove(); }
+  }
+  try { downloadBlob(wrDocx(b, pages), `mahami-book-${today()}.docx`); toast('حُفظ ملف وورد'); }
   catch { toast('تعذّر صنع ملف وورد'); }
 }
 

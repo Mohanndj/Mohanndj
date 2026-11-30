@@ -2264,7 +2264,7 @@ li.sel .sel-box { background: var(--high); }
 .wr-book, .wr-ch-open { display: grid; gap: 4px; text-align: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); width: 100%; }
 .wr-book b, .wr-ch-open b { font-size: 1.05rem; overflow-wrap: anywhere; }
 .wr-ch-open small { color: var(--muted); }
-.wr-ch { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; }
+.wr-ch { display: grid; grid-template-columns: 1fr auto auto auto auto; gap: 6px; align-items: center; }
 .wr-ch .icon-btn[disabled] { opacity: .3; }
 .wr-ch .ghost.sm { color: var(--high); }
 .wr-scroll { flex: 1; overflow-y: auto; }
@@ -2684,3 +2684,42 @@ li.sel .sel-box { background: var(--high); }
 .wr-more-c { display: inline-flex; align-items: center; gap: 6px; background: var(--card); color: var(--fg); }
 .wr-more-c i { width: 20px; height: 20px; border-radius: 50%; background: conic-gradient(red, orange, yellow, lime, cyan, blue, magenta, red); }
 .wr-color-in { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+
+/* (v210) the merged book, typed headings, the table of contents */
+.wr-main { display: grid; gap: 4px; margin: 4px 0 12px; }
+.wr-main .wr-ch-open { border: 2px solid var(--accent); background: var(--accent-soft); }
+.wr-main-tip { margin: 0; font-size: .85rem; color: var(--muted); }
+.wr-ch .wr-merge { color: var(--accent); padding-inline: 8px; }
+.wr-body :is(h2, h3)[data-hk="bab"] { font-size: 1.7rem; }
+.wr-body :is(h2, h3)[data-hk="fasl"] { font-size: 1.45rem; }
+.wr-body :is(h2, h3)[data-hk="mabhath"] { font-size: 1.25rem; }
+.wr-body :is(h2, h3)[data-hk="masala"] { font-size: 1.12rem; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk]::before { display: block; font-family: var(--font-body, inherit); font-size: .72rem; font-weight: 400; color: var(--muted); text-align: start; user-select: none; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="bab"]::before { content: "باب"; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="fasl"]::before { content: "فصل"; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="mabhath"]::before { content: "مبحث"; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="masala"]::before { content: "مسألة"; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="bab"][data-toc="0"]::before { content: "باب (لا يظهر في الفهرس)"; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="fasl"][data-toc="0"]::before { content: "فصل (لا يظهر في الفهرس)"; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="mabhath"][data-toc="0"]::before { content: "مبحث (لا يظهر في الفهرس)"; }
+#wrScroll > #wrBody :is(h2, h3)[data-hk="masala"][data-toc="0"]::before { content: "مسألة (لا يظهر في الفهرس)"; }
+#wrPaper #wrBody > :is(h2, h3)[data-hk="bab"], .wp-body > :is(h2, h3)[data-hk="bab"] { font-size: 29.33px; padding: 16px 0; }
+#wrPaper #wrBody > :is(h2, h3)[data-hk="fasl"], .wp-body > :is(h2, h3)[data-hk="fasl"] { font-size: 25.33px; padding: 16px 0 8px; }
+#wrPaper #wrBody > :is(h2, h3)[data-hk="mabhath"], #wrPaper #wrBody > :is(h2, h3)[data-hk="masala"], .wp-body > :is(h2, h3)[data-hk="mabhath"], .wp-body > :is(h2, h3)[data-hk="masala"] { font-size: 22.67px; padding: 12px 0 5.3px; }
+.wr-hd { display: grid; gap: 8px; width: 100%; }
+.wr-hd .field { margin: 0; }
+.wr-hd input#wrHT, .wr-hd select { width: 100%; }
+.wr-hd-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wr-hd-toc { display: flex; gap: 8px; align-items: center; font-weight: 700; }
+.wr-hd-toc input { width: 20px; height: 20px; }
+.wr-hd-note { margin: 0; font-size: .85rem; color: var(--muted); }
+.wr-toc { display: grid; gap: 2px; width: 100%; max-height: 55vh; overflow-y: auto; }
+.wr-toc-e { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--fg); text-align: start; font-size: .95rem; }
+.wr-toc-e.top { font-weight: 700; }
+.wr-toc-e small { color: var(--muted); flex: none; }
+.wr-toc-btn { font-size: 1.05rem; }
+.wp-toc { display: flex; align-items: baseline; gap: 6px; text-align: start !important; text-align-last: auto !important; }
+.wp-toc span { flex: none; max-width: 80%; }
+.wp-toc i { flex: 1; min-width: 20px; border-bottom: 2px dotted #888; }
+.wp-toc b { flex: none; font-weight: 400; }
+.wp-toc0 span { font-weight: 700; }
