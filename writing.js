@@ -564,7 +564,7 @@ function wrTocGo(ch, hid) {
   };
   if (ch !== wrState.ch.id) { wrSaveNow(); wrEdit(wrState.book, ch); if (!hid) return; setTimeout(go, 60); setTimeout(() => { const h = $('wrBody').querySelector(`[data-hid="${hid}"]`); if (h) h.scrollIntoView({ block: 'center' }); }, 700); }
   else if (hid) go();
-  else $('wrScroll').scrollTop = 0; // (a chapter's own entry: its top)
+  else { wrHold.until = 0; $('wrScroll').scrollTop = 0; } // (a chapter's own entry: its top)
 }
 
 // ---------- (v210) «صفحة X من N»: the book laid out out of sight once he stops writing (as its PDF), the page of the
@@ -1071,6 +1071,7 @@ function wrBmkPaint() {
 }
 // on opening the chapter that holds it: there, in the middle of the screen
 function wrBmkOpen(go) {
+  wrHold.until = 0;
   wrState.bmk = null;
   wrBmkPaint();
   if (!go || !wrState.bmk) return;
@@ -1101,7 +1102,67 @@ function wrBmkDo(k) {
   const c = $('wrBmk'); if (c && !c.hidden) wrFlash(c);
   toast('وُضعت العلامة 🔖');
 }
-window.addEventListener('resize', () => { if (!wrState) return; if (wrPaperIs()) { wrPaperZoomSet(); wrPaperLay(); } wrBmkPaint(); });
+window.addEventListener('resize', () => { if (!wrState) return; if (wrPaperIs()) { wrPaperZoomSet(); wrPaperLay(); } wrBmkPaint(); wrHoldKbd(); });
+// (v214) the page stays where it is when the phone moves it by itself: on his phone, as the keyboard came up or a key
+// was pressed, the editor scrolled to a place of its own (most of all in «الورق», its sheets scaled), the line of the
+// cursor that was in sight thrown to the screen's foot, a sheet before. A move the hand did not make, just after a tap,
+// a key or the keyboard, is taken back if the cursor's line was in sight before it; and the keyboard, if it covers that
+// line, raises it just above itself
+const wrHold = { top: 0, left: 0, until: 0, touch: false, tx: 0, ty: 0 };
+function wrHoldArm(ms) { wrHold.until = Math.max(wrHold.until, Date.now() + ms); }
+function wrCaretBox() {
+  const sel = getSelection(), sc = $('wrScroll');
+  if (!wrState || !sc || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0), ed = wrEd();
+  if (!ed.contains(r.startContainer)) return null;
+  let rc = r.getClientRects()[0];
+  if (!rc || !rc.height) { let n = r.startContainer; if (n.nodeType !== 1) n = n.parentNode; else if (n.childNodes[r.startOffset] && n.childNodes[r.startOffset].nodeType === 1) n = n.childNodes[r.startOffset]; rc = n.getBoundingClientRect(); }
+  if (!rc || !rc.height) return null;
+  const s = sc.getBoundingClientRect();
+  return { y: rc.top - s.top, h: Math.min(rc.height, 60), x: rc.left - s.left };
+}
+function wrRoom(sc) {
+  const vv = window.visualViewport, h = sc.clientHeight;
+  return vv ? Math.min(h, vv.offsetTop + vv.height - sc.getBoundingClientRect().top) : h;
+}
+function wrHoldKbd() {
+  if (!wrState) return;
+  wrHoldArm(1200);
+  const up = () => {
+    const sc = $('wrScroll'), c = wrCaretBox();
+    if (!sc || !c || wrHold.touch) return;
+    const room = wrRoom(sc);
+    if (c.y + c.h > room - 4) { sc.scrollTop += c.y + c.h - room + 12; wrHold.top = sc.scrollTop; }
+  };
+  setTimeout(up, 60); setTimeout(up, 450);
+}
+document.addEventListener('scroll', (e) => {
+  if (!wrState || e.target.id !== 'wrScroll') return;
+  const sc = e.target, top = sc.scrollTop, left = sc.scrollLeft, t0 = wrHold.top, l0 = wrHold.left;
+  wrHold.top = top; wrHold.left = left;
+  if (wrHold.touch || Date.now() > wrHold.until || (top === t0 && left === l0)) return;
+  if (Math.abs(top - t0) < 80 && Math.abs(left - l0) < 80) return; // (a line or so: the browser keeping the text still as it is set again)
+  const c = wrCaretBox();
+  if (!c) return;
+  const y = c.y + (top - t0), x = c.x + (left - l0); // (where the cursor's line stood before this move)
+  if (y < 0 || y + c.h > wrRoom(sc)) return; // (it was out of sight: the move brought it in)
+  sc.scrollTop = t0; wrHold.top = sc.scrollTop;
+  if (x >= 0 && x <= sc.clientWidth) { sc.scrollLeft = l0; wrHold.left = sc.scrollLeft; }
+}, true);
+document.addEventListener('touchstart', (e) => { if (wrState && e.target.closest && e.target.closest('#wrScroll')) { wrHold.touch = true; const t = e.touches[0]; wrHold.tx = t ? t.clientX : 0; wrHold.ty = t ? t.clientY : 0; } }, { passive: true, capture: true });
+document.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (wrHold.touch && t && Math.hypot(t.clientX - wrHold.tx, t.clientY - wrHold.ty) > 12) wrHold.until = 0; }, { passive: true, capture: true }); // (his own scrolling, and the glide after it; not a tap's tremble)
+document.addEventListener('touchend', () => { wrHold.touch = false; }, { passive: true, capture: true });
+document.addEventListener('touchcancel', () => { wrHold.touch = false; }, { passive: true, capture: true });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', wrHoldKbd);
+document.addEventListener('wheel', () => { wrHold.until = 0; }, { passive: true, capture: true });
+document.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && e.buttons && wrHold.until && Math.hypot(e.clientX - wrHold.tx, e.clientY - wrHold.ty) > 12) wrHold.until = 0; }, { passive: true, capture: true }); // (a mouse selecting past the edge)
+document.addEventListener('pointerdown', (e) => {
+  if (!wrState) return;
+  if (e.target.id === 'wrScroll') { wrHold.until = 0; return; } // (its scroll bar)
+  if (e.pointerType !== 'touch') { wrHold.tx = e.clientX; wrHold.ty = e.clientY; }
+  if (e.target.closest && e.target.closest('#wrBody, #wrNotes .wr-fn-ed')) { const sc = $('wrScroll'); wrHold.top = sc.scrollTop; wrHold.left = sc.scrollLeft; wrHoldArm(1200); }
+}, true);
+document.addEventListener('beforeinput', (e) => { if (wrState && e.target.closest && e.target.closest('#wrBody, #wrNotes .wr-fn-ed')) wrHoldArm(800); }, true);
 const wrFocusOn = () => { try { return localStorage.getItem('mahami-wrfocus') === '1'; } catch { return false; } };
 function wrSetFocus(on, once) {
   if (!once) try { localStorage.setItem('mahami-wrfocus', on ? '1' : '0'); } catch {}
@@ -2814,6 +2875,7 @@ function wrZoomToggle() {
     if (blk) { const bt = blk.getBoundingClientRect().top; at = { el: blk, dy: Math.max(0, top - bt), y: Math.max(0, bt - top) }; }
   }
   const k0 = at ? at.dy / (at.el.getBoundingClientRect().height || 1) : 0;
+  wrHold.until = 0; // (v214: its own move, not held)
   wrPaperZoomSet();
   if (at) { const r1 = at.el.getBoundingClientRect(); sc.scrollTop += r1.top + k0 * r1.height - top - at.y; }
   sc.scrollLeft = 0;
