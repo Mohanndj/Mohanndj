@@ -66,6 +66,7 @@ const PI_LOOKS = {
   b: { name: 'ورقي', bg: '#F3E8D2', font: 'Amiri', base: 52, lh: 1.9, align: 'right', frame: true },
   c: { name: 'ليلي', bg: '#1F2A2E', font: 'El Messiri', base: 52, lh: 2, align: 'justify' },
 };
+const PI_LHS = [['s', 'ضيق', 0.8], ['n', 'عادي', 1], ['w', 'واسع', 1.2], ['x', 'أوسع', 1.4]]; // line spacing, against the look's own
 const PI_INK = { // the colours, by the background: a light one and a dark one
   a: { fg: '#1d1d1d', hl: '#FFD84D', hlop: [0.55, 0.35, 0.3], mul: true, ul: '#2F6DB5', cr: '#C0392B', sig: '#1d1d1d' },
   b: { fg: '#2b2118', hl: '#FFD84D', hlop: [0.55, 0.35, 0.3], mul: true, ul: '#7F1D1D', cr: '#C0392B', sig: '#6b2a2a' },
@@ -119,7 +120,7 @@ function piOpen(b) {
   if (!b || b.kind !== 'post') return;
   piFontsLink();
   const d = piSheet();
-  piState = { b, o: { look: 'a', bg: PI_LOOKS.a.bg, font: PI_LOOKS.a.font, size: 'v', sig: 'مهنّد', sigOn: true, seed: 3 }, t: 0, blob: null };
+  piState = { b, o: { look: 'a', bg: PI_LOOKS.a.bg, font: PI_LOOKS.a.font, size: 'v', sig: 'مهنّد', sigOn: true, seed: 3, lh: 'n' }, t: 0, blob: null };
   piOpts();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   piDraw();
@@ -135,6 +136,7 @@ function piOpts() {
     <div class="pi-row"><b>الشكل</b>${Object.entries(PI_LOOKS).map(([k, l]) => ch('look', k, l.name)).join('')}</div>
     <div class="pi-row"><b>الخلفية</b>${PI_BGS.map((c) => `<button type="button" class="pi-sw" data-pi="bg" data-v="${c}" style="background:${c}" aria-label="خلفية" aria-pressed="${o.bg === c}"></button>`).join('')}</div>
     <div class="pi-row pi-fonts"><b>الخط</b>${PI_FONTS.map(([f, n]) => `<button type="button" class="chip" data-pi="font" data-v="${f}" aria-pressed="${o.font === f}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
+    <div class="pi-row"><b>التباعد</b>${PI_LHS.map(([k, n]) => ch('lh', k, n)).join('')}</div>
     <div class="pi-row"><b>المقاس</b>${PI_SIZES.map(([k, n]) => ch('size', k, n)).join('')}</div>
     <div class="pi-row"><b>التوقيع</b><input id="piSig" value="${esc(o.sig)}" placeholder="اسمك" aria-label="التوقيع" autocomplete="off" maxlength="40"${o.sigOn ? '' : ' disabled'}><button type="button" class="chip" data-pi="nosig" aria-pressed="${!o.sigOn}">بلا توقيع</button></div>
     <div class="pi-row"><b>الرسم</b><button type="button" class="chip" data-pi="seed">🎲 ارسمه من جديد</button></div>`;
@@ -149,8 +151,9 @@ function piClick(e) {
   else if (a === 'bg' && PI_BGS.includes(v)) o.bg = v;
   else if (a === 'font' && PI_FONTS.some((f) => f[0] === v)) o.font = v;
   else if (a === 'size' && PI_SIZES.some((s) => s[0] === v)) o.size = v;
+  else if (a === 'lh' && PI_LHS.some((l) => l[0] === v)) o.lh = v;
   else if (a === 'nosig') o.sigOn = !o.sigOn;
-  else if (a === 'seed') o.seed = 1 + Math.floor(Math.random() * 9999);
+  else if (a === 'seed') { o.seed = 1 + Math.floor(Math.random() * 9999); piState.reseed = true; }
   else return;
   const y = $('piOpts').closest('.pi-scroll').scrollTop;
   piOpts();
@@ -201,7 +204,7 @@ function piLab(o, ink, k) {
   if (!lab) { lab = document.createElement('div'); lab.id = 'piLab'; lab.setAttribute('aria-hidden', 'true'); document.body.append(lab); }
   const padX = L.frame ? 130 : 110;
   lab.style.cssText = `position:fixed;left:-20000px;top:0;width:${PI_W}px;visibility:hidden;pointer-events:none;`;
-  lab.innerHTML = `<div class="pi-card" style="width:${PI_W}px;box-sizing:border-box;padding:0 ${padX}px;font-family:'${o.font}';font-size:${Math.round(L.base * f[2] * k)}px;line-height:${L.lh};color:${ink.fg};text-align:${L.align};direction:rtl">
+  lab.innerHTML = `<div class="pi-card" style="width:${PI_W}px;box-sizing:border-box;padding:0 ${padX}px;font-family:'${o.font}';font-size:${Math.round(L.base * f[2] * k)}px;line-height:${+(L.lh * (PI_LHS.find((l) => l[0] === o.lh) || PI_LHS[1])[2]).toFixed(2)};color:${ink.fg};text-align:${L.align};direction:rtl">
     ${L.frame ? '<div class="pi-orn">❁</div>' : ''}<div class="pi-txt"></div>${o.sigOn && o.sig.trim() ? `<div class="pi-sig"><span>${esc(o.sig.trim())}</span></div>` : ''}</div>`;
   lab.querySelector('.pi-txt').append(piContent(piState.b.chapters[0]));
   return lab.querySelector('.pi-card');
@@ -239,6 +242,7 @@ function piWords(root) {
 
 async function piDraw() {
   if (!piState) return;
+  const re = piState.reseed; piState.reseed = false;
   const my = ++piGen, o = piState.o, ink = piInk(o), L = PI_LOOKS[o.look];
   piState.blob = null;
   $('piMsg').textContent = 'يُرسم…';
@@ -274,6 +278,17 @@ async function piDraw() {
   const top0 = (H - card.offsetHeight) / 2, box = card.getBoundingClientRect();
   const R = piRnd(o.seed), r = (a, b) => a + (b - a) * R();
   const rel = (q) => ({ l: q.left - box.left, r: q.right - box.left, t: q.top - box.top + top0, b: q.bottom - box.top + top0, w: q.width, h: q.height });
+  // a mark's boxes, one per line (the browser may give one box per word)
+  const lines = (el) => {
+    const out = [];
+    for (const q0 of el.getClientRects()) {
+      if (q0.width < 2) continue;
+      const q = rel(q0), cy = (q.t + q.b) / 2, ln = out.find((o) => cy > o.t && cy < o.b);
+      if (ln) { ln.l = Math.min(ln.l, q.l); ln.r = Math.max(ln.r, q.r); ln.t = Math.min(ln.t, q.t); ln.b = Math.max(ln.b, q.b); }
+      else out.push({ l: q.l, r: q.r, t: q.t, b: q.b });
+    }
+    return out.map((o) => ({ ...o, w: o.r - o.l, h: o.b - o.t }));
+  };
   // the background
   x.fillStyle = o.bg; x.fillRect(0, 0, PI_W, H);
   if (L.frame && !piDark(o.bg)) {
@@ -293,11 +308,11 @@ async function piDraw() {
   for (const el of marks('[data-mk="hl"], span[style*="background"]')) {
     if (el.parentElement.closest('[data-mk="hl"], span[style*="background"]')) continue;
     const col = el.dataset.mk === 'hl' ? ink.hl : el.style.backgroundColor;
-    for (const q of el.getClientRects()) if (q.width > 1) hlRects.push([rel(q), col]);
+    for (const q of lines(el)) hlRects.push([q, col]);
   }
   for (const [q, col] of hlRects) {
     const x0 = q.l - r(2, 14), x1 = q.r + r(2, 14), yc = q.t + q.h * (ink.yc || r(0.55, 0.62)), th = q.h * (ink.th || r(0.3, 0.36));
-    const tilt = r(-6, 6), slant = r(6, 12);
+    const tilt = r(-12, 12), slant = r(4, 18);
     x.save();
     if (ink.mul) x.globalCompositeOperation = 'multiply';
     x.fillStyle = col;
@@ -325,8 +340,8 @@ async function piDraw() {
   const orn = card.querySelector('.pi-orn');
   if (orn) { const q = rel(orn.getBoundingClientRect()); x.fillStyle = piDark(o.bg) ? '#E8C76A' : '#a0805a'; x.font = `400 40px "Amiri", serif`; x.textAlign = 'center'; x.fillText('❁', PI_W / 2, q.t + q.h * 0.7); x.textAlign = 'right'; }
   for (const w of words) {
-    const cs = getComputedStyle(w.el), q0 = w.el.getClientRects()[0];
-    if (!q0) continue;
+    const cs = getComputedStyle(w.el), q0 = w.el.getBoundingClientRect(); // (the whole word: «١٩]،» is two boxes, digits and brackets)
+    if (!q0.width) continue;
     const q = rel(q0);
     x.font = `${cs.fontStyle === 'italic' ? 'italic ' : ''}${Number(cs.fontWeight) >= 600 ? 700 : 400} ${cs.fontSize} ${cs.fontFamily}`;
     const hl = hiOf(w.el);
@@ -346,9 +361,8 @@ async function piDraw() {
   const pen = (col, wd, op) => { x.strokeStyle = col; x.lineWidth = wd; x.globalAlpha = op; x.lineCap = 'round'; x.lineJoin = 'round'; };
   x.save();
   for (const el of marks('[data-mk="ul"]')) {
-    for (const q0 of el.getClientRects()) {
-      if (q0.width < 2) continue;
-      const q = rel(q0), x0 = q.l - r(0, 4), x1 = q.r + r(0, 4), y = q.b - q.h * 0.08;
+    for (const q of lines(el)) {
+      const x0 = q.l - r(0, 4), x1 = q.r + r(0, 4), y = q.b - q.h * 0.08;
       pen(ink.ul, r(3, 3.8) * Math.max(1, q.h / 90), 0.9);
       x.beginPath(); x.moveTo(x1, y + r(-1, 1));
       const n = 6;
@@ -357,12 +371,11 @@ async function piDraw() {
     }
   }
   for (const el of marks('[data-mk="cr"]')) {
-    for (const q0 of el.getClientRects()) {
-      if (q0.width < 2) continue;
-      const q = rel(q0), cx = (q.l + q.r) / 2, cy = (q.t + q.b) / 2 + 2, rx = q.w / 2 + r(8, 12), ry = q.h / 2 + r(2, 6), st = r(0, 6), n = 40;
+    for (const q of lines(el)) {
+      const cx = (q.l + q.r) / 2, cy = (q.t + q.b) / 2 + 2, rx = q.w / 2 + r(8, 16), ry = q.h / 2 + r(2, 9), st = r(0, 6), rot = r(-0.05, 0.05), n = 40;
       pen(ink.cr, 3.2, 0.85);
       x.beginPath();
-      for (let i = 0; i <= n * 1.15; i++) { const t = st + (i / n) * Math.PI * 2, s = 1 + r(-0.03, 0.03) + (i / n) * 0.06; const px = cx + Math.cos(t) * rx * s, py = cy + Math.sin(t) * ry * s; i ? x.lineTo(px, py) : x.moveTo(px, py); }
+      for (let i = 0; i <= n * 1.15; i++) { const t = st + (i / n) * Math.PI * 2, s = 1 + r(-0.03, 0.03) + (i / n) * 0.06; const ex = Math.cos(t) * (rx + (s - 1) * Math.min(rx, 60)), ey = Math.sin(t) * ry * s, px = cx + ex * Math.cos(rot) - ey * Math.sin(rot), py = cy + ex * Math.sin(rot) + ey * Math.cos(rot); i ? x.lineTo(px, py) : x.moveTo(px, py); }
       x.stroke();
     }
   }
@@ -378,7 +391,9 @@ async function piDraw() {
     const x0 = q.l - 14, x1 = q.r + 10, y = q.b + 6;
     x.beginPath(); x.moveTo(x1, y - 4); x.quadraticCurveTo((x0 + x1) / 2, y + 8, x0, y + 2); x.stroke(); x.restore();
   }
-  $('piMsg').textContent = long === 2 ? 'النص أطول مما تسعه صورة واحدة، فقُطع آخره.' : long ? 'النص طويل على هذا المقاس، فطالت الصورة لتسعه.' : '';
+  const nMk = marks('[data-mk], span[style*="background"]').length;
+  $('piMsg').textContent = [re ? (nMk ? 'رُسم التحديد والخطوط والدوائر من جديد بيد أخرى.' : 'لا تحديد ولا خط ولا دائرة في هذا المنشور، وهذا الزر يعيد رسمها وحدها. ضعها من أدوات المنشور أولاً.') : '',
+    long === 2 ? 'النص أطول مما تسعه صورة واحدة، فقُطع آخره.' : long ? 'النص طويل على هذا المقاس، فطالت الصورة لتسعه.' : ''].filter(Boolean).join(' ');
   const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
   if (piState && my === piGen) { piState.blob = blob; if (!blob) $('piMsg').textContent = 'تعذّر رسم الصورة.'; }
 }
