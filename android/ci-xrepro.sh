@@ -13,8 +13,8 @@ PY
 INFO="(function(){var b=[].slice.call(document.body.children).map(function(e){var cs=getComputedStyle(e),r=e.getBoundingClientRect();return e.tagName+'#'+e.id+'['+cs.position+','+cs.transform+','+Math.round(r.top)+'x'+Math.round(r.height)+']'});var out=[];[60,120,200,300,400].forEach(function(y){var e=document.elementFromPoint(innerWidth/2,y),c=[];for(var k=0;e&&k<14;k++,e=e.parentElement){var cs=getComputedStyle(e),r=e.getBoundingClientRect();c.push(e.tagName+(e.id?'#'+e.id:'')+(e.getAttribute('role')?'@'+e.getAttribute('role'):'')+(e.getAttribute('data-testid')?'%'+e.getAttribute('data-testid'):'')+'['+cs.position+','+Math.round(r.top)+'x'+Math.round(r.height)+']')}out.push(y+': '+c.join(' < '))});var ins=[].slice.call(document.querySelectorAll('input')).map(function(i){var r=i.getBoundingClientRect();return i.name+'/'+i.type+' '+Math.round(r.top)+'x'+Math.round(r.height)+' '+Math.round(r.left)+','+Math.round(r.width)});return JSON.stringify({p:location.pathname,w:innerWidth,h:innerHeight,cls:document.documentElement.className,body:b,at:out,inputs:ins,gone:[].slice.call(document.querySelectorAll('.wai-x-gone')).map(function(e){return e.tagName+':'+(e.textContent||'').trim().slice(0,40)})})})()"
 VARS=(
   "asis|"
-  "none|html.wai-xsign body>*:not(#wai-xsign):not(script):not(style){transform:none!important}"
-  "top|html.wai-xsign body>*:not(#wai-xsign):not(script):not(style){transform:none!important;top:40px}html.wai-xsign body>*:not(#wai-xsign):not(script):not(style):not([style*=fixed]){position:relative}"
+
+
 )
 run() { # $1 a name for the screen
   adb shell am force-stop app.mohanndj.alwaei; sleep 1
@@ -35,11 +35,10 @@ run() { # $1 a name for the screen
     shot "$1-$n"
   done
 }
-adb shell wm size reset; adb shell wm density reset
-run narrow
-adb shell wm size 1440x2560; adb shell wm density 320
-run wide
 adb shell wm size 1080x2340; adb shell wm density 420
 run phone
+adb shell wm size 1440x2560; adb shell wm density 320
+run wide
 adb shell wm size reset; adb shell wm density reset
+run narrow
 echo "repro done"
