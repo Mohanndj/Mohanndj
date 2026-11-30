@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 211;
+const APP_VERSION = 212;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2827,6 +2827,7 @@ function closeTopLayer() {
   if ($('libSheet').open) { const back = ldraft && ldraft.back; closeLib(); libBack(back); return true; }
   if (psheet.open) { closeProjectSheet(); return true; }
   if (sheet.open) { closeSheet(); return true; }
+  if (typeof piState !== 'undefined' && piState) { piClose(); return true; } // (v212) «صورة المنشور», over the post's editor
   if (typeof wrState !== 'undefined' && wrState) { if (!wrPopsClose() && !wrIdeasClose()) wrClose(); return true; } // a chapter of «مؤلفاتي» (v154), under any window opened on it (a palette of its own first, v156)
   return false;
 }

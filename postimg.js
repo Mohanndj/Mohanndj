@@ -1,0 +1,400 @@
+// v212 «صورة المنشور» (his ask: «أريد في ضمن كتاباتي في المنشورات… صناعة مثل هذه الصورة بخطوط جميلة وتحديدات صفرا بهذه
+// الطريقة التي تشعر وكأنها تحديد باليد لا كمبيوتر»، then «اجعل قدرة على تغيير الخط لخطوط أنيقة» and «نفذ»): a post of «مؤلفاتي»
+// drawn as a picture: three looks, twelve fonts, three sizes, a signature, and marks that look drawn by hand
+// (a yellow highlight, a line under, a circle) that he puts on the words in the post's editor.
+
+// ---- the marks in the editor: <span data-mk="hl|ul|cr"> (kept by wrSafe)
+const PI_MK = { hl: 'تحديد أصفر', ul: 'خط تحته', cr: 'دائرة' };
+function wrMk(kind, body) {
+  const sel = getSelection();
+  if (!sel.rangeCount || !body.contains(sel.anchorNode) || !body.contains(sel.focusNode)) { toast('حدّد الكلام في المنشور أولاً'); return false; }
+  const r = sel.getRangeAt(0);
+  const up = (n) => { for (let e = n && (n.nodeType === 1 ? n : n.parentNode); e && e !== body; e = e.parentNode) if (e.dataset && e.dataset.mk) return e; return null; };
+  const unwrap = (e) => { const p = e.parentNode; while (e.firstChild) p.insertBefore(e.firstChild, e); e.remove(); p.normalize(); };
+  const inside = [...body.querySelectorAll('span[data-mk]')].filter((e) => r.intersectsNode(e));
+  if (kind === 'x' || r.collapsed) { // «✕», or the cursor in a mark: the marks there go
+    const here = r.collapsed ? [up(r.startContainer)].filter((e) => e && (kind === 'x' || e.dataset.mk === kind)) : inside;
+    if (!here.length) { toast(kind === 'x' || !r.collapsed ? 'لا علامة في المحدد' : 'حدّد الكلام أولاً'); return false; }
+    here.forEach(unwrap);
+    return true;
+  }
+  const same = up(r.startContainer);
+  if (same && same === up(r.endContainer) && same.dataset.mk === kind) { unwrap(same); return true; } // the same mark again takes it off
+  // the text in the selection, node by node (so a mark may cross bold, a colour, and lines)
+  const texts = [];
+  const tw = document.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  for (let t = tw.nextNode(); t; t = tw.nextNode()) if (r.intersectsNode(t) && t.textContent.trim()) texts.push(t);
+  if (!texts.length) { toast('حدّد الكلام أولاً'); return false; }
+  const sc = r.startContainer, so = r.startOffset, ec = r.endContainer, eo = r.endOffset;
+  const made = [];
+  for (let t of texts) {
+    if (t === ec && eo < t.length) t.splitText(eo);
+    if (t === sc && so > 0) t = t.splitText(so);
+    if (!t.textContent.trim()) continue;
+    const old = up(t);
+    if (old) { // (one mark on a word: the old mark keeps the words outside the selection, and leaves this one)
+      if (old.dataset.mk === kind) { if (!made.includes(old)) made.push(old); continue; }
+      for (const [a, b] of [[() => { const g = document.createRange(); g.setStart(old, 0); g.setEndBefore(t); return g; }, 'before'], [() => { const g = document.createRange(); g.setStartAfter(t); g.setEnd(old, old.childNodes.length); return g; }, 'after']]) {
+        const g = a();
+        if (g.collapsed) continue;
+        const part = g.extractContents();
+        if (!part.textContent.trim()) { old[b](part); continue; }
+        const c = old.cloneNode(false); c.append(part); old[b](c);
+      }
+      while (old.firstChild) old.parentNode.insertBefore(old.firstChild, old);
+      old.remove();
+    }
+    const s = document.createElement('span');
+    s.dataset.mk = kind;
+    t.parentNode.insertBefore(s, t); s.append(t);
+    made.push(s);
+  }
+  if (!made.length) return false;
+  for (const e of [...body.querySelectorAll('span[data-mk]')]) if (!e.textContent) e.remove();
+  body.normalize();
+  const nr = document.createRange();
+  nr.setStartBefore(made[0]); nr.setEndAfter(made[made.length - 1]);
+  sel.removeAllRanges(); sel.addRange(nr);
+  return true;
+}
+
+// ---- the picture
+// the looks as he saw them (أ like his example, ب paper, ج night); the twelve fonts of the sheet he saw, each at the size that
+// looked like the others there
+const PI_LOOKS = {
+  a: { name: 'كالمثال', bg: '#FCFAF5', font: 'IBM Plex Sans Arabic', base: 50, lh: 2, align: 'justify' },
+  b: { name: 'ورقي', bg: '#F3E8D2', font: 'Amiri', base: 52, lh: 1.9, align: 'right', frame: true },
+  c: { name: 'ليلي', bg: '#1F2A2E', font: 'El Messiri', base: 52, lh: 2, align: 'justify' },
+};
+const PI_INK = { // the colours, by the background: a light one and a dark one
+  a: { fg: '#1d1d1d', hl: '#FFD84D', hlop: [0.55, 0.35, 0.3], mul: true, ul: '#2F6DB5', cr: '#C0392B', sig: '#1d1d1d' },
+  b: { fg: '#2b2118', hl: '#FFD84D', hlop: [0.55, 0.35, 0.3], mul: true, ul: '#7F1D1D', cr: '#C0392B', sig: '#6b2a2a' },
+  dark: { fg: '#EDE6D6', hl: '#EFD37A', hlop: [0.95, 0.6, 0.5], mul: false, hlfg: '#1F2A2E', yc: 0.5, th: 0.36, ul: '#7FB3E0', cr: '#E8C76A', sig: '#E8C76A' },
+};
+const PI_BGS = ['#FCFAF5', '#F3E8D2', '#EEF3EC', '#1F2A2E'];
+const PI_FONTS = [['Amiri', 'أميري', 1.08], ['Noto Naskh Arabic', 'نسخ', 1], ['Scheherazade New', 'شهرزاد', 1.12], ['Markazi Text', 'مركزي', 1.24],
+  ['Lateef', 'لطيف', 1.44], ['Mirza', 'ميرزا', 1.24], ['El Messiri', 'المسيري', 1], ['Reem Kufi', 'ريم كوفي', 1.08],
+  ['IBM Plex Sans Arabic', 'بلكس', 1], ['Readex Pro', 'ريدكس', 1], ['Noto Kufi Arabic', 'كوفي', 1], ['Aref Ruqaa', 'رقعة', 1.08]];
+const PI_SIZES = [['sq', 'مربع', 1080], ['v', 'عمودي', 1350], ['st', 'قصة', 1920]];
+const PI_W = 1080;
+let piState = null;
+let piGen = 0;
+let piFontsOn = null;
+function piFontsLink() { // (its promise: the sheet loaded, or failed, or 8 seconds)
+  if (piFontsOn) return piFontsOn;
+  const l = document.createElement('link');
+  piFontsOn = new Promise((res) => { l.onload = l.onerror = res; setTimeout(res, 8000); });
+  l.rel = 'stylesheet';
+  l.href = `https://fonts.googleapis.com/css2?${PI_FONTS.map(([f]) => `family=${f.replace(/ /g, '+')}:wght@400;700`).join('&')}&display=swap`;
+  document.head.append(l);
+  return piFontsOn;
+}
+const piDark = (hex) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 < 128; };
+const piInk = (o) => (piDark(o.bg) ? PI_INK.dark : PI_INK[o.look === 'b' ? 'b' : 'a']);
+function piRnd(seed) { let s = seed; return () => ((s = (Math.imul(s ^ (s >>> 15), 1 | s) + 0x6d2b79f5) | 0), ((s ^ (s >>> 7)) >>> 0) % 10000) / 10000; }
+
+function piSheet() {
+  let d = $('piSheet');
+  if (d) return d;
+  d = document.createElement('dialog');
+  d.id = 'piSheet';
+  d.className = 'fullscreen';
+  d.setAttribute('aria-label', 'صورة المنشور');
+  d.innerHTML = `<div class="me-wrap">
+    <div class="me-head"><button type="button" class="icon-btn" data-pi="close" aria-label="رجوع">${wrSvg('close')}</button><b class="pi-title">صورة المنشور</b></div>
+    <div class="pi-scroll">
+      <div class="pi-prev"><canvas id="piCanvas" aria-label="الصورة"></canvas><small id="piMsg"></small></div>
+      <div class="pi-opts" id="piOpts"></div>
+    </div>
+    <div class="pi-bar"><button type="button" class="ghost" data-pi="save">⬇ احفظ الصورة</button><button type="button" class="primary" data-pi="share">↗ شارك</button></div>
+  </div>`;
+  document.body.append(d);
+  d.addEventListener('close', () => { piState = null; });
+  d.addEventListener('cancel', (e) => { e.preventDefault(); piClose(); });
+  d.addEventListener('click', piClick);
+  d.addEventListener('input', (e) => { if (e.target.id === 'piSig' && piState) { piState.o.sig = e.target.value.slice(0, 40); piSoon(); } });
+  return d;
+}
+function piOpen(b) {
+  if (!b || b.kind !== 'post') return;
+  piFontsLink();
+  const d = piSheet();
+  piState = { b, o: { look: 'a', bg: PI_LOOKS.a.bg, font: PI_LOOKS.a.font, size: 'v', sig: 'مهنّد', sigOn: true, seed: 3 }, t: 0, blob: null };
+  piOpts();
+  if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
+  piDraw();
+}
+function piClose() {
+  const d = $('piSheet');
+  piState = null;
+  if (d && d.open) d.close();
+}
+function piOpts() {
+  const o = piState.o, ch = (k, v, txt) => `<button type="button" class="chip" data-pi="${k}" data-v="${v}" aria-pressed="${o[k] === v}">${txt}</button>`;
+  $('piOpts').innerHTML = `
+    <div class="pi-row"><b>الشكل</b>${Object.entries(PI_LOOKS).map(([k, l]) => ch('look', k, l.name)).join('')}</div>
+    <div class="pi-row"><b>الخلفية</b>${PI_BGS.map((c) => `<button type="button" class="pi-sw" data-pi="bg" data-v="${c}" style="background:${c}" aria-label="خلفية" aria-pressed="${o.bg === c}"></button>`).join('')}</div>
+    <div class="pi-row pi-fonts"><b>الخط</b>${PI_FONTS.map(([f, n]) => `<button type="button" class="chip" data-pi="font" data-v="${f}" aria-pressed="${o.font === f}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
+    <div class="pi-row"><b>المقاس</b>${PI_SIZES.map(([k, n]) => ch('size', k, n)).join('')}</div>
+    <div class="pi-row"><b>التوقيع</b><input id="piSig" value="${esc(o.sig)}" placeholder="اسمك" aria-label="التوقيع" autocomplete="off" maxlength="40"${o.sigOn ? '' : ' disabled'}><button type="button" class="chip" data-pi="nosig" aria-pressed="${!o.sigOn}">بلا توقيع</button></div>
+    <div class="pi-row"><b>الرسم</b><button type="button" class="chip" data-pi="seed">🎲 ارسمه من جديد</button></div>`;
+}
+function piClick(e) {
+  const t = e.target.closest('[data-pi]');
+  if (!t || !piState) return;
+  const a = t.dataset.pi, o = piState.o, v = t.dataset.v;
+  if (a === 'close') { piClose(); return; }
+  if (a === 'save' || a === 'share') { piOut(a === 'share'); return; }
+  if (a === 'look' && PI_LOOKS[v]) { o.look = v; o.bg = PI_LOOKS[v].bg; o.font = PI_LOOKS[v].font; }
+  else if (a === 'bg' && PI_BGS.includes(v)) o.bg = v;
+  else if (a === 'font' && PI_FONTS.some((f) => f[0] === v)) o.font = v;
+  else if (a === 'size' && PI_SIZES.some((s) => s[0] === v)) o.size = v;
+  else if (a === 'nosig') o.sigOn = !o.sigOn;
+  else if (a === 'seed') o.seed = 1 + Math.floor(Math.random() * 9999);
+  else return;
+  const y = $('piOpts').closest('.pi-scroll').scrollTop;
+  piOpts();
+  $('piOpts').closest('.pi-scroll').scrollTop = y;
+  piDraw();
+}
+function piSoon() { clearTimeout(piState.t); piState.t = setTimeout(() => piState && piDraw(), 350); }
+
+// the post as it will be laid out: footnotes numbered and gathered under it, lists as lines, what is not seen dropped
+function piContent(c) {
+  const box = document.createElement('div');
+  box.innerHTML = wrSafe(c.html || '');
+  box.querySelectorAll('.pgbreak').forEach((x) => x.remove());
+  box.querySelectorAll('img').forEach((im) => { const p = piState.pics && piState.pics[im.getAttribute('src')]; if (p) { im.width = p.naturalWidth; im.height = p.naturalHeight; } else im.remove(); });
+  const notes = [];
+  box.querySelectorAll('sup.fn').forEach((s) => {
+    const txt = String((c.notes || {})[s.dataset.fn] || '').trim();
+    if (!txt) { s.remove(); return; }
+    notes.push(txt);
+    const m = document.createElement('sup'); m.className = 'pi-fn'; m.textContent = `(${notes.length})`; s.replaceWith(m);
+  });
+  box.querySelectorAll('ul, ol').forEach((l) => {
+    let n = Number(l.getAttribute('start')) || 1;
+    for (const li of [...l.children]) {
+      const p = document.createElement('p'); p.className = 'pi-li';
+      p.append(document.createTextNode(l.nodeName === 'OL' ? `${n++}- ` : '• '), ...li.childNodes);
+      l.before(p);
+    }
+    l.remove();
+  });
+  if (notes.length) {
+    const nb = document.createElement('div'); nb.className = 'pi-notes';
+    notes.forEach((t, i) => { const p = document.createElement('p'); p.textContent = `(${i + 1}) ${t}`; nb.append(p); });
+    box.append(nb);
+  }
+  { // numbers as the app shows them (Arabic digits, if that is his setting)
+    const tw = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    for (let t = tw.nextNode(); t; t = tw.nextNode()) { const v = digitsOut(t.nodeValue); if (v !== t.nodeValue) t.nodeValue = v; }
+  }
+  return box;
+}
+
+// the layout is the browser's own (lines, justification, right to left), in a card off the screen at the picture's size;
+// the canvas then draws each word where it stands, and the marks around them
+function piLab(o, ink, k) {
+  const L = PI_LOOKS[o.look], f = PI_FONTS.find((x) => x[0] === o.font) || PI_FONTS[0];
+  let lab = $('piLab');
+  if (!lab) { lab = document.createElement('div'); lab.id = 'piLab'; lab.setAttribute('aria-hidden', 'true'); document.body.append(lab); }
+  const padX = L.frame ? 130 : 110;
+  lab.style.cssText = `position:fixed;left:-20000px;top:0;width:${PI_W}px;visibility:hidden;pointer-events:none;`;
+  lab.innerHTML = `<div class="pi-card" style="width:${PI_W}px;box-sizing:border-box;padding:0 ${padX}px;font-family:'${o.font}';font-size:${Math.round(L.base * f[2] * k)}px;line-height:${L.lh};color:${ink.fg};text-align:${L.align};direction:rtl">
+    ${L.frame ? '<div class="pi-orn">❁</div>' : ''}<div class="pi-txt"></div>${o.sigOn && o.sig.trim() ? `<div class="pi-sig"><span>${esc(o.sig.trim())}</span></div>` : ''}</div>`;
+  lab.querySelector('.pi-txt').append(piContent(piState.b.chapters[0]));
+  return lab.querySelector('.pi-card');
+}
+// two pieces of one word join only between Arabic letters (not before a comma, nor after «ا د ذ ر ز و ة ى ء»)
+const PI_MARKS = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+const piJoins = (a, b) => { const l = a.replace(PI_MARKS, '').slice(-1), f = b.replace(PI_MARKS, '').charAt(0);
+  return /[\u0626\u0628\u062A-\u062E\u0633-\u063A\u0640-\u0647\u064A\u066E\u066F\u0678-\u0687\u069A-\u06BF\u06C1\u06CC\u06CE\u06D0\u06D1]/.test(l)
+    && /[\u0620-\u064A\u066E-\u06D3\u06FA-\u06FC]/.test(f); };
+// each word in its own span (marks the canvas reads back); a word cut by a style keeps its joining (ZWJ)
+function piWords(root) {
+  const out = [];
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  const nodes = [];
+  for (let n = tw.nextNode(); n; n = tw.nextNode()) nodes.push(n);
+  let prev = null; // the word before, if nothing (space, line, block) stands between
+  for (const n of nodes) {
+    if (n.nodeType === 1) { if (!/^(B|I|U|S|SPAN)$/.test(n.nodeName)) prev = null; continue; }
+    const parts = n.textContent.split(/(\s+)/);
+    const frag = document.createDocumentFragment();
+    parts.forEach((p, i) => {
+      if (!p) return;
+      if (/^\s+$/.test(p)) { frag.append(document.createTextNode(p)); prev = null; return; }
+      const s = document.createElement('span'); s.className = 'pi-w'; s.textContent = p;
+      frag.append(s);
+      const w = { el: s, text: p, joinPrev: false, joinNext: false };
+      if (i === 0 && prev && piJoins(prev.text, p)) { prev.joinNext = true; w.joinPrev = true; }
+      out.push(w);
+      prev = i === parts.length - 1 ? w : null;
+    });
+    n.replaceWith(frag);
+  }
+  return out;
+}
+
+async function piDraw() {
+  if (!piState) return;
+  const my = ++piGen, o = piState.o, ink = piInk(o), L = PI_LOOKS[o.look];
+  piState.blob = null;
+  $('piMsg').textContent = 'يُرسم…';
+  const sample = (wrPlain(piState.b.chapters[0].html || '') || 'نص').slice(0, 400) + (o.sig || '');
+  await piFontsLink();
+  if (!piState || my !== piGen) return;
+  try {
+    await Promise.race([Promise.all([`400 40px "${o.font}"`, `700 40px "${o.font}"`, '700 40px "Aref Ruqaa"'].map((f) => document.fonts.load(f, sample))), new Promise((r) => setTimeout(r, 6000))]);
+  } catch {}
+  const pics = {};
+  for (const m of (piState.b.chapters[0].html || '').matchAll(/src="(data:image\/[^"]+)"/g)) {
+    if (pics[m[1]]) continue;
+    const im = new Image(); im.src = m[1];
+    try { await im.decode(); pics[m[1]] = im; } catch {}
+  }
+  piState.pics = pics;
+  if (!piState || my !== piGen) return;
+  const H0 = PI_SIZES.find((s) => s[0] === o.size)[2], padY = L.frame ? 150 : 120;
+  // the size that fits the picture (down to 55%); a text longer still makes the picture taller
+  let k = 1, card = piLab(o, ink, k), H = H0, long = false;
+  if (card.offsetHeight > H0 - 2 * padY) {
+    let lo = 0.55, hi = 1;
+    card = piLab(o, ink, lo);
+    if (card.offsetHeight > H0 - 2 * padY) { k = lo; H = Math.min(card.offsetHeight + 2 * padY, 12000); long = H < 12000 ? 1 : 2; }
+    else {
+      for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; card = piLab(o, ink, m); if (card.offsetHeight > H0 - 2 * padY) hi = m; else lo = m; }
+      k = lo; card = piLab(o, ink, k);
+    }
+  }
+  const words = piWords(card.querySelector('.pi-txt'));
+  const cv = $('piCanvas'), x = cv.getContext('2d');
+  cv.width = PI_W; cv.height = Math.ceil(H);
+  const top0 = (H - card.offsetHeight) / 2, box = card.getBoundingClientRect();
+  const R = piRnd(o.seed), r = (a, b) => a + (b - a) * R();
+  const rel = (q) => ({ l: q.left - box.left, r: q.right - box.left, t: q.top - box.top + top0, b: q.bottom - box.top + top0, w: q.width, h: q.height });
+  // the background
+  x.fillStyle = o.bg; x.fillRect(0, 0, PI_W, H);
+  if (L.frame && !piDark(o.bg)) {
+    for (const [cx, cy, c0, rad] of [[0.2, 0.15, 'rgba(255,255,255,.5)', 0.55], [0.85, 0.9, 'rgba(160,120,70,.12)', 0.5]]) {
+      const g = x.createRadialGradient(PI_W * cx, H * cy, 0, PI_W * cx, H * cy, Math.max(PI_W, H) * rad);
+      g.addColorStop(0, c0); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, PI_W, H);
+    }
+  }
+  if (L.frame) {
+    x.strokeStyle = piDark(o.bg) ? 'rgba(232,199,106,.6)' : '#b89b6e'; x.lineWidth = 2; x.strokeRect(45, 45, PI_W - 90, H - 90);
+    x.strokeStyle = piDark(o.bg) ? 'rgba(232,199,106,.4)' : '#c9b18a'; x.lineWidth = 1; x.strokeRect(53.5, 53.5, PI_W - 107, H - 107);
+  }
+  // the highlights, under the words (his yellow, and any highlight colour in the post drawn the same way)
+  const marks = (sel) => [...card.querySelectorAll(sel)];
+  const hiOf = (el) => { const m = el.closest('[data-mk="hl"]'); if (m) return ink.hl; const s = el.closest('span[style*="background"]'); return s ? s.style.backgroundColor : ''; };
+  const hlRects = [];
+  for (const el of marks('[data-mk="hl"], span[style*="background"]')) {
+    if (el.parentElement.closest('[data-mk="hl"], span[style*="background"]')) continue;
+    const col = el.dataset.mk === 'hl' ? ink.hl : el.style.backgroundColor;
+    for (const q of el.getClientRects()) if (q.width > 1) hlRects.push([rel(q), col]);
+  }
+  for (const [q, col] of hlRects) {
+    const x0 = q.l - r(2, 14), x1 = q.r + r(2, 14), yc = q.t + q.h * (ink.yc || r(0.55, 0.62)), th = q.h * (ink.th || r(0.3, 0.36));
+    const tilt = r(-6, 6), slant = r(6, 12);
+    x.save();
+    if (ink.mul) x.globalCompositeOperation = 'multiply';
+    x.fillStyle = col;
+    for (let kk = 0; kk < 3; kk++) {
+      const off = r(-3, 3), a = yc - th + off + (kk === 2 ? th * 0.5 : 0), b = yc + th + off - (kk === 1 ? th * 0.4 : 0);
+      const n = 10, tp = [], bt = [];
+      for (let i = 0; i <= n; i++) { const xx = x0 + ((x1 - x0) * i) / n + (kk ? r(-6, 6) : 0), t = tilt * (i / n - 0.5); tp.push([xx, a + t + r(-2.2, 2.2)]); bt.push([xx, b + t + r(-2.2, 2.2)]); }
+      tp[0][0] += slant; bt[n][0] -= slant * 0.6;
+      x.globalAlpha = ink.hlop[kk];
+      x.beginPath(); tp.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); bt.slice().reverse().forEach(([px, py]) => x.lineTo(px, py)); x.closePath(); x.fill();
+    }
+    x.restore();
+  }
+  // tables' lines and the plain line
+  x.save();
+  x.strokeStyle = ink.fg; x.globalAlpha = 0.35; x.lineWidth = 1.5;
+  for (const td of marks('td, th')) { const q = rel(td.getBoundingClientRect()); x.strokeRect(q.l, q.t, q.w, q.h); }
+  for (const hr of marks('hr, .pi-notes')) { const q = rel(hr.getBoundingClientRect()); x.beginPath(); x.moveTo(q.r, q.t + (hr.nodeName === 'HR' ? q.h / 2 : 0)); x.lineTo(hr.nodeName === 'HR' ? q.l : q.r - q.w * 0.35, q.t + (hr.nodeName === 'HR' ? q.h / 2 : 0)); x.stroke(); }
+  x.globalAlpha = 0.6; x.lineWidth = 4;
+  for (const bq of marks('blockquote')) { const q = rel(bq.getBoundingClientRect()); x.beginPath(); x.moveTo(q.r, q.t + 6); x.lineTo(q.r, q.b - 6); x.stroke(); }
+  x.restore();
+  for (const im of marks('img')) { const q = rel(im.getBoundingClientRect()), p = piState.pics[im.getAttribute('src')]; try { if (p) x.drawImage(p, q.l, q.t, q.w, q.h); } catch {} }
+  // the words
+  x.direction = 'rtl'; x.textAlign = 'right'; x.textBaseline = 'alphabetic';
+  const orn = card.querySelector('.pi-orn');
+  if (orn) { const q = rel(orn.getBoundingClientRect()); x.fillStyle = piDark(o.bg) ? '#E8C76A' : '#a0805a'; x.font = `400 40px "Amiri", serif`; x.textAlign = 'center'; x.fillText('❁', PI_W / 2, q.t + q.h * 0.7); x.textAlign = 'right'; }
+  for (const w of words) {
+    const cs = getComputedStyle(w.el), q0 = w.el.getClientRects()[0];
+    if (!q0) continue;
+    const q = rel(q0);
+    x.font = `${cs.fontStyle === 'italic' ? 'italic ' : ''}${Number(cs.fontWeight) >= 600 ? 700 : 400} ${cs.fontSize} ${cs.fontFamily}`;
+    const hl = hiOf(w.el);
+    x.fillStyle = hl && ink.hlfg && hl === ink.hl ? ink.hlfg : cs.color;
+    const m = x.measureText('ح'), asc = m.fontBoundingBoxAscent || parseFloat(cs.fontSize) * 0.9, des = m.fontBoundingBoxDescent || parseFloat(cs.fontSize) * 0.4;
+    const base = q.t + (q.h * asc) / (asc + des);
+    const txt = `${w.joinPrev ? '‍' : ''}${w.text}${w.joinNext ? '‍' : ''}`;
+    x.textAlign = 'center'; x.fillText(txt, (q.l + q.r) / 2, base); x.textAlign = 'right'; // (centred on its place: a word of numbers and brackets stands as the page laid it)
+    const deco = `${w.el.closest('u') ? 'underline' : ''} ${w.el.closest('s') ? 'line-through' : ''}`;
+    if (/underline|line-through/.test(deco) && !w.el.closest('[data-mk="ul"]')) { // (his own underline and strike, plain)
+      x.save(); x.strokeStyle = cs.color; x.lineWidth = Math.max(2, parseFloat(cs.fontSize) / 18);
+      for (const yy of [/underline/.test(deco) ? q.b - q.h * 0.12 : null, /line-through/.test(deco) ? q.t + q.h * 0.55 : null]) if (yy !== null) { x.beginPath(); x.moveTo(q.r, yy); x.lineTo(q.l, yy); x.stroke(); }
+      x.restore();
+    }
+  }
+  // the lines under and the circles, over the words
+  const pen = (col, wd, op) => { x.strokeStyle = col; x.lineWidth = wd; x.globalAlpha = op; x.lineCap = 'round'; x.lineJoin = 'round'; };
+  x.save();
+  for (const el of marks('[data-mk="ul"]')) {
+    for (const q0 of el.getClientRects()) {
+      if (q0.width < 2) continue;
+      const q = rel(q0), x0 = q.l - r(0, 4), x1 = q.r + r(0, 4), y = q.b - q.h * 0.08;
+      pen(ink.ul, r(3, 3.8) * Math.max(1, q.h / 90), 0.9);
+      x.beginPath(); x.moveTo(x1, y + r(-1, 1));
+      const n = 6;
+      for (let i = 1; i <= n; i++) { const xx = x1 - ((x1 - x0) * i) / n; x.quadraticCurveTo(xx + (x1 - x0) / n / 2, y + r(-2.5, 2.5), xx, y + r(-1.2, 1.2) + (i / n) * r(-2, 3)); }
+      x.stroke();
+    }
+  }
+  for (const el of marks('[data-mk="cr"]')) {
+    for (const q0 of el.getClientRects()) {
+      if (q0.width < 2) continue;
+      const q = rel(q0), cx = (q.l + q.r) / 2, cy = (q.t + q.b) / 2 + 2, rx = q.w / 2 + r(8, 12), ry = q.h / 2 + r(2, 6), st = r(0, 6), n = 40;
+      pen(ink.cr, 3.2, 0.85);
+      x.beginPath();
+      for (let i = 0; i <= n * 1.15; i++) { const t = st + (i / n) * Math.PI * 2, s = 1 + r(-0.03, 0.03) + (i / n) * 0.06; const px = cx + Math.cos(t) * rx * s, py = cy + Math.sin(t) * ry * s; i ? x.lineTo(px, py) : x.moveTo(px, py); }
+      x.stroke();
+    }
+  }
+  x.restore();
+  // the signature, and its line drawn by hand
+  const sig = card.querySelector('.pi-sig span');
+  if (sig) {
+    const q = rel(sig.getBoundingClientRect());
+    x.font = '700 64px "Aref Ruqaa", serif'; x.fillStyle = ink.sig; x.globalAlpha = 1;
+    const m = x.measureText('م'), asc = m.fontBoundingBoxAscent || 58, des = m.fontBoundingBoxDescent || 30;
+    x.fillText(sig.textContent, q.r, q.t + (q.h * asc) / (asc + des));
+    x.save(); pen(ink.sig, 1.8, 1);
+    const x0 = q.l - 14, x1 = q.r + 10, y = q.b + 6;
+    x.beginPath(); x.moveTo(x1, y - 4); x.quadraticCurveTo((x0 + x1) / 2, y + 8, x0, y + 2); x.stroke(); x.restore();
+  }
+  $('piMsg').textContent = long === 2 ? 'النص أطول مما تسعه صورة واحدة، فقُطع آخره.' : long ? 'النص طويل على هذا المقاس، فطالت الصورة لتسعه.' : '';
+  const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+  if (piState && my === piGen) { piState.blob = blob; if (!blob) $('piMsg').textContent = 'تعذّر رسم الصورة.'; }
+}
+
+async function piOut(share) {
+  if (!piState) return;
+  if (!piState.blob) { toast('انتظر حتى تُرسم الصورة'); return; }
+  const name = `mahami-post-${today()}.png`;
+  if (share) {
+    const file = new File([piState.blob], name, { type: 'image/png' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    toast('المشاركة غير متاحة هنا: احفظ الصورة ثم شاركها');
+    return;
+  }
+  downloadBlob(piState.blob, name);
+  toast('حُفظت الصورة في التنزيلات');
+}

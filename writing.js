@@ -277,6 +277,7 @@ function wrSafe(html) {
     const st = n.style || {};
     let top = null, inner = null;
     const wrap = (tag) => { const e = document.createElement(tag); if (inner) inner.append(e); else top = e; inner = e; };
+    if (N === 'SPAN' && /^(hl|ul|cr)$/.test(n.dataset.mk || '')) { wrap('span'); inner.dataset.mk = n.dataset.mk; } // (v212) a post's hand-drawn mark
     const deco = `${st.textDecorationLine || ''} ${st.textDecoration || ''}`;
     if (N === 'B' || N === 'STRONG' || st.fontWeight === 'bold' || Number(st.fontWeight) >= 600) wrap('b');
     if (N === 'I' || N === 'EM' || st.fontStyle === 'italic') wrap('i');
@@ -604,7 +605,7 @@ function wrPageAt() {
   return x ? `صفحة ${wrNum(Math.min(x, L.n))} من ${wrNum(L.n)}` : `الصفحات: ${wrNum(L.n)}`;
 }
 
-const WR_NOTE_NO = new Set(['h2', 'h3', 'pal:head', 'ayah', 'dline', 'quote', 'note', 'pal:table', 'image', 'pgbreak', 'hr', 'stars']);
+const WR_NOTE_NO = new Set(['h2', 'h3', 'pal:head', 'ayah', 'dline', 'quote', 'note', 'pal:table', 'image', 'pgbreak', 'hr', 'stars', 'mk:hl', 'mk:ul', 'mk:cr', 'mk:x']);
 function wrNoteSafe(html) {
   const t = document.createElement('template');
   t.innerHTML = wrSafe(html);
@@ -690,7 +691,8 @@ function wrListHTML() {
       <button type="button" class="wr-book" data-action="wr-edit" data-v="${b.id}"><b>${esc(name)}</b><span class="book-line">الكلمات: ${n}${k === 'article' ? ` | وقت القراءة: ${wrReadMin(n)} د` : ''} | ${when(b)}</span></button>
       <div class="wr-acts">
         <button type="button" class="chip wr-st" data-action="wr-status" data-v="${b.id}" aria-pressed="${b.status === 'pub'}">${b.status === 'pub' ? `✓ ${K.pub}` : 'مسودة'}</button>
-        <button type="button" class="ghost sm" data-action="wr-copy" data-v="${b.id}">نسخ</button>
+        <button type="button" class="ghost sm" data-action="wr-copy" data-v="${b.id}">نسخ</button>${k === 'post' ? `
+        <button type="button" class="ghost sm" data-action="wr-pimg" data-v="${b.id}">🖼 صورة</button>` : ''}
         <button type="button" class="ghost sm danger-text" data-action="wr-del" data-v="${b.id}">${wrUi.armed === `w:${b.id}` ? 'متأكد؟' : 'حذف'}</button>
       </div></div>`;
   };
@@ -801,6 +803,7 @@ document.addEventListener('click', (e) => {
   if (a === 'wr-edit' && w) { wrEdit(w, w.chapters[0].id); return; }
   if (a === 'wr-status' && w) { w.status = w.status === 'pub' ? 'draft' : 'pub'; wrSave(w, 3000); render(); return; }
   if (a === 'wr-copy' && w) { wrCopy(w); return; }
+  if (a === 'wr-pimg' && w) { piOpen(w); return; } // (v212)
   if (a === 'wr-del' && w) { if (!wrArm(`w:${v}`)) return; wrGone(v); render(); toast(`حُذف ${w.kind === 'article' ? 'المقالة' : 'المنشور'}`); return; }
   const b = wrUi.book && wrBook(wrUi.book);
   if (a === 'wr-open') { wrUi.book = v; wrUi.find = ''; render(); window.scrollTo(0, 0); }
@@ -853,11 +856,12 @@ const WR_TOOLS = [
   ['indent', '⇤', 'زِد الإزاحة'], ['outdent', '⇥', 'أنقص الإزاحة'], '|',
   ['ayah', '﴿ ﴾', 'آية'], ['quote', '❝', 'اقتباس'], ['note', 'حاشية', 'حاشية سفلية'], ['dline', '📅 تأريخ', 'سطر التأريخ'], '|',
   ['pal:table', 'جدول', 'جدول'], ['image', 'صورة', 'صورة'], ['pgbreak', 'صفحة جديدة', 'صفحة جديدة'], ['hr', '―', 'خط فاصل'], ['stars', '❊❊❊', 'فاصل نجوم'], ['clear', 'مسح التنسيق', 'مسح التنسيق'], '|',
+  ['mk:hl', '<span class="tool-mk-hl">🖍 تحديد أصفر</span>', 'تحديد أصفر كأنه باليد'], ['mk:ul', '<span class="tool-mk-ul">خط تحته</span>', 'خط تحته كأنه باليد'], ['mk:cr', '<span class="tool-mk-cr">دائرة</span>', 'دائرة كأنها باليد'], ['mk:x', '✕ علامة', 'أزل التحديد أو الخط أو الدائرة'], '¦',
   ['undo', wrSvg('undo'), 'تراجع'], ['redo', wrSvg('redo'), 'إعادة'],
 ];
 const wrToolBtn = ([c, face, name]) => `<button type="button" data-wcmd="${c}" aria-label="${name}" title="${name}">${face}</button>`;
 // in focus: what a selection needs (the bubble), and what needs none (the floating button)
-const WR_BUBBLE = ['bold', 'italic', 'underline', 'strike', 'pal:color', 'pal:hi', 'pal:font', 'bigger', 'smaller', 'clear'];
+const WR_BUBBLE = ['bold', 'italic', 'underline', 'strike', 'pal:color', 'pal:hi', 'pal:font', 'bigger', 'smaller', 'clear', 'mk:hl', 'mk:ul', 'mk:cr', 'mk:x'];
 const WR_FAB = ['h2', 'h3', 'p', 'pal:head', 'ayah', 'quote', 'note', 'dline', 'ul', 'ol', 'pal:align', 'pal:lh', 'pal:table', 'image', 'pgbreak', 'hr', 'stars', 'undo', 'redo'];
 const wrTool = (c) => WR_TOOLS.find((t) => t[0] === c);
 function wrDialog() {
@@ -872,6 +876,7 @@ function wrDialog() {
       <button type="button" class="icon-btn" data-wr="close" aria-label="رجوع وحفظ">${wrSvg('close')}</button>
       <input id="wrTitle" placeholder="عنوان الفصل" aria-label="العنوان" autocomplete="off">
       <button type="button" class="icon-btn" data-wr="copy" id="wrCopyBtn" aria-label="نسخ النص" hidden>${wrSvg('copy')}</button>
+      <button type="button" class="icon-btn wr-pimg-btn" data-wr="pimg" id="wrPimgBtn" aria-label="صورة المنشور" title="صورة المنشور" hidden>🖼</button>
       <button type="button" class="icon-btn wr-toc-btn" data-wr="toc" aria-label="الفهرس" title="الفهرس" hidden>📑</button>
       <button type="button" class="icon-btn wr-bmk-btn" data-wr="bmk" aria-label="علامة: أين توقفت" title="علامة: أين توقفت" hidden>🔖</button>
       <button type="button" class="icon-btn wr-paper-btn" data-wr="paper" aria-label="الكتابة في أوراق كالوورد" title="الكتابة في أوراق كالوورد" aria-pressed="false" hidden>📄</button>
@@ -881,7 +886,7 @@ function wrDialog() {
       <button type="button" class="icon-btn" data-wr="find" aria-label="بحث واستبدال">${wrSvg('find')}</button>
       <button type="button" class="icon-btn" data-wr="focus" aria-label="وضع التركيز">${wrSvg('focus')}</button>
     </div>
-    <div class="me-tools" id="wrTools" role="toolbar" aria-label="أدوات الكتابة">${WR_TOOLS.map((t) => (t === '|' ? '<span class="sep"></span>' : wrToolBtn(t))).join('')}</div>
+    <div class="me-tools" id="wrTools" role="toolbar" aria-label="أدوات الكتابة">${WR_TOOLS.map((t) => (t === '|' ? '<span class="sep"></span>' : t === '¦' ? '<span class="sep wr-mk-sep"></span>' : wrToolBtn(t))).join('')}</div>
     <div class="me-pal wr-pal" id="wrPal" hidden></div>
     <div class="me-pal wr-find" id="wrFind" hidden>
       <input id="wrQ" placeholder="ابحث عن" aria-label="ابحث عن" autocomplete="off">
@@ -1119,6 +1124,7 @@ function wrEdit(b, chId, find) {
   $('wrTitle').readOnly = !!c.main; // (v210: the merged book's name is not a chapter's title)
   $('wrTitle').placeholder = b.kind === 'article' ? 'عنوان المقالة' : b.kind === 'post' ? 'عنوان (اختياري، لا يُنسخ)' : 'عنوان الفصل';
   $('wrCopyBtn').hidden = !one;
+  for (const x of $('wrEditor').querySelectorAll('#wrPimgBtn, [data-wcmd^="mk:"], .wr-mk-sep')) x.hidden = b.kind !== 'post'; // (v212) a post's picture and its marks
   $('wrEditor').querySelector('[data-wr="ayc"]').hidden = one;
   $('wrEditor').querySelector('[data-wr="fnc"]').hidden = one;
   for (const x of $('wrEditor').querySelectorAll('[data-wr="bmk"], [data-wr="paper"], [data-wr="toc"], [data-wcmd="pal:head"]')) x.hidden = one;
@@ -1448,6 +1454,7 @@ const wrExec = (cmd, val, css) => { try { document.execCommand('styleWithCSS', f
 function wrUnstyle(prop, test) {
   for (const sp of [...wrEd().querySelectorAll('span, font')]) {
     if (!test(sp)) continue;
+    if (sp.dataset && sp.dataset.mk) { sp.style[prop] = ''; if (!sp.style.length) sp.removeAttribute('style'); continue; } // (v212: a post's mark stays)
     for (const inner of sp.querySelectorAll('span')) inner.style[prop] = '';
     sp.style[prop] = '';
     if (sp.nodeName === 'FONT') { sp.removeAttribute('color'); sp.removeAttribute('face'); }
@@ -1556,7 +1563,8 @@ function wrCmd(cmd) {
   if (cmd === 'undo' || cmd === 'redo') { wrHistory(cmd === 'undo' ? -1 : 1); return; }
   if (cmd === 'image') { wrKeep(); $('wrImgIn').value = ''; $('wrImgIn').click(); return; }
   wrMark(); // (what was typed before this change is one step of «تراجع»)
-  if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') wrExec(cmd);
+  if (cmd.startsWith('mk:')) { if (!wrMk(cmd.slice(3), body)) return; } // (v212) a post's hand-drawn marks
+  else if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') wrExec(cmd);
   else if (cmd === 'strike') wrExec('strikeThrough');
   else if (cmd === 'bigger' || cmd === 'smaller') { if (!wrResize(cmd === 'bigger' ? 1.15 : 1 / 1.15)) return; }
   else if (cmd === 'ul' || cmd === 'ol') wrList(cmd);
@@ -1867,6 +1875,7 @@ document.addEventListener('click', (e) => {
   else if (a === 'bmk') wrPal('bmk');
   else if (a === 'toc') { $('wrFabMenu').hidden = true; wrPal('toc'); }
   else if (a === 'copy') { wrSaveNow(); wrCopy(wrState.book); }
+  else if (a === 'pimg') { wrSaveNow(); wrPopsClose(); piOpen(wrState.book); } // (v212)
   else if (a === 'focus') { $('wrFabMenu').hidden = true; wrSetFocus(!$('wrEditor').classList.contains('wr-focus')); }
   else if (a === 'fab') { const m = $('wrFabMenu'), show = m.hidden; wrPopsClose(); m.hidden = !show; }
   else if (a === 'tm') { const p = $('wrTmPop'), show = p.hidden; wrPopsClose(); if (show) { p.innerHTML = wrTmPopHTML(); p.hidden = false; } }

@@ -2727,3 +2727,47 @@ li.sel .sel-box { background: var(--high); }
 .wp-toc i { flex: 1; min-width: 20px; border-bottom: 2px dotted #888; }
 .wp-toc b { flex: none; font-weight: 400; }
 .wp-toc0 span { font-weight: 700; }
+
+/* v212 «صورة المنشور»: a post's hand-drawn marks in its editor, and the picture's window */
+.tool-mk-hl { background: linear-gradient(transparent 40%, #ffd84d 40%, #ffd84d 88%, transparent 88%); color: #16211e; padding: 0 3px; }
+.tool-mk-ul { text-decoration: underline 2px #2f6db5; text-underline-offset: 4px; }
+.tool-mk-cr { box-shadow: 0 0 0 2px #c0392b; border-radius: 99px; padding: 0 6px; }
+.wr-body span[data-mk="hl"] { background: linear-gradient(transparent 42%, rgba(255, 216, 77, .8) 42%, rgba(255, 216, 77, .8) 90%, transparent 90%); }
+.wr-body span[data-mk="ul"] { text-decoration: underline 3px #2f6db5; text-underline-offset: 6px; }
+.wr-body span[data-mk="cr"] { box-shadow: 0 0 0 2px #c0392b; border-radius: 1em; padding: 0 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#wrEditor.wr-th-night .wr-body span[data-mk="hl"] { color: #1c1c1c; }
+#piSheet .me-wrap { background: var(--bg); }
+.pi-title { font-family: var(--font-display); font-size: 1.3rem; }
+.pi-scroll { flex: 1; overflow-y: auto; padding: 12px max(12px, env(safe-area-inset-right, 0px)) 16px max(12px, env(safe-area-inset-left, 0px)); }
+.pi-prev { text-align: center; }
+.pi-prev canvas { display: block; margin: 0 auto; max-width: 100%; max-height: 58vh; width: auto; height: auto; border-radius: 6px; box-shadow: 0 2px 12px rgba(0, 0, 0, .18); background: #fff; }
+.pi-prev small { display: block; min-height: 1.4em; margin-top: 6px; color: var(--muted); }
+.pi-opts { max-width: 640px; margin: 6px auto 0; }
+.pi-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.pi-row > b { width: 58px; flex: none; }
+.pi-row input { flex: 1; min-width: 120px; }
+.pi-row input:disabled { opacity: .45; }
+.pi-fonts .chip { font-size: 1.05rem; color: var(--fg); }
+.pi-sw { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
+.pi-sw[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--card) inset, 0 0 0 1px var(--accent); }
+.pi-bar { display: flex; gap: 10px; justify-content: center; border-top: 1px solid var(--line); background: var(--card); padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); }
+.pi-bar button { flex: 1; max-width: 220px; }
+#piLab .pi-card :is(p, h2, h3, blockquote, sup, td, th) { font-family: inherit; color: inherit; letter-spacing: normal; }
+#piLab .pi-card p { margin: 0 0 1.1em; }
+#piLab .pi-card .pi-txt > :last-child { margin-bottom: 0; }
+#piLab .pi-card .pi-li { margin: 0 0 .3em; }
+#piLab .pi-card h2 { font-size: 1.3em; font-weight: 700; margin: 0 0 .5em; line-height: 1.6; }
+#piLab .pi-card h3 { font-size: 1.12em; font-weight: 700; margin: 0 0 .5em; line-height: 1.6; }
+#piLab .pi-card blockquote { margin: 0 0 1.1em; padding-right: 30px; }
+#piLab .pi-card p.ayah { text-align: center; }
+#piLab .pi-card sup.pi-fn { font-size: .6em; }
+#piLab .pi-card .pi-notes { font-size: .62em; line-height: 1.7; margin-top: 1em; padding-top: .5em; }
+#piLab .pi-card .pi-notes p { margin: 0 0 .3em; }
+#piLab .pi-card img { display: block; max-width: 100%; height: auto; margin: 0 auto 1em; }
+#piLab .pi-card table { border-collapse: collapse; width: 100%; margin: 0 0 1em; }
+#piLab .pi-card td, #piLab .pi-card th { padding: 4px 12px; vertical-align: top; }
+#piLab .pi-card hr { border: 0; height: 30px; margin: 0 0 .6em; }
+#piLab .pi-card [data-ind="1"] { padding-right: 1.5em; } #piLab .pi-card [data-ind="2"] { padding-right: 3em; } #piLab .pi-card [data-ind="3"] { padding-right: 4.5em; }
+#piLab .pi-orn { text-align: center; font-size: 40px; line-height: 1.5; margin-bottom: 30px; }
+#piLab .pi-sig { text-align: left; font: 700 64px 'Aref Ruqaa', serif; line-height: 1.6; margin: 10px 30px 0 0; padding-left: 30px; }
+#wrTools [data-wcmd^="mk:"], #wrTools .wr-mk-sep { order: -1; } /* (v212) first in a post's bar */
