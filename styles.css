@@ -2464,6 +2464,10 @@ li.sel .sel-box { background: var(--high); }
 .wr-ideas-btn { margin: 12px 0; border: 1.5px solid var(--accent); background: var(--accent-soft); }
 .wri-back { margin-bottom: 6px; }
 .wri-new { width: 100%; margin: 6px 0 10px; justify-content: center; }
+.wri-rs { display: block; margin: 14px auto 0; }
+.wri-restore { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--accent-soft); }
+.wri-restore ul { margin: 8px 0; padding-inline-start: 20px; }
+.wri-restore li small { color: var(--muted); }
 .wri-list { display: grid; gap: 8px; margin: 8px 0; }
 .wri-card { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .wri-tick { flex: none; width: 28px; height: 28px; margin-top: 2px; padding: 0; border: 2px solid var(--accent); border-radius: 50%; background: transparent; color: #fff; font-size: .95rem; display: inline-flex; align-items: center; justify-content: center; }

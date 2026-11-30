@@ -44,7 +44,56 @@ function wrIdeasHTML() {
     <button type="button" class="primary wri-new" data-action="wri-new">${icon('plus')} فكرة جديدة</button>
     ${open.length ? `<div class="wri-list">${open.map(card).join('')}</div>` : `<p class="note-text">${l.length ? 'انتهيت من كل أفكارك ✓' : 'لا أفكار بعد. اضغط «فكرة جديدة» واكتبها قبل أن تنساها.'}</p>`}
     ${done.length ? `<details class="shop-done"><summary>تم (${done.length}) | اضغط الدائرة لتعيد الفكرة</summary><div class="wri-list">${done.map(card).join('')}</div></details>` : ''}
+    ${wrRestoreHTML()}
   </section>`;
+}
+
+// v211 (his ideas were lost: his sync key expired, then the app was reinstalled; his choice «أ: زر في التطبيق»): ideas found
+// in the sync file's older versions (GitHub keeps each one) and not on this device are shown first, then added; nothing else changes
+wrUi.restore = null; // null | 'busy' | [ideas found]
+function wrRestoreHTML() {
+  const r = wrUi.restore;
+  if (Array.isArray(r)) {
+    return `<div class="wri-restore"><b>${r.length ? `وجدت في سجل المزامنة ${plural(r.length, 'فكرة', 'فكرتين', 'أفكار', 'فكرة')} ليست في هذا الجهاز:` : 'لم أجد في سجل المزامنة أفكاراً ليست في هذا الجهاز.'}</b>
+      ${r.length ? `<ul>${r.map((x) => `<li><label><input type="checkbox" class="wri-rs-pick" value="${esc(x.id)}" checked> ${esc(x.title || excerpt(String(x.text || '').split('\n')[0], 60) || 'فكرة بلا عنوان')}<small> | ${esc(WR_KINDS[x.kind] ? WR_KINDS[x.kind].tab : WR_KINDS.book.tab)}${x.done ? ' | تم' : ''}</small></label></li>`).join('')}</ul>` : ''}
+      <div class="btn-row">${r.length ? `<button type="button" class="primary" data-action="wri-rs-add">أضف المعلَّمة إلى أفكاري</button>` : ''}<button type="button" class="ghost" data-action="wri-rs-close">${r.length ? 'لا تضفها' : 'حسناً'}</button></div></div>`;
+  }
+  if (typeof Sync === 'undefined' || !Sync.linked()) return '';
+  return `<button type="button" class="ghost sm wri-rs" data-action="wri-rs"${r === 'busy' ? ' disabled' : ''}>${r === 'busy' ? 'أبحث في سجل المزامنة…' : '↺ ابحث عن أفكار ضاعت في سجل المزامنة'}</button>`;
+}
+const WR_IDEAS_FROM = Date.parse('2026-11-19'); // «أفكار» came in v179 that day: no older version has any
+async function wrRestoreScan() {
+  wrUi.restore = 'busy'; render();
+  const have = new Set(S.wrIdeas.map((x) => x.id)), found = new Map();
+  try {
+    const gid = Sync.gist(), vers = [];
+    for (let p = 1; p <= 10; p++) {
+      const l = await Sync.api(`/gists/${gid}/commits?per_page=100&page=${p}`);
+      vers.push(...l.filter((c) => Date.parse(c.committed_at) >= WR_IDEAS_FROM));
+      if (l.length < 100 || Date.parse((l[l.length - 1] || {}).committed_at) < WR_IDEAS_FROM) break;
+    }
+    let i = 0;
+    for (const c of vers) { // newest first: an idea's latest version is the one kept
+      i++;
+      const b = document.querySelector('.wri-rs');
+      if (b) b.textContent = `أبحث في سجل المزامنة: النسخة ${i} من ${vers.length}…`;
+      const g = await Sync.api(`/gists/${gid}/${c.version}`);
+      const f = g.files && g.files[Sync.file];
+      if (!f) continue;
+      let text = f.content;
+      if (f.truncated) {
+        try { const res = await fetch(f.raw_url, { cache: 'no-store' }); text = res.ok ? await res.text() : ''; } catch { continue; } // (one version unread: the others still are)
+      }
+      let d;
+      try { d = JSON.parse(text); } catch { continue; }
+      for (const x of (d && d.wrIdeas) || []) if (x && x.id && !have.has(x.id) && !found.has(x.id)) found.set(x.id, x);
+    }
+    wrUi.restore = [...found.values()].map(normalizeWrIdea);
+  } catch (err) {
+    wrUi.restore = null;
+    toast(err.message === 'auth' ? 'رمز GitHub لم يعد صالحاً. أعد الربط من الإعدادات.' : err.message === 'offline' || !navigator.onLine ? 'لا يوجد اتصال بالإنترنت.' : 'تعذّر الوصول إلى سجل المزامنة. حاول بعد قليل.');
+  }
+  render();
 }
 
 // one idea, to write in detail
@@ -81,7 +130,19 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const a = el.dataset.action, v = el.dataset.v;
   if (a === 'wri-page') { wrUi.ideas = true; render(); scrollTo(0, 0); return; }
-  if (a === 'wri-back') { wrUi.ideas = false; render(); return; }
+  if (a === 'wri-back') { wrUi.ideas = false; wrUi.restore = null; render(); return; }
+  if (a === 'wri-rs') { if (wrUi.restore !== 'busy') wrRestoreScan(); return; }
+  if (a === 'wri-rs-close') { wrUi.restore = null; render(); return; }
+  if (a === 'wri-rs-add') {
+    const r = Array.isArray(wrUi.restore) ? wrUi.restore : [];
+    const have = new Set(S.wrIdeas.map((x) => x.id));
+    const pick = new Set([...document.querySelectorAll('.wri-rs-pick:checked')].map((c) => c.value)); // (one he deleted on purpose: untick it)
+    const add = r.filter((x) => pick.has(x.id) && !have.has(x.id));
+    S.wrIdeas.push(...add);
+    wrUi.restore = null; save(); render();
+    toast(add.length ? `أُعيدت ${plural(add.length, 'فكرة', 'فكرتان', 'أفكار', 'فكرة')} إلى أفكارك ✓` : 'لم تُضف شيئاً');
+    return;
+  }
   if (a === 'wri-new') { openWrIdea(null); return; }
   if (a === 'wri-open') { openWrIdea(v); return; }
   if (a === 'wri-tick') {
