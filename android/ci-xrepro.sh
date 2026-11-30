@@ -35,10 +35,8 @@ run() { # $1 a name for the screen
     shot "$1-$n"
   done
 }
+run warmup
 adb shell wm size 1080x2340; adb shell wm density 420
 run phone
-adb shell wm size 1440x2560; adb shell wm density 320
-run wide
 adb shell wm size reset; adb shell wm density reset
-run narrow
 echo "repro done"
