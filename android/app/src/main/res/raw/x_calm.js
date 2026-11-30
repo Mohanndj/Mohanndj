@@ -44,7 +44,9 @@
     // (the line on top of the page, and the page itself moved down under it: Twitter's sign-in page covers the screen)
     + '#wai-xsign{display:none;position:fixed;top:0;left:0;right:0;z-index:2147483002;box-sizing:border-box;height:40px;margin:0;padding:0 12px;background:#e6f2f0;color:#0f4f4a;font:600 14px/40px sans-serif;direction:rtl;text-align:center;white-space:nowrap;overflow:hidden}'
     + 'html.wai-xsign #wai-xsign{display:block}'
-    + 'html.wai-xsign body>*:not(#wai-xsign):not(script):not(style){transform:translateY(40px)}'
+    // (v212: the sign-in box itself moved down, not the page: moving the page («transform») left Twitter's box, which
+    // stands fixed on the screen, with no height on a phone, so nothing showed but our line)
+    + 'html.wai-xsign [role="dialog"]{margin-top:40px!important}'
     + 'html.wai-xsign iframe[src*="accounts.google.com"],html.wai-xsign [data-testid="apple_sign_in_button"],html.wai-xsign .jf-gsi-shell{display:none!important}';
   (document.head || document.documentElement).appendChild(css);
 
