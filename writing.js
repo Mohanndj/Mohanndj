@@ -2901,10 +2901,24 @@ document.addEventListener('pointerup', (e) => {
   if (ed) { ed.focus({ preventScroll: true }); wrCaretEnd(ed); }
 });
 function wrPaperSoon() { if (!wrPaperIs()) return; clearTimeout(wrPaperT); wrPaperT = setTimeout(() => wrPaperLay(), 90); }
+// (v215, his words: «أريد النص ثابتا لا يتغير إلا بإدخال شيء أو إزالة شيء») what the sheets were laid out from: the
+// text and its footnotes, their look, and the width; a layout asked for when none of it changed (the keyboard coming up
+// or going, the cursor moved) is not done again: on his phone it was, and lines went to another sheet with the keyboard
+const wrPaperHash = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return (h >>> 0).toString(36) + ':' + t.length; };
+function wrPaperSig() {
+  const ed = $('wrEditor'), sc = $('wrScroll'), pp = $('wrPaper'), body = $('wrBody'), notes = $('wrNotes');
+  // (the cursor in a footnote, the microphone's place: only the tools' look, not the sheets'; the tip over the footnote
+  // being written in is not one of them)
+  const cls = [...ed.classList].filter((c) => c !== 'wr-in-note' && c !== 'wr-mic').join(' ');
+  let nts = ''; for (const n of notes.querySelectorAll('.wr-note')) nts += n.outerHTML;
+  return [cls, JSON.stringify(ed.dataset), sc.clientWidth, sc.getAttribute('style') || '', pp.getAttribute('style') || '', WP.W, WP.H, WP.M,
+    wrState.pgFrom || 0, $('wrTitle').value, body.offsetWidth, body.offsetHeight, wrPaperHash(body.innerHTML), wrPaperHash(nts)].join('|');
+}
 // where each sheet ends: the footnotes of its marks at its foot, the room they take off its text, again until it holds
 function wrPaperLay(now) {
   const pp = $('wrPaper');
   if (!pp || !wrState) return;
+  if (!now && wrState.paperSig && wrState.paperSig === wrPaperSig()) return; // (v215)
   const body = $('wrBody'), flow = $('wrFlow'), sheets = $('wrSheets'), notes = $('wrNotes'), h1 = $('wrPH1');
   const CH = WP.H - 2 * WP.M, STEP = WP.H + WRP.G;
   const one = parseFloat(getComputedStyle($('wrScroll')).getPropertyValue('--wp-l1')) || 1.6;
@@ -3085,6 +3099,7 @@ function wrPaperLay(now) {
   }
   if (conts.childElementCount) wrFnhPaint();
   wrBmkPaint();
+  wrState.paperSig = wrPaperSig(); // (v215: before the footnotes are numbered again on their sheets, so that the layout after it is done)
   // (v210) each footnote numbered on its sheet: written again if a mark's sheet changed (a few times at most after a
   // change: a number's width may move a line, and its mark, to another sheet)
   const was = wrState.fnSheet || {};
