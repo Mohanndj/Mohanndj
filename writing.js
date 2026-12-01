@@ -130,7 +130,12 @@ const WR_MAIN = 'الكتاب مجموعاً';
 const wrMainOf = (b) => (b && b.chapters[0] && b.chapters[0].main ? b.chapters[0] : null);
 const wrOrd = (b, ci) => (wrMainOf(b) && ci > 0 ? ci - 1 : ci); // (a chapter's place among the chapters, the merged book left aside)
 const wrChName = (b, c) => (c.main ? WR_MAIN : c.title || `فصل ${wrNum(wrOrd(b, b.chapters.indexOf(c)) + 1)}`);
-const wrBrkHead = (el) => !!el && /^H[23]$/.test(el.nodeName) && (el.dataset.hk === 'bab' || el.dataset.hk === 'fasl'); // (from a new page)
+// (v216, his «لا تقبل إلا ما أضعه أنا عنوانا من الخانة المخصصة»: a heading is one he typed from «باب/فصل…» (or «ادمجه»
+// made from a chapter), with words in it. Any other h2/h3 (a Word file's headings, «عنوان»/«فرعي») is a line in its look
+// only (his choice «أ: سطر عادي بشكله»): it does not go on with the words under it, nor start a sheet, nor stand in the
+// contents or Word's headings; and a typed heading whose words he cleared starts no sheet and is not in the contents)
+const wrHkOn = (el) => !!el && /^H[23]$/.test(el.nodeName) && !!WR_HK[el.dataset.hk] && /\S/.test(el.textContent);
+const wrBrkHead = (el) => wrHkOn(el) && (el.dataset.hk === 'bab' || el.dataset.hk === 'fasl'); // (from a new page)
 
 const wrUi = { list: null, loading: false, book: '', armed: '', find: '', imp: null, tab: (() => { try { const t = localStorage.getItem('mahami-wrtab'); return WR_KINDS[t] ? t : 'book'; } catch { return 'book'; } })() };
 const wrBook = (id) => (wrUi.list || []).find((b) => b.id === id);
@@ -330,7 +335,7 @@ function wrHeads(b) {
     if (!c.main) out.push({ ch: c.id, ci, k: 'ch', lv: 1, t: wrChName(b, c), hid: '', hp: '', toc: true });
     const t = document.createElement('template'); t.innerHTML = c.html;
     for (const h of t.content.querySelectorAll('h2[data-hk], h3[data-hk]')) {
-      if (WR_HK[h.dataset.hk]) out.push({ ch: c.id, ci, k: h.dataset.hk, lv: WR_HK[h.dataset.hk][1], t: h.textContent.replace(/\s+/g, ' ').trim(), hid: h.dataset.hid || '', hp: h.dataset.hp || '', toc: h.dataset.toc !== '0' });
+      if (wrHkOn(h)) out.push({ ch: c.id, ci, k: h.dataset.hk, lv: WR_HK[h.dataset.hk][1], t: h.textContent.replace(/\s+/g, ' ').trim(), hid: h.dataset.hid || '', hp: h.dataset.hp || '', toc: h.dataset.toc !== '0' });
     }
   });
   return out;
@@ -370,7 +375,7 @@ function wrMerge(b, id) {
   let m = wrMainOf(b);
   if (!m) { m = normalizeWChapter({ title: '', main: true }); b.chapters.unshift(m); }
   const t = document.createElement('template'); t.innerHTML = m.html;
-  const babs = t.content.querySelectorAll('[data-hk="bab"][data-hid]');
+  const babs = [...t.content.querySelectorAll('[data-hk="bab"][data-hid]')].filter(wrHkOn);
   const h = document.createElement('h2');
   h.dataset.hk = 'fasl'; h.dataset.hid = uid();
   if (babs.length) h.dataset.hp = babs[babs.length - 1].dataset.hid;
@@ -482,7 +487,7 @@ function wrHkFix() {
 const wrHkName = (k) => (WR_HK[k] ? WR_HK[k][0] : '');
 function wrHdUps(lv) {
   const hd = wrState.hd, ref = hd.el || hd.top;
-  return [...$('wrBody').querySelectorAll('h2[data-hk][data-hid], h3[data-hk][data-hid]')].filter((h) => WR_HK[h.dataset.hk] && WR_HK[h.dataset.hk][1] < lv && h !== ref
+  return [...$('wrBody').querySelectorAll('h2[data-hk][data-hid], h3[data-hk][data-hid]')].filter((h) => wrHkOn(h) && WR_HK[h.dataset.hk][1] < lv && h !== ref
     && (!ref || (h.compareDocumentPosition(ref) & Node.DOCUMENT_POSITION_FOLLOWING)));
 }
 function wrHdStart() {
@@ -492,7 +497,7 @@ function wrHdStart() {
   if (top && top.nodeType !== 1) top = null;
   const el = top && /^H[23]$/.test(top.nodeName) && WR_HK[top.dataset.hk] ? top : null;
   const txt = top ? top.textContent.replace(/\s+/g, ' ').trim() : '';
-  const conv = !el && top && top.nodeName === 'P' && !top.className && txt && txt.length <= 120 && !top.querySelector('img, table, sup.fn') ? top : null;
+  const conv = !el && top && (top.nodeName === 'P' && !top.className || /^H[23]$/.test(top.nodeName)) && txt && txt.length <= 120 && !top.querySelector('img, table, sup.fn') ? top : null;
   const prev = [...body.querySelectorAll('h2[data-hk], h3[data-hk]')].filter((h) => !top || h === top || (h.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
   const said = !sel.isCollapsed ? String(sel).replace(/\s+/g, ' ').trim() : '';
   wrState.hd = { top, el, conv, k: el ? el.dataset.hk : prev && WR_HK[prev.dataset.hk] ? prev.dataset.hk : 'bab', t: el || conv ? txt : said.length <= 120 ? said : '', toc: el ? el.dataset.toc !== '0' : true, hp: el ? el.dataset.hp || '' : null };
@@ -2212,7 +2217,7 @@ function wrDocx(b, pages) {
     if (em) g.em = (g.em || 1) * +em[1];
     return runs(n, g, ch);
   }).join('');
-  const BASE = { Normal: 32, Title: 56, Heading1: 44, Heading2: 38, Heading3: 34, Ayah: 34, Quote: 32 };
+  const BASE = { Normal: 32, Title: 56, Heading1: 44, Heading2: 38, Heading3: 34, Bold2: 38, Bold3: 34, Ayah: 34, Quote: 32 };
   const JC = { right: 'left', left: 'right', center: 'center', justify: 'both' }; // (in a right-to-left paragraph Word reads «left» as its start)
   const pprOf = (el) => {
     const st = el.style || {};
@@ -2226,7 +2231,7 @@ function wrDocx(b, pages) {
   };
   const para = (style, inner, extra = '') => `<w:p><w:pPr>${ordered(`<w:pStyle w:val="${style}"/>${extra}`)}</w:pPr>${inner}</w:p>`;
   const HKS = { bab: 'Heading1', fasl: 'Heading2', mabhath: 'Heading3', masala: 'Heading3' }; // (v210) a typed heading's style by its kind
-  const styleOf = (el) => (/^H[23]$/.test(el.nodeName) && HKS[el.dataset.hk] ? HKS[el.dataset.hk] : el.nodeName === 'H2' ? 'Heading2' : el.nodeName === 'H3' ? 'Heading3' : el.nodeName === 'BLOCKQUOTE' ? 'Quote' : el.classList.contains('ayah') ? 'Ayah' : 'Normal');
+  const styleOf = (el) => (wrHkOn(el) ? HKS[el.dataset.hk] : el.nodeName === 'H2' ? 'Bold2' : el.nodeName === 'H3' ? 'Bold3' : el.nodeName === 'BLOCKQUOTE' ? 'Quote' : el.classList.contains('ayah') ? 'Ayah' : 'Normal');
   // (v200) a paragraph of the text in the book's look: «الكلاسيكي» its first line in (not after a heading, a verse, a
   // quote or at the chapter's start) and no room after it; «الحديث» room after it
   const lookP = (ppr, first) => {
@@ -2389,6 +2394,8 @@ ${pstyle('Title', 'Title', `<w:b/><w:bCs/>${szv(56)}`, '<w:spacing w:before="240
 ${pstyle('Heading1', 'heading 1', `<w:b/><w:bCs/>${szv(44)}`, '<w:keepNext/><w:spacing w:before="240" w:after="240"/><w:outlineLvl w:val="0"/>')}
 ${pstyle('Heading2', 'heading 2', `<w:b/><w:bCs/>${szv(38)}`, '<w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="1"/>')}
 ${pstyle('Heading3', 'heading 3', `<w:b/><w:bCs/>${szv(34)}`, '<w:keepNext/><w:spacing w:before="180" w:after="80"/><w:outlineLvl w:val="2"/>')}
+${pstyle('Bold2', 'Bold Line', `<w:b/><w:bCs/>${szv(38)}`, '')}
+${pstyle('Bold3', 'Bold Line Small', `<w:b/><w:bCs/>${szv(34)}`, '')}
 ${PST === 'classic' ? pstyle('Ayah', 'Ayah', `<w:b/><w:bCs/>${szv(34)}`, '<w:spacing w:before="160" w:after="160"/><w:jc w:val="center"/>')
   : PST === 'modern' ? pstyle('Ayah', 'Ayah', `<w:b/><w:bCs/>${szv(34)}`, '<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="8FB3AA"/></w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="F2F6F5"/><w:spacing w:before="160" w:after="270"/>')
   : pstyle('Ayah', 'Ayah', `<w:b/><w:bCs/>${szv(34)}`, '<w:pBdr><w:top w:val="single" w:sz="4" w:space="4" w:color="0F6E5E"/><w:left w:val="single" w:sz="4" w:space="4" w:color="0F6E5E"/><w:bottom w:val="single" w:sz="4" w:space="4" w:color="0F6E5E"/><w:right w:val="single" w:sz="4" w:space="4" w:color="0F6E5E"/></w:pBdr><w:spacing w:before="160" w:after="160"/><w:ind w:left="567" w:right="567"/>')}
@@ -2582,7 +2589,7 @@ async function wrPgLay(b, box, alive, upto) {
     }
     if (!fresh && body.childElementCount) {
       // a heading does not stay alone at a page's foot: it goes over with what follows it
-      const last = body.lastElementChild, carry = last && (/^(H1|H2|H3)$/.test(last.nodeName) || last.classList.contains('dline')) && body.childElementCount > 1 ? last : null; // (v206: a dating line goes on with its text, as a heading)
+      const last = body.lastElementChild, carry = last && (last.nodeName === 'H1' || wrHkOn(last) || last.classList.contains('dline')) && body.childElementCount > 1 ? last : null; // (v206: a dating line goes on with its text, as a heading)
       const k = carry ? carry.querySelectorAll('sup.fn').length : 0; // (its footnotes go over with it, numbered there)
       if (k) for (const n of [...fns.children].slice(-k)) n.remove();
       newPage();
@@ -3138,7 +3145,7 @@ function wrPaperMeasure(body, flow, k, d0 = {}) {
     const el = tw.currentNode.parentElement; if (el.closest('tr:not(.wrp-tall), .pgbreak, sup')) continue; // (a mark's raised figure is no line)
     const rg = document.createRange(); rg.selectNodeContents(tw.currentNode);
     const h = lh(el.closest('p, li, td, th, h2, h3, blockquote, div') || el) * k;
-    const hd = !!el.closest('h2, h3, p.dline') || null; // (v202) a heading's lines: it goes on with the words under it
+    const hd = !!el.closest('p.dline') || wrHkOn(el.closest('h2, h3')) || null; // (v202) a heading's lines: it goes on with the words under it
     // (v210) a «باب» or «فصل» (not at the chapter's start, nor after a new page): its first line starts a new sheet
     const ph = hd && el.closest('h2, h3'), pre = ph && wrPaperPre(ph) && !pres.has(ph) ? ph : null;
     for (const r of rg.getClientRects()) { if (r.height < 1) continue; const m = (r.top + r.bottom) / 2, hh = Math.max(h, r.height) / 2; const lk = Math.round(h / k * 100), dd = d0[lk] || 0; const o = hd ? { hd, lk } : { lk }; if (pre && !pres.has(pre)) { o.pre = pre; o.pt = (pre.getBoundingClientRect().top - top) / k; pres.add(pre); } add(m - hh - dd * k, m + hh - dd * k, o); }
