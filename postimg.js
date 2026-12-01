@@ -104,7 +104,7 @@ function piSheet() {
   d.innerHTML = `<div class="me-wrap">
     <div class="me-head"><button type="button" class="icon-btn" data-pi="close" aria-label="رجوع">${wrSvg('close')}</button><b class="pi-title">صورة المنشور</b></div>
     <div class="pi-scroll">
-      <div class="pi-prev"><canvas id="piCanvas" aria-label="الصورة"></canvas><small id="piMsg"></small></div>
+      <div class="pi-prev"><canvas id="piCanvas" aria-label="الصورة"></canvas><div id="piHit" hidden></div><small id="piMsg"></small></div>
       <div class="pi-opts" id="piOpts"></div>
     </div>
     <div class="pi-bar"><button type="button" class="ghost" data-pi="save">⬇ احفظ الصورة</button><button type="button" class="primary" data-pi="share">↗ شارك</button></div>
@@ -113,6 +113,11 @@ function piSheet() {
   d.addEventListener('close', () => { piState = null; });
   d.addEventListener('cancel', (e) => { e.preventDefault(); piClose(); });
   d.addEventListener('click', piClick);
+  const cv = d.querySelector('#piCanvas');
+  cv.addEventListener('pointerdown', piDown);
+  cv.addEventListener('pointermove', piMove);
+  cv.addEventListener('pointerup', piUp);
+  cv.addEventListener('pointercancel', piUp);
   d.addEventListener('input', (e) => { if (e.target.id === 'piSig' && piState) { piState.o.sig = e.target.value.slice(0, 40); piSoon(); } });
   return d;
 }
@@ -120,7 +125,7 @@ function piOpen(b) {
   if (!b || b.kind !== 'post') return;
   piFontsLink();
   const d = piSheet();
-  piState = { b, o: { look: 'a', bg: PI_LOOKS.a.bg, font: PI_LOOKS.a.font, size: 'v', sig: 'مهنّد', sigOn: true, seed: 3, lh: 'n' }, t: 0, blob: null };
+  piState = { b, o: { look: 'a', bg: PI_LOOKS.a.bg, font: PI_LOOKS.a.font, size: 'v', sig: 'مهند بن جازي', sigOn: true, seed: 3, lh: 'n', mv: {} }, t: 0, blob: null };
   piOpts();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   piDraw();
@@ -139,6 +144,7 @@ function piOpts() {
     <div class="pi-row"><b>التباعد</b>${PI_LHS.map(([k, n]) => ch('lh', k, n)).join('')}</div>
     <div class="pi-row"><b>المقاس</b>${PI_SIZES.map(([k, n]) => ch('size', k, n)).join('')}</div>
     <div class="pi-row"><b>التوقيع</b><input id="piSig" value="${esc(o.sig)}" placeholder="اسمك" aria-label="التوقيع" autocomplete="off" maxlength="40"${o.sigOn ? '' : ' disabled'}><button type="button" class="chip" data-pi="nosig" aria-pressed="${!o.sigOn}">بلا توقيع</button></div>
+    <div class="pi-row"><b>المواضع</b><button type="button" class="chip" data-pi="mvreset">↺ أرجع الكل إلى مكانه</button><small class="pi-hint">اسحب أي فقرة أو التوقيع في الصورة بإصبعك</small></div>
     <div class="pi-row"><b>الرسم</b><button type="button" class="chip" data-pi="seed">🎲 ارسمه من جديد</button></div>`;
 }
 function piClick(e) {
@@ -153,6 +159,7 @@ function piClick(e) {
   else if (a === 'size' && PI_SIZES.some((s) => s[0] === v)) o.size = v;
   else if (a === 'lh' && PI_LHS.some((l) => l[0] === v)) o.lh = v;
   else if (a === 'nosig') o.sigOn = !o.sigOn;
+  else if (a === 'mvreset') { if (!Object.keys(o.mv).length) { $('piMsg').textContent = 'لم تنقل شيئاً بعد: اسحب فقرة أو التوقيع في الصورة بإصبعك.'; return; } o.mv = {}; piState.mvMsg = 'أُرجع كل شيء إلى مكانه.'; }
   else if (a === 'seed') { o.seed = 1 + Math.floor(Math.random() * 9999); piState.reseed = true; }
   else return;
   const y = $('piOpts').closest('.pi-scroll').scrollTop;
@@ -184,6 +191,9 @@ function piContent(c) {
     }
     l.remove();
   });
+  // one line spacing for the whole picture (its row «التباعد»), not each paragraph's own; no empty lines
+  box.querySelectorAll('[style]').forEach((el) => { el.style.lineHeight = ''; if (!el.getAttribute('style')) el.removeAttribute('style'); });
+  [...box.children].forEach((el) => { if (!/^(HR|IMG|TABLE)$/.test(el.nodeName) && !el.textContent.trim() && !el.querySelector('img, table, hr')) el.remove(); });
   if (notes.length) {
     const nb = document.createElement('div'); nb.className = 'pi-notes';
     notes.forEach((t, i) => { const p = document.createElement('p'); p.textContent = `(${i + 1}) ${t}`; nb.append(p); });
@@ -198,15 +208,16 @@ function piContent(c) {
 
 // the layout is the browser's own (lines, justification, right to left), in a card off the screen at the picture's size;
 // the canvas then draws each word where it stands, and the marks around them
+const piLh = (o) => +(PI_LOOKS[o.look].lh * (PI_LHS.find((l) => l[0] === o.lh) || PI_LHS[1])[2]).toFixed(2);
 function piLab(o, ink, k) {
   const L = PI_LOOKS[o.look], f = PI_FONTS.find((x) => x[0] === o.font) || PI_FONTS[0];
   let lab = $('piLab');
   if (!lab) { lab = document.createElement('div'); lab.id = 'piLab'; lab.setAttribute('aria-hidden', 'true'); document.body.append(lab); }
   const padX = L.frame ? 130 : 110;
   lab.style.cssText = `position:fixed;left:-20000px;top:0;width:${PI_W}px;visibility:hidden;pointer-events:none;`;
-  lab.innerHTML = `<div class="pi-card" style="width:${PI_W}px;box-sizing:border-box;padding:0 ${padX}px;font-family:'${o.font}';font-size:${Math.round(L.base * f[2] * k)}px;line-height:${+(L.lh * (PI_LHS.find((l) => l[0] === o.lh) || PI_LHS[1])[2]).toFixed(2)};color:${ink.fg};text-align:${L.align};direction:rtl">
+  lab.innerHTML = `<div class="pi-card" style="width:${PI_W}px;box-sizing:border-box;padding:0 ${padX}px;font-family:'${o.font}';font-size:${Math.round(L.base * f[2] * k)}px;line-height:${piLh(o)};--pg:${+(piLh(o) * 0.25).toFixed(3)}em;color:${ink.fg};text-align:${L.align};direction:rtl">
     ${L.frame ? '<div class="pi-orn">❁</div>' : ''}<div class="pi-txt"></div>${o.sigOn && o.sig.trim() ? `<div class="pi-sig"><span>${esc(o.sig.trim())}</span></div>` : ''}</div>`;
-  lab.querySelector('.pi-txt').append(piContent(piState.b.chapters[0]));
+  lab.querySelector('.pi-txt').append(...piContent(piState.b.chapters[0]).childNodes);
   return lab.querySelector('.pi-card');
 }
 // two pieces of one word join only between Arabic letters (not before a comma, nor after «ا د ذ ر ز و ة ى ء»)
@@ -272,12 +283,33 @@ async function piDraw() {
       k = lo; card = piLab(o, ink, k);
     }
   }
-  const words = piWords(card.querySelector('.pi-txt'));
+  piState.lay = { card, H, words: piWords(card.querySelector('.pi-txt')) };
+  piPaint();
+  const nMk = card.querySelectorAll('[data-mk], span[style*="background"]').length;
+  const mvMsg = piState.mvMsg || ''; piState.mvMsg = '';
+  $('piMsg').textContent = [mvMsg, re ? (nMk ? 'رُسم التحديد والخطوط والدوائر من جديد بيد أخرى.' : 'لا تحديد ولا خط ولا دائرة في هذا المنشور، وهذا الزر يعيد رسمها وحدها. ضعها من أدوات المنشور أولاً.') : '',
+    long === 2 ? 'النص أطول مما تسعه صورة واحدة، فقُطع آخره.' : long ? 'النص طويل على هذا المقاس، فطالت الصورة لتسعه.' : ''].filter(Boolean).join(' ');
+  piBlob(my);
+}
+
+// the picture from the laid-out card
+function piPaint() {
+  const { card, H, words } = piState.lay, o = piState.o, ink = piInk(o), L = PI_LOOKS[o.look];
   const cv = $('piCanvas'), x = cv.getContext('2d');
   cv.width = PI_W; cv.height = Math.ceil(H);
   const top0 = (H - card.offsetHeight) / 2, box = card.getBoundingClientRect();
   const R = piRnd(o.seed), r = (a, b) => a + (b - a) * R();
   const rel = (q) => ({ l: q.left - box.left, r: q.right - box.left, t: q.top - box.top + top0, b: q.bottom - box.top + top0, w: q.width, h: q.height });
+  // where his finger put each paragraph and the signature, kept inside the picture
+  piState.lay.rel = rel;
+  for (const [el, id] of piMovers(card)) {
+    const v = (o.mv && o.mv[id]) || [0, 0];
+    el.style.position = 'relative'; el.style.left = `${v[0]}px`; el.style.top = `${v[1]}px`;
+    if (!v[0] && !v[1]) continue;
+    const q = rel(piExt(el));
+    const dx = q.l < 0 ? -q.l : q.r > PI_W ? PI_W - q.r : 0, dy = q.t < 0 ? -q.t : q.b > H ? H - q.b : 0;
+    if (dx || dy) { o.mv[id] = [v[0] + dx, v[1] + dy]; el.style.left = `${o.mv[id][0]}px`; el.style.top = `${o.mv[id][1]}px`; }
+  }
   // a mark's boxes, one per line (the browser may give one box per word)
   const lines = (el) => {
     const out = [];
@@ -391,11 +423,53 @@ async function piDraw() {
     const x0 = q.l - 14, x1 = q.r + 10, y = q.b + 6;
     x.beginPath(); x.moveTo(x1, y - 4); x.quadraticCurveTo((x0 + x1) / 2, y + 8, x0, y + 2); x.stroke(); x.restore();
   }
-  const nMk = marks('[data-mk], span[style*="background"]').length;
-  $('piMsg').textContent = [re ? (nMk ? 'رُسم التحديد والخطوط والدوائر من جديد بيد أخرى.' : 'لا تحديد ولا خط ولا دائرة في هذا المنشور، وهذا الزر يعيد رسمها وحدها. ضعها من أدوات المنشور أولاً.') : '',
-    long === 2 ? 'النص أطول مما تسعه صورة واحدة، فقُطع آخره.' : long ? 'النص طويل على هذا المقاس، فطالت الصورة لتسعه.' : ''].filter(Boolean).join(' ');
-  const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
-  if (piState && my === piGen) { piState.blob = blob; if (!blob) $('piMsg').textContent = 'تعذّر رسم الصورة.'; }
+}
+
+// what moves: each paragraph (block) of the post, and the signature
+// the words' own extent (a short line moves across the whole picture, not only its paragraph's width)
+function piExt(el) { const r = document.createRange(); r.selectNodeContents(el); const q = r.getBoundingClientRect(); return q.width && q.height ? q : el.getBoundingClientRect(); }
+const piMovers = (card) => [...[...card.querySelectorAll('.pi-txt > *')].map((el, i) => [el, `b${i}`]), ...[...card.querySelectorAll('.pi-sig span')].map((el) => [el, 's'])];
+function piBlob(my) {
+  piState.blob = null;
+  $('piCanvas').toBlob((blob) => { if (piState && my === piGen && !piState.drag) { piState.blob = blob; if (!blob) $('piMsg').textContent = 'تعذّر رسم الصورة.'; } }, 'image/png');
+}
+function piPt(e) { const cv = $('piCanvas'), q = cv.getBoundingClientRect(); return { x: ((e.clientX - q.left) * cv.width) / q.width, y: ((e.clientY - q.top) * cv.height) / q.height }; }
+function piOutline(el) { // the dashed frame around what his finger holds (on the screen only, not in the picture)
+  const h = $('piHit'), cv = $('piCanvas');
+  if (!el) { h.hidden = true; return; }
+  const q = piState.lay.rel(piExt(el)), k = cv.clientWidth / cv.width;
+  Object.assign(h.style, { left: `${cv.offsetLeft + (q.l - 12) * k}px`, top: `${cv.offsetTop + (q.t - 8) * k}px`, width: `${(q.w + 24) * k}px`, height: `${(q.h + 16) * k}px` });
+  h.hidden = false;
+}
+function piDown(e) {
+  if (!piState || !piState.lay || !piState.lay.rel) return;
+  const pt = piPt(e), hit = piMovers(piState.lay.card).reverse().find(([el]) => { const q = piState.lay.rel(piExt(el)); return pt.x > q.l - 20 && pt.x < q.r + 20 && pt.y > q.t - 14 && pt.y < q.b + 14; });
+  if (!hit) return;
+  e.preventDefault();
+  try { $('piCanvas').setPointerCapture(e.pointerId); } catch {}
+  piState.drag = { el: hit[0], id: hit[1], x0: pt.x, y0: pt.y, v0: (piState.o.mv[hit[1]] || [0, 0]).slice(), moved: false, raf: 0 };
+  piOutline(hit[0]);
+}
+function piMove(e) {
+  const g = piState && piState.drag;
+  if (!g) return;
+  e.preventDefault();
+  const pt = piPt(e), dx = pt.x - g.x0, dy = pt.y - g.y0;
+  if (!g.moved && Math.hypot(dx, dy) < 6) return;
+  g.moved = true;
+  piState.o.mv[g.id] = [Math.round(g.v0[0] + dx), Math.round(g.v0[1] + dy)];
+  if (!g.raf) g.raf = requestAnimationFrame(() => { g.raf = 0; if (piState && piState.drag === g) { piPaint(); piOutline((piMovers(piState.lay.card).find((m) => m[1] === g.id) || [])[0]); } });
+}
+function piUp() {
+  const g = piState && piState.drag;
+  if (!g) return;
+  cancelAnimationFrame(g.raf);
+  piState.drag = null;
+  piOutline(null);
+  if (!g.moved) { if (!piState.blob) piBlob(piGen); return; }
+  piPaint();
+  $('piMsg').textContent = `نُقل ${g.id === 's' ? 'التوقيع' : 'الفقرة'}. «أرجع الكل إلى مكانه» يعيده.`;
+  piBlob(piGen);
 }
 
 async function piOut(share) {
