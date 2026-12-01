@@ -2528,6 +2528,7 @@ li.sel .sel-box { background: var(--high); }
 .wp-body > h1 { font-size: 29.33px; font-weight: 700; padding: 16px 0 16px; }
 .wp-body > h2 { font-size: 25.33px; font-weight: 700; padding: 16px 0 8px; font-family: inherit; }
 .wp-body > h3 { font-size: 22.67px; font-weight: 700; padding: 12px 0 5.3px; }
+.wp-body > :is(h2, h3):not([data-hk]) { padding: 0 0 8px; } /* v216: not a heading, a line in its look */
 .wp-body > p.ayah { font-size: 22.67px; font-weight: 700; margin: 10.7px 37.8px; padding: 5.3px; border: 1px solid #0f6e5e; }
 .wp-body > blockquote { color: #444; margin: 8px 37.8px 0; padding: 0 0 8px; border: 0; background: none; }
 .wp-body > .wp-hr { border-bottom: 1px solid #999; margin-bottom: 8px; padding-bottom: 0; }
@@ -2566,6 +2567,7 @@ li.sel .sel-box { background: var(--high); }
 #wrPaper #wrBody > :is(h2, h3) { color: #111; font-family: inherit; line-height: inherit; letter-spacing: 0; text-align: start; font-weight: 700; }
 #wrPaper #wrBody > h2 { font-size: 25.33px; padding: 16px 0 8px; }
 #wrPaper #wrBody > h3 { font-size: 22.67px; padding: 12px 0 5.3px; }
+#wrPaper #wrBody > :is(h2, h3):not([data-hk]) { padding: 0 0 8px; } /* v216: not a heading, a line in its look */
 #wrPaper #wrBody > p.ayah { font-size: 22.67px; font-weight: 700; margin: 10.7px 37.8px; padding: 5.3px; border: 1px solid #0f6e5e; border-radius: 0; text-align: start; }
 #wrPaper #wrBody > blockquote { color: #444; margin: 8px 37.8px 0; padding: 0 0 8px; border: 0; background: none; border-radius: 0; }
 #wrPaper #wrBody > :is(ul, ol) { padding: 0 37.8px 0 0; }
