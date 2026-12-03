@@ -41,8 +41,11 @@ const RdFiles = (() => {
 const rdNum = (v, d = 4) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : 0; };
 function normalizeHl(h) {
   const r = (Array.isArray(h.r) ? h.r : []).filter((x) => Array.isArray(x) && x.length === 4).map((x) => x.map((n) => Math.min(1, Math.max(0, rdNum(n))))).filter((x) => x[2] > 0 && x[3] > 0);
-  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), at: Number(h.at) || Date.now() };
+  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x) };
 }
+// «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
+const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
+function rdExKeep(x) { const o = {}; if (x && typeof x === 'object') for (const [k] of RD_EX) if (typeof x[k] === 'string' && x[k].trim()) o[k] = x[k]; return o; }
 const RD_COLORS = [['y', '#fde047', 'أصفر'], ['g', '#86efac', 'أخضر'], ['p', '#f9a8d4', 'وردي'], ['b', '#93c5fd', 'أزرق']];
 const rdColor = (k) => (RD_COLORS.find(([x]) => x === k) || RD_COLORS[0])[1];
 
@@ -357,6 +360,10 @@ function rdAction(a, el, e) {
   if (a === 'popx') { $('rdPop').hidden = true; return; }
   if (a === 'ben') { rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
+  if (a === 'explain') { rdExplain(st.sel, 's', el); return; }
+  if (a === 'exway') { rdExplain(st.ex, el.dataset.v, el); return; }
+  if (a === 'excopy') { const h = rdHl(st.ex); const t = h && h.x[st.exWay]; if (t) navigator.clipboard.writeText(t).then(() => rdMsg('نُسخ الشرح'), () => rdMsg('تعذّر النسخ', true)); return; }
+  if (a === 'exben') { const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; $('rdPop').hidden = true; rdToBenefit(h.id, null, t); } return; }
   if (a === 'del') { rdDelGroup(st.sel); return; }
   if (a === 'recolor') { const h = rdHl(st.sel); if (h) { h.c = el.dataset.v; save(); rdPaintHl(h.p); rdBubble(h.id); } return; }
   if (a === 'openben') { rdBubbleHide(); openLib('benefit', el.dataset.v); return; }
@@ -376,6 +383,7 @@ function rdPgPop() {
   const st = rdState, b = rdBook();
   const bp = rdBookPage(b, st.cur);
   const pop = $('rdPop');
+  pop.className = 'rd-pop';
   pop.innerHTML = `<label class="field"><span>اذهب إلى صفحة الكتاب</span><span class="rd-inrow"><input type="number" id="rdGoIn" inputmode="numeric" min="1" placeholder="مثال: ${bp || 24}"><button type="button" class="primary" data-rd="pggo">اذهب</button></span></label>
     <label class="field"><span>رقم هذه الصفحة في الكتاب المطبوع</span><span class="rd-inrow"><input type="number" id="rdSetIn" inputmode="numeric" min="1" value="${bp || ''}"><button type="button" class="ghost" data-rd="pgset">احفظ</button></span></label>
     <p class="note-text explain">إن كانت صفحات الملف تبدأ قبل الكتاب (غلاف ومقدمة)، فاكتب رقم الصفحة المطبوع عليها مرة واحدة، فتصير أرقام الفوائد أرقام الكتاب.</p>
@@ -593,6 +601,7 @@ function rdJoin(h) {
     keep.r = [...keep.r, ...gone.r].sort((a, c) => a[1] - c[1]);
     keep.ben = keep.ben || gone.ben;
     keep.t = '';
+    keep.x = {}; // another paragraph now: its explanations no longer fit
     b.hl = b.hl.filter((x) => x !== gone);
     if (rdState && rdState.sel === gone.id) rdState.sel = keep.id;
     h = keep;
@@ -627,6 +636,7 @@ function rdBubble(id) {
   const bb = $('rdBubble');
   bb.innerHTML = `<span class="rd-dots">${RD_COLORS.map(([k, c, n]) => `<u data-rd="recolor" data-v="${k}" style="background:${c}" class="${h.c === k ? 'on' : ''}" aria-label="${n}"></u>`).join('')}</span>
     <button type="button" data-rd="copy"><i>📋</i>انسخ نصه</button>
+    <button type="button" data-rd="explain"><i>🤔</i>اشرح لي</button>
     ${f ? `<button type="button" class="go" data-rd="openben" data-v="${f.id}"><i>💡</i>افتح فائدته</button>` : '<button type="button" class="go" data-rd="ben"><i>💡</i>انقله فائدة</button>'}
     <button type="button" data-rd="del"><i>🗑</i>احذف</button>
     <div class="rd-busy" id="rdBusy" hidden></div>`;
@@ -714,7 +724,52 @@ async function rdCopy(id, el) {
   try { await navigator.clipboard.writeText(text); rdBusy(''); rdBubbleHide(); rdMsg('نُسخ النص'); }
   catch { rdBusy('تعذّر النسخ. افتحه فائدة وانسخه منها.', true); }
 }
-async function rdToBenefit(id, el) {
+// «اشرح لي»: Claude reads what he highlighted (as for a benefit), then explains it in the way he picks
+async function rdExplain(id, way, el) {
+  const st = rdState, h = rdHl(id), b = rdBook();
+  if (!h || !b) return;
+  const text = await rdRead(h, el);
+  if (!text || rdState !== st) return;
+  st.ex = h.id; st.exWay = way;
+  rdBubbleHide(true);
+  const pop = $('rdPop');
+  const paint = (body) => {
+    pop.className = 'rd-pop rd-ex';
+    pop.innerHTML = `<b class="rd-ex-h">🤔 اشرح لي</b>
+      <blockquote class="rd-ex-q">${esc(text)}</blockquote>
+      <div class="seg rd-ex-ways">${RD_EX.map(([k, n]) => `<button type="button" data-rd="exway" data-v="${k}" aria-pressed="${k === way}">${n}</button>`).join('')}</div>
+      <div class="rd-ex-a" id="rdExA">${body}</div>
+      <div class="btn-row"><button type="button" class="primary" data-rd="exben"${h.x[way] ? '' : ' disabled'}>💡 انقله فائدة مع شرحه</button><button type="button" class="ghost" data-rd="excopy"${h.x[way] ? '' : ' disabled'}>انسخ الشرح</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
+    pop.hidden = false;
+  };
+  const show = (t) => esc(t).split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${x}</p>`).join('');
+  if (h.x[way]) { paint(show(h.x[way])); return; }
+  if (!AI.on()) { paint('<p class="rd-err">ليشرح الذكاء الاصطناعي أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».</p>'); return; }
+  paint('<p class="rd-wait-in"><span class="spin"></span> يكتب الذكاء الاصطناعي الشرح…</p>');
+  const ask = {
+    s: 'Explain this passage in plain, simple Arabic for a thoughtful general reader: what it says and what it means, in one to three short paragraphs. Do not add opinions of your own or rulings it does not state.',
+    e: 'Explain this passage in plain Arabic through one or two concrete everyday examples that make its meaning clear, in one to three short paragraphs. Do not add opinions of your own or rulings it does not state.',
+    w: 'List the difficult or technical words and terms in this passage (at most 12), each on its own line as «الكلمة: معناها في هذا السياق», in plain Arabic. If there are none, say so in one line.',
+  }[way];
+  try {
+    const res = await AI.ask({
+      system: 'You are a patient teacher who explains passages from Arabic books (often Islamic and scholarly works) faithfully, in clear Modern Standard Arabic. Plain text only, no markdown, no headings.',
+      effort: 'low', maxTokens: 2000,
+      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+      prompt: `Book: «${b.title}»${b.author ? ` by ${b.author}` : ''}.\nPassage:\n«${text}»\n\n${ask}`,
+    });
+    const out = String((res && res.text) || '').trim();
+    if (!out) throw new Error('empty');
+    h.x[way] = out; // kept with the highlight even if he closed the reader: not paid for again
+    save();
+    if (rdState !== st || st.ex !== h.id || st.exWay !== way || $('rdPop').hidden) return;
+    paint(show(out));
+  } catch (e) {
+    if (rdState !== st || st.ex !== h.id || st.exWay !== way) return;
+    paint(`<p class="rd-err">${esc(e && e.message === 'empty' ? 'لم يكتب الذكاء الاصطناعي شرحاً. حاول مرة أخرى.' : AI.friendly(e))}</p>`);
+  }
+}
+async function rdToBenefit(id, el, lesson) {
   const st = rdState, h = rdHl(id), b = rdBook();
   if (!h || !b) return;
   // without Claude: an empty benefit at its page, his to write
@@ -727,6 +782,7 @@ async function rdToBenefit(id, el) {
   if ($('lText')) $('lText').value = text;
   const bp = rdBookPage(b, h.p);
   if ($('lPage')) $('lPage').value = bp;
+  if (lesson && $('lLesson')) $('lLesson').value = lesson;
   if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
 }
 // called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines
