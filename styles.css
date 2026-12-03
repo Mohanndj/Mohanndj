@@ -2835,3 +2835,12 @@ dialog.rd-view::backdrop { background: var(--bg); }
 @media (min-width: 700px) {
   .rd-panel-on .rd-panel { position: static; width: 320px; flex: none; box-shadow: none; border-inline-start: 1px solid var(--line); }
 }
+
+/* «المكتبة» (v221): the books that have their PDF on this device */
+.lb-list { display: grid; gap: 8px; }
+@media (min-width: 700px) { .lb-list { grid-template-columns: 1fr 1fr; } }
+.lb-card { display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--fg); cursor: pointer; }
+.lb-spine { flex: none; display: grid; place-items: center; width: 44px; height: 58px; border-radius: 6px 10px 10px 6px; background: var(--accent-soft); border-inline-start: 5px solid var(--accent); font-size: 22px; }
+.lb-txt { display: grid; gap: 3px; min-width: 0; }
+.lb-txt b { font-size: 1.05em; overflow-wrap: anywhere; }
+.lb-txt small { color: var(--muted); }

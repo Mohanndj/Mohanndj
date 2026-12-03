@@ -184,6 +184,7 @@ function moreTiles() {
     ['decisions', 'scale', 'سجل القرارات', S.decisions.length ? `${decDue().length ? `للمراجعة: ${decDue().length} | ` : ''}القرارات: ${S.decisions.length}` : ''],
     ['notes', 'note', 'الملاحظات', S.memos.length ? `${plural(S.memos.length, 'ملاحظة واحدة', 'ملاحظتان', 'ملاحظات', 'ملاحظة')}` : ''],
     ['books', 'book', 'الكتب', S.books.length ? `الكتب: ${S.books.length} | قرأت هذا العام: ${readThisYear}` : ''],
+    ['library', 'book', 'المكتبة', ''], // (v221: the books that have their PDF on this device)
     ['benefits', 'bulb', 'الفوائد', S.benefits.length ? `${plural(S.benefits.length, 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة')}` : ''],
     ['archive', 'archive', 'الأرشيف', S.archive.length ? `لم تعد إليها: ${S.archive.filter((a) => !a.revisitedAt).length}` : ''],
     ['inspire', 'spark', 'الإلهام', S.inspire.length ? `عبارات وصور: ${S.inspire.length}` : ''],

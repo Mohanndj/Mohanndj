@@ -31,6 +31,8 @@ const RdFiles = (() => {
     get: (id) => tx('readonly', (s) => s.get(id)),
     put: (f) => tx('readwrite', (s) => s.put(f)),
     del: (id) => tx('readwrite', (s) => s.delete(id)),
+    // every file's book and size (v221, «المكتبة»); the files themselves are not read
+    list: () => tx('readonly', (s) => s.getAll()).then((a) => (a || []).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at }))),
     forget: () => { if (dbp) dbp.then((d) => d.close()).catch(() => {}); dbp = null; },
   };
 })();
@@ -84,6 +86,7 @@ document.addEventListener('change', async (e) => {
   if (String.fromCharCode(...head) !== '%PDF-') { if (box) box.insertAdjacentHTML('beforeend', '<p class="note-text rd-err">هذا الملف ليس PDF. اختر ملف الكتاب بصيغة PDF.</p>'); return; }
   try {
     await RdFiles.put({ id, blob: file, name: file.name, size: file.size, at: Date.now() });
+    rdShelf = null;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   } catch {
     if (box) box.insertAdjacentHTML('beforeend', '<p class="note-text rd-err">تعذّر حفظ الملف في الجهاز. قد تكون مساحته ممتلئة.</p>');
@@ -106,11 +109,35 @@ document.addEventListener('click', (e) => {
   if (a === 'unfile') {
     if (Date.now() - rdUnArmed > 3000) { rdUnArmed = Date.now(); el.textContent = 'متأكد؟ يُزال من الجهاز'; el.classList.add('armed'); setTimeout(() => { if (el.isConnected) { el.textContent = 'أزل الملف'; el.classList.remove('armed'); } }, 3000); return; }
     rdUnArmed = 0;
+    rdShelf = null;
     RdFiles.del(v).catch(() => {}).then(() => rdFillRow(v));
     return;
   }
   if (rdState) rdAction(a, el, e);
 });
+
+// ---------- «المكتبة» (v221): every book in «الكتب» that has its PDF on this device ----------
+// His words: «كل الكتب التي لها نسخة pdf في كتب تظهر في صفحة مكتبة ضمن صفحاتي»
+let rdShelf = null; // [{id, name, size, at}] read from the device, null until read
+function viewLibrary() {
+  if (!rdShelf) RdFiles.list().then((a) => { rdShelf = a; if (ui.tab === 'library') render(); }).catch(() => { rdShelf = []; if (ui.tab === 'library') render(); });
+  const files = (rdShelf || []).filter((f) => getBook(f.id));
+  const books = files.map((f) => ({ b: getBook(f.id), f })).sort((x, y) => x.b.title.localeCompare(y.b.title, 'ar'));
+  const card = ({ b, f }) => `<button type="button" class="lb-card" data-rd="open" data-v="${b.id}">
+      <span class="lb-spine" aria-hidden="true">📖</span>
+      <span class="lb-txt"><b>${esc(b.title)}</b>${b.author ? `<small>${esc(b.author)}</small>` : ''}
+        <span class="book-line">${[BOOK_STATUS[b.status], b.rdAt ? `توقفت عند ${rdPageLabel(b, b.rdAt)}` : 'لم تبدأه هنا', b.hl.length ? `تظليلات: ${b.hl.length}` : '', rdSize(f.size)].filter(Boolean).join(' | ')}</span></span>
+    </button>`;
+  return `${moreCrumb()}
+  <section class="section">
+    <div class="section-head"><h2>المكتبة</h2>${books.length ? `<span class="num">${plural(books.length, 'كتاب واحد', 'كتابان', 'كتب', 'كتاباً')}</span>` : ''}</div>
+    ${!rdShelf ? '<p class="note-text"><span class="spin"></span> تُقرأ ملفات هذا الجهاز…</p>'
+      : books.length ? `<div class="lb-list">${books.map(card).join('')}</div>`
+      : '<p class="empty">لا كتاب له ملف PDF في هذا الجهاز بعد. افتح كتاباً في «الكتب» واضغط «أضف ملف الكتاب (PDF)».</p>'}
+    <p class="note-text explain">الملفات في هذا الجهاز وحده. يُضاف ملف الكتاب ويُزال من صفحته في «الكتب».</p>
+  </section>`;
+}
+Object.assign(LibraryViews, { library: viewLibrary });
 
 // ---------- the reader ----------
 function rdDialog() {
@@ -254,8 +281,8 @@ async function rdDraw(p) {
   st.done.set(p, rec);
   // only the pages around the screen keep their picture (a book of hundreds of pages would fill the memory)
   // (measured from the page being drawn, which is near the screen: the current page lags behind a fast scroll)
-  if (st.done.size > 7) for (const q of [...st.done.keys()].sort((a, c) => Math.abs(c - p) - Math.abs(a - p))) {
-    if (st.done.size <= 7) break;
+  if (st.done.size > 9) for (const q of [...st.done.keys()].sort((a, c) => Math.abs(c - p) - Math.abs(a - p))) {
+    if (st.done.size <= 9) break;
     if (Math.abs(q - p) <= 3) continue;
     const x = st.done.get(q); if (x.task) try { x.task.cancel(); } catch {}
     const el = rdPg(q), c = el && el.querySelector('canvas'); if (c) { c.width = 0; c.height = 0; }
@@ -269,7 +296,7 @@ async function rdDraw(p) {
     const r = vp1.height / vp1.width;
     const pg = rdPg(p);
     if (Math.abs(r - (st.sizes[p] || st.ratio)) > 0.002) { st.sizes[p] = r; pg.style.height = `${Math.round(st.W * r)}px`; }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const vp = page.getViewport({ scale: (st.W * dpr) / vp1.width });
     const cv = pg.querySelector('canvas');
     const tmp = document.createElement('canvas');
@@ -280,16 +307,9 @@ async function rdDraw(p) {
     if (rdState !== st || !st.done.has(p)) return;
     cv.width = tmp.width; cv.height = tmp.height;
     cv.getContext('2d', { willReadFrequently: true }).drawImage(tmp, 0, 0);
-    tmp.width = 0; tmp.height = 0; // its memory goes now, not when the browser gets to it
     rec.w = cv.width;
-    if (st.fail) delete st.fail[p];
   } catch (e) {
-    // a drawing that failed (short of picture memory in a big book) is tried again, else the page stays white
-    if (st.done.get(p) !== rec) return; // put aside for pages nearer the screen: not a failure
-    st.done.delete(p);
-    st.fail = st.fail || {};
-    const n = (st.fail[p] = (st.fail[p] || 0) + 1);
-    if (n <= 4) setTimeout(() => { const el = rdPg(p); if (rdState === st && el && st.io) { st.io.unobserve(el); st.io.observe(el); } }, 400 * n);
+    if (st.done.get(p) === rec) st.done.delete(p);
   }
 }
 // the page on the screen: where he stopped (kept with the book), the page number above, its benefits beside
