@@ -47,7 +47,14 @@ function normalizeHl(h) {
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
 function rdExKeep(x) { const o = {}; if (x && typeof x === 'object') for (const [k] of RD_EX) if (typeof x[k] === 'string' && x[k].trim()) o[k] = x[k]; return o; }
 // «مختصر» (v223): the text of the yellow highlights in pages he picks, in order of the pages, kept with the book
-function normalizeSum(x) { return { id: String(x.id), from: Math.max(1, Math.round(Number(x.from) || 1)), to: Math.max(1, Math.round(Number(x.to) || 1)), n: Math.max(0, Math.round(Number(x.n) || 0)), text: String(x.text || ''), at: Number(x.at) || Date.now() }; }
+// (v224, his words «لا تجعل عند كل نص رقم صفحته وإنما يكفي أن يكتب فوق من صفحة كذا إلى كذا»): the text is its paragraphs alone;
+// the «ص N» lines of v223 go. «ed» when he last edited it, «wr» the chapter of a book of «مؤلفاتي» it was added to
+const rdSumText = (t) => String(t || '').split('\n').filter((l) => !/^ص [0-9٠-٩]+$/.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+function normalizeSum(x) {
+  const wr = x.wr && x.wr.b && x.wr.ch ? { b: String(x.wr.b), ch: String(x.wr.ch), name: String(x.wr.name || ''), at: Number(x.wr.at) || 0 } : null;
+  return { id: String(x.id), from: Math.max(1, Math.round(Number(x.from) || 1)), to: Math.max(1, Math.round(Number(x.to) || 1)), n: Math.max(0, Math.round(Number(x.n) || 0)), text: rdSumText(x.text), at: Number(x.at) || Date.now(), ed: Number(x.ed) || 0, ...(wr ? { wr } : {}) };
+}
+const rdSumRange = (x) => `من صفحة ${x.from} إلى صفحة ${x.to}`;
 const RD_COLORS = [['y', '#fde047', 'أصفر'], ['g', '#86efac', 'أخضر'], ['p', '#f9a8d4', 'وردي'], ['b', '#93c5fd', 'أزرق']];
 const rdColor = (k) => (RD_COLORS.find(([x]) => x === k) || RD_COLORS[0])[1];
 
@@ -124,7 +131,7 @@ document.addEventListener('click', (e) => {
 // ---------- «المكتبة» (v221): every book in «الكتب» that has its PDF on this device ----------
 // His words: «كل الكتب التي لها نسخة pdf في كتب تظهر في صفحة مكتبة ضمن صفحاتي»
 let rdShelf = null; // [{id, name, size, at}] read from the device, null until read
-const libShelf = { tab: 'books', open: '' }; // «الكتب | مختصرات», and the summary opened from the reader
+const libShelf = { tab: 'books', open: '', edit: '', add: '' }; // «الكتب | مختصرات», and the summary opened from the reader
 function viewLibrary() {
   if (!rdShelf) RdFiles.list().then((a) => { rdShelf = a; if (ui.tab === 'library') render(); }).catch(() => { rdShelf = []; if (ui.tab === 'library') render(); });
   const files = (rdShelf || []).filter((f) => getBook(f.id));
@@ -141,9 +148,8 @@ function viewLibrary() {
     <div class="section-head"><h2>المكتبة</h2></div>
     ${tabs}
     ${sums.length ? `<div class="lb-sums">${sums.map(({ b, x }) => `<details class="lb-sum" data-sum="${x.id}"${libShelf.open === x.id ? ' open' : ''}>
-      <summary><b>📝 ${esc(b.title)}</b><span class="book-line">${[`من ص ${x.from} إلى ص ${x.to}`, plural(x.n, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً'), fmtDate(iso(new Date(x.at)), { day: 'numeric', month: 'long' })].filter(Boolean).join(' | ')}</span></summary>
-      <div class="lb-sum-text">${x.text.split(/\n\n/).map((blk) => { const [h, ...ls] = blk.split('\n'); return `<h4>${esc(h)}</h4>${ls.map((l) => `<p>${esc(l)}</p>`).join('')}`; }).join('')}</div>
-      <div class="btn-row"><button type="button" class="ghost" data-action="lb-sum-copy" data-v="${b.id}:${x.id}">انسخه</button><button type="button" class="ghost danger" data-action="lb-sum-del" data-v="${b.id}:${x.id}">حذف</button></div>
+      <summary><b>📝 ${esc(b.title)}</b><span class="book-line">${[rdSumRange(x), x.wr ? `في كتابك: «${x.wr.name}»` : '', plural(x.n, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً'), fmtDate(iso(new Date(x.at)), { day: 'numeric', month: 'long' })].filter(Boolean).join(' | ')}</span></summary>
+      ${lbSumBody(b, x)}
     </details>`).join('')}</div>`
       : '<p class="empty">لا مختصرات بعد. افتح كتاباً في القارئ، واضغط «📝 مختصر» في أعلاه، واختر الصفحات.</p>'}
   </section>`;
@@ -158,15 +164,72 @@ function viewLibrary() {
   </section>`;
 }
 Object.assign(LibraryViews, { library: viewLibrary });
-let lbDelArmed = '';
+// one summary opened in «مختصرات»: its text, or editing it, or adding it to a book of «مؤلفاتي»
+function lbSumBody(b, x) {
+  const v = `${b.id}:${x.id}`;
+  if (libShelf.edit === x.id) return `<label class="field"><span>المختصر</span><textarea id="lbSumEd" rows="12">${esc(x.text)}</textarea></label>
+      <div class="btn-row"><button type="button" class="primary" data-action="lb-sum-save" data-v="${v}">احفظ</button><button type="button" class="ghost" data-action="lb-sum-cancel" data-v="${v}">إلغاء</button></div>`;
+  if (libShelf.add === x.id) {
+    const books = (wrUi.list || []).filter((w) => w.kind === 'book');
+    return `<p class="note-text">يُضاف المختصر فصلاً جديداً في آخر الكتاب الذي تختاره، عنوانه «مختصر «${esc(b.title)}»: ${rdSumRange(x)}».</p>
+      ${wrUi.list ? `<label class="field"><span>إلى أي كتاب من «مؤلفاتي»؟</span><select id="lbSumTo"><option value="new">كتاب جديد: «مختصر ${esc(b.title)}»</option>${books.map((w) => `<option value="${w.id}">${esc(w.title || 'كتاب بلا عنوان')}</option>`).join('')}</select></label>` : '<p class="note-text"><span class="spin"></span> تُقرأ كتبك…</p>'}
+      <div class="btn-row"><button type="button" class="primary" data-action="lb-sum-addgo" data-v="${v}"${wrUi.list ? '' : ' disabled'}>أضفه</button><button type="button" class="ghost" data-action="lb-sum-cancel" data-v="${v}">إلغاء</button></div>`;
+  }
+  const changed = x.wr && x.ed > x.wr.at;
+  return `<div class="lb-sum-text"><h4>${rdSumRange(x)}</h4>${x.text.split(/\n+/).filter((l) => l.trim()).map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+      ${x.wr ? `<p class="note-text lb-sum-wr">📚 في كتابك «${esc(x.wr.name)}»${changed ? ' | عدّلت المختصر بعد إضافته' : ''}</p>` : ''}
+      <div class="btn-row"><button type="button" class="ghost" data-action="lb-sum-edit" data-v="${v}">✎ عدّله</button>${x.wr ? `<button type="button" class="ghost" data-action="lb-sum-open" data-v="${v}">افتحه في كتابك</button>${changed ? `<button type="button" class="ghost" data-action="lb-sum-push" data-v="${v}">انقل التعديل إلى فصله</button>` : ''}` : `<button type="button" class="primary" data-action="lb-sum-add" data-v="${v}">📚 أضفه إلى كتاب من «مؤلفاتي»</button>`}<button type="button" class="ghost" data-action="lb-sum-copy" data-v="${v}">انسخه</button><button type="button" class="ghost danger" data-action="lb-sum-del" data-v="${v}">حذف</button></div>`;
+}
+const lbSumHTML = (x) => x.text.split(/\n+/).filter((l) => l.trim()).map((l) => `<p>${esc(l.trim())}</p>`).join('');
+async function lbSumBooks() { if (!wrUi.list) { try { wrUi.list = (await WBooks.all()).sort((a, c) => c.updated - a.updated); } catch { wrUi.list = []; } } return wrUi.list; }
+let lbDelArmed = '', lbPushArmed = '';
 document.addEventListener('click', (e) => {
   const el = e.target.closest && e.target.closest('[data-action^="lb-"]');
   if (!el) return;
   const a = el.dataset.action, [bid, sid] = String(el.dataset.v || '').split(':');
-  if (a === 'lb-tab') { libShelf.tab = el.dataset.v; libShelf.open = ''; render(); return; }
+  if (a === 'lb-tab') { libShelf.tab = el.dataset.v; libShelf.open = ''; libShelf.edit = ''; libShelf.add = ''; render(); return; }
   const b = getBook(bid), x = b && b.sums.find((s) => s.id === sid);
   if (!x) return;
-  if (a === 'lb-sum-copy') { navigator.clipboard.writeText(`${b.title}\n\n${x.text}`).then(() => toast('نُسخ المختصر'), () => toast('تعذّر النسخ')); return; }
+  libShelf.open = x.id;
+  if (a === 'lb-sum-edit') { libShelf.edit = x.id; libShelf.add = ''; render(); return; }
+  if (a === 'lb-sum-cancel') { libShelf.edit = ''; libShelf.add = ''; render(); return; }
+  if (a === 'lb-sum-save') {
+    const t = rdSumText($('lbSumEd') ? $('lbSumEd').value : '');
+    if (!t) { toast('المختصر فارغ. اكتب نصه أو احذفه.'); return; }
+    if (t !== x.text) { x.text = t; x.ed = Date.now(); save(); }
+    libShelf.edit = ''; render(); return;
+  }
+  if (a === 'lb-sum-add') { libShelf.add = x.id; libShelf.edit = ''; render(); lbSumBooks().then(() => { if (ui.tab === 'library') render(); }); return; }
+  if (a === 'lb-sum-addgo') {
+    const to = $('lbSumTo') ? $('lbSumTo').value : '';
+    if (!to) return;
+    lbSumBooks().then(async (list) => {
+      let w = to === 'new' ? null : list.find((k) => k.id === to);
+      if (to !== 'new' && !w) { toast('لم أجد هذا الكتاب في «مؤلفاتي».'); return; }
+      const ch = normalizeWChapter({ title: digitsOut(`مختصر «${b.title}»: ${rdSumRange(x)}`), html: lbSumHTML(x) });
+      if (!w) { w = normalizeWBook({ kind: 'book', title: `مختصر ${b.title}`, chapters: [ch] }); list.unshift(w); }
+      else w.chapters.push(ch);
+      await wrSave(w);
+      x.wr = { b: w.id, ch: ch.id, name: w.title || 'كتاب بلا عنوان', at: Date.now() };
+      save();
+      libShelf.add = ''; render(); toast(`أُضيف إلى «${x.wr.name}»`);
+    });
+    return;
+  }
+  if (a === 'lb-sum-open' || a === 'lb-sum-push') {
+    lbSumBooks().then(async (list) => {
+      const w = list.find((k) => k.id === x.wr.b), c = w && w.chapters.find((k) => k.id === x.wr.ch);
+      if (!c) { toast('لم أجد فصله: لعلك حذفته من كتابك.'); delete x.wr; save(); render(); return; }
+      if (a === 'lb-sum-open') { ui.tab = 'writing'; wrUi.tab = 'book'; wrUi.book = w.id; render(); wrEdit(w, c.id); return; }
+      if (lbPushArmed !== x.id) { lbPushArmed = x.id; el.textContent = 'متأكد؟ يحلّ محلّ نص فصله'; el.classList.add('armed'); setTimeout(() => { if (lbPushArmed === x.id) lbPushArmed = ''; if (el.isConnected) { el.textContent = 'انقل التعديل إلى فصله'; el.classList.remove('armed'); } }, 4000); return; }
+      lbPushArmed = '';
+      c.html = lbSumHTML(x); c.notes = {}; c.nhtml = {}; c.updated = Date.now();
+      await wrSave(w);
+      x.wr.at = Date.now(); save(); render(); toast('نُقل التعديل إلى فصله');
+    });
+    return;
+  }
+  if (a === 'lb-sum-copy') { navigator.clipboard.writeText(`${b.title}\n${rdSumRange(x)}\n\n${x.text}`).then(() => toast('نُسخ المختصر'), () => toast('تعذّر النسخ')); return; }
   if (a === 'lb-sum-del') {
     if (lbDelArmed !== sid) { lbDelArmed = sid; el.textContent = 'متأكد؟'; el.classList.add('armed'); setTimeout(() => { if (lbDelArmed === sid) lbDelArmed = ''; if (el.isConnected) { el.textContent = 'حذف'; el.classList.remove('armed'); } }, 4000); return; }
     lbDelArmed = '';
@@ -889,8 +952,7 @@ async function rdSumMake(el) {
     if (!t) { if (el.isConnected) el.disabled = false; return; } // its error is written above; what was read is kept
     parts.push([h.p, t]);
   }
-  let text = '', last = 0;
-  for (const [p, t] of parts) { if (p !== last) { text += `${text ? '\n\n' : ''}ص ${rdBookPage(b, p) || p}\n`; last = p; } else text += '\n'; text += t; }
+  const text = parts.map(([, t]) => t).join('\n\n');
   const sum = normalizeSum({ id: uid(), from: a, to: z, n: hls.length, text, at: Date.now() });
   b.sums.push(sum);
   save();
