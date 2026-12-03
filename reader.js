@@ -557,7 +557,10 @@ function rdDown(e) {
   live.className = 'rd-live';
   live.style.background = rdColor(st.color);
   pg.querySelector('.rd-hls').append(live);
-  st.stroke = { pg, x0: x, y0: y, x1: x, ys: [y], live };
+  // the line is the one the finger lands on, and the stroke keeps to it
+  const band = rdBand(pg.querySelector('canvas'), y);
+  st.stroke = { pg, x0: x, y0: y, x1: x, ys: [y], live, band };
+  rdLive(st.stroke);
 }
 const rdMidY = () => { const ys = [...rdState.ptrs.values()].map((q) => q.y); return ys.reduce((a, c) => a + c, 0) / ys.length; };
 function rdMove(e) {
@@ -570,9 +573,23 @@ function rdMove(e) {
   if (s.erase) { rdEraseAt(e); return; }
   const [x, y] = rdAt(e, s.pg);
   s.x1 = x; s.ys.push(y);
-  const h = st.lastH || 0.03;
-  const a = Math.min(s.x0, x), w = Math.abs(x - s.x0);
-  Object.assign(s.live.style, { right: `${(1 - a - w) * 100}%`, width: `${w * 100}%`, top: `${(s.y0 - h / 2) * 100}%`, height: `${h * 100}%` });
+  if (!s.raf) s.raf = requestAnimationFrame(() => { s.raf = 0; if (rdState && rdState.stroke === s) rdLive(s); });
+}
+// what the stroke will be, under the finger as it moves: on its line, from word to the word the finger is on
+function rdLive(s) {
+  const r = rdStrokeRect(s, true);
+  Object.assign(s.live.style, { right: `${(1 - r[0] - r[2]) * 100}%`, width: `${r[2] * 100}%`, top: `${r[1] * 100}%`, height: `${r[3] * 100}%` });
+}
+function rdStrokeRect(s, live) {
+  const st = rdState;
+  const x = Math.max(0, Math.min(s.x0, s.x1)), w = Math.min(1, Math.max(s.x0, s.x1)) - x;
+  const cv = s.pg.querySelector('canvas');
+  const band = s.band || (live ? null : rdBand(cv, s.ys.reduce((a, c) => a + c, 0) / s.ys.length));
+  let y, h;
+  if (band) { [y, h] = band; if (!live) st.lastH = h; } else { h = st.lastH || 0.03; y = s.y0 - h / 2; }
+  y = Math.max(0, y); h = Math.min(h, 1 - y);
+  const xw = band && w * s.pg.clientWidth >= 6 ? rdWords(cv, x, w, y, h) : [x, w];
+  return [xw[0], y, xw[1], h];
 }
 function rdCancel(e) {
   const st = rdState;
@@ -615,34 +632,58 @@ function rdEraseAt(e) {
   rdPaintHl(h.p); rdHeadShow(); rdPanelShow();
 }
 
-// the line under a stroke: where the ink of that line begins and ends above and below the finger, on the page's
-// picture itself (so it works on a page photographed from paper too); else as high as his last line
-function rdBand(cv, fx0, fx1, fy) {
+// the line under a stroke, on the page's picture itself (so it works on a page photographed from paper too): the rows
+// of ink are summed, the lines are their strongest rows one line apart, and each line ends at the emptiest row
+// between it and the next, so two lines never share a row even when their marks above and below touch
+function rdBand(cv, fy) {
   const W = cv.width, H = cv.height;
   if (!W || !H) return null;
-  const x0 = Math.max(0, Math.floor(fx0 * W)), x1 = Math.min(W, Math.ceil(fx1 * W));
-  const R = Math.round(H * 0.045), yc = Math.round(fy * H);
+  // across the whole width, whatever part of it the stroke takes, so every stroke on a line finds it the same
+  const x0 = Math.floor(W * 0.04), x1 = Math.ceil(W * 0.96);
+  const R = Math.round(H * 0.09), yc = Math.round(fy * H);
   const top = Math.max(0, yc - R), bot = Math.min(H, yc + R);
-  if (x1 - x0 < 6 || bot - top < 6) return null;
+  if (x1 - x0 < 6 || bot - top < 12) return null;
   let data;
   try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, top, x1 - x0, bot - top).data; } catch { return null; }
   const w = x1 - x0, rows = bot - top, ink = new Array(rows).fill(0);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < w; c += 2) { const i = (r * w + c) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) ink[r]++; }
-  const thr = Math.max(1, (w / 2) * 0.012);
+  for (let r = 0; r < rows; r++) for (let q = 0; q < w; q += 2) { const i = (r * w + q) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) ink[r]++; }
+  const k = Math.max(1, Math.round(H * 0.0015)), sm = ink.map((_, r) => { let t = 0, n = 0; for (let j = r - k; j <= r + k; j++) if (j >= 0 && j < rows) { t += ink[j]; n++; } return t / n; });
+  const mx = Math.max(...sm);
+  if (mx < 2) return null;
+  // one line apart: the distance at which the rows of ink repeat best
+  const mean = sm.reduce((t, v) => t + v, 0) / rows;
+  const ac = [], L0 = Math.round(H * 0.012), L1 = Math.min(Math.round(H * 0.07), Math.floor(rows / 2));
+  for (let L = L0; L <= L1; L++) {
+    let t = 0;
+    for (let r = 0; r + L < rows; r++) t += (sm[r] - mean) * (sm[r + L] - mean);
+    ac.push(t / (rows - L));
+  }
+  const best = Math.max(0, ...ac);
+  let pitch = 0; // the first repeat nearly as strong as the strongest (two lines apart repeat too)
+  for (let i = 0; i < ac.length && !pitch; i++) if (ac[i] >= best * 0.7 && (i === 0 || ac[i] >= ac[i - 1]) && (i === ac.length - 1 || ac[i] >= ac[i + 1])) pitch = L0 + i;
+  if (!pitch) pitch = Math.round(H * 0.03);
+  const peaks = [];
+  for (let r = 0; r < rows; r++) {
+    if (sm[r] < mx * 0.25) continue;
+    let top1 = true;
+    for (let j = Math.max(0, r - Math.round(pitch * 0.55)); j <= Math.min(rows - 1, r + Math.round(pitch * 0.55)); j++) if (sm[j] > sm[r] || (sm[j] === sm[r] && j < r)) { top1 = false; break; }
+    if (top1) peaks.push(r);
+  }
+  if (!peaks.length) return null;
+  // where a line ends above its strongest row: the emptiest row between two lines, the same for all of them (the
+  // middle of what is found), so every line is one line high and the next begins where it ends
+  const lowest = (a, b) => { let m = a; for (let r = a; r <= b; r++) if (sm[r] < sm[m]) m = r; return m; };
+  const ups = [];
+  for (let i = 1; i < peaks.length; i++) if (peaks[i] - peaks[i - 1] < pitch * 1.4) ups.push(peaks[i] - lowest(peaks[i - 1], peaks[i]));
+  ups.sort((x, y) => x - y);
+  const up = ups.length ? ups[ups.length >> 1] : Math.round(pitch * 0.62);
   const at = yc - top;
-  let s = -1;
-  for (let d = 0; d <= rows / 3 && s < 0; d++) for (const r of [at - d, at + d]) if (r >= 0 && r < rows && ink[r] > thr) { s = r; break; }
-  if (s < 0) return null;
-  const gap = Math.max(2, Math.round(H * 0.005));
-  let a = s, b = s, g = 0;
-  for (let r = s - 1; r >= 0; r--) { if (ink[r] > thr) { a = r; g = 0; } else if (++g > gap) break; }
-  g = 0;
-  for (let r = s + 1; r < rows; r++) { if (ink[r] > thr) { b = r; g = 0; } else if (++g > gap) break; }
-  if (a === 0 || b === rows - 1) return null; // not one line found inside what was read
-  const h = (b - a + 1) / H;
-  if (h < 0.008 || h > 0.06) return null;
-  const pad = h * 0.14;
-  return [(top + a) / H - pad, h + pad * 2];
+  let pk = peaks[0];
+  for (const q of peaks) if (Math.abs(q - (at + up - pitch / 2)) < Math.abs(pk - (at + up - pitch / 2))) pk = q;
+  const a = Math.max(0, pk - up), b = Math.min(rows, pk - up + pitch);
+  const h = (b - a) / H;
+  if (h < 0.006 || h > 0.08) return null;
+  return [(top + a) / H, h];
 }
 // the ends of a stroke reach the word they stop in, not half of it: out to the space between words, and empty ends drop
 function rdWords(cv, x, w, y, h) {
@@ -669,23 +710,71 @@ function rdWords(cv, x, w, y, h) {
 function rdAddLine(s) {
   const st = rdState, b = rdBook();
   const p = Number(s.pg.dataset.p);
-  const x = Math.max(0, Math.min(s.x0, s.x1)), w = Math.min(1, Math.max(s.x0, s.x1)) - x;
-  const ym = s.ys.reduce((a, c) => a + c, 0) / s.ys.length;
-  const cv = s.pg.querySelector('canvas');
-  const band = rdBand(cv, x, x + w, ym);
-  let y, h;
-  if (band) { [y, h] = band; st.lastH = h; } else { h = st.lastH || 0.03; y = ym - h / 2; }
-  y = Math.max(0, y); h = Math.min(h, 1 - y);
-  let xw = [x, w];
-  if (band) xw = rdWords(cv, x, w, y, h);
-  const rect = [xw[0], y, xw[1], h].map((n) => rdNum(n));
+  const rect = rdStrokeRect(s).map((n) => rdNum(n));
+  // the lines above and below keep theirs: a hair the picture finds of difference is taken off the new one
+  for (const h of b.hl) if (h.p === p) for (const r of h.r) {
+    if (Math.min(r[0] + r[2], rect[0] + rect[2]) <= Math.max(r[0], rect[0])) continue;
+    const ov = Math.min(r[1] + r[3], rect[1] + rect[3]) - Math.max(r[1], rect[1]);
+    if (ov <= 0 || ov > Math.min(r[3], rect[3]) * 0.4) continue;
+    if (r[1] < rect[1]) { const e = rect[1] + rect[3]; rect[1] = rdNum(r[1] + r[3]); rect[3] = rdNum(e - rect[1]); }
+    else rect[3] = rdNum(r[1] - rect[1]);
+  }
+  // on its own line, nothing is highlighted twice: one of its colour there grows to take it in, another colour gives way
+  const same = rdSameLine(b, p, rect, st.color);
+  if (same) {
+    save();
+    rdPaintHl(p); rdHeadShow(); rdPanelShow();
+    rdBubble(rdJoin(same).id);
+    return;
+  }
   // a line right under or over a highlight of its colour joins it (bubble up or not): one highlight, one benefit
   let hl = normalizeHl({ id: uid(), p, c: st.color, r: [rect], at: Date.now() });
+  rdPanelShow();
   b.hl.push(hl);
   hl = rdJoin(hl);
   save();
   rdPaintHl(p); rdHeadShow();
   rdBubble(hl.id);
+}
+// on the same line as a new stroke (most of their height shared): the highlights of its colour it meets take it in
+// (the first one, which the rest then join), and the other colours lose the part it covers
+function rdSameLine(b, p, rect, color) {
+  const line = (r) => Math.min(r[1] + r[3], rect[1] + rect[3]) - Math.max(r[1], rect[1]) > Math.min(r[3], rect[3]) * 0.5;
+  const meets = (r, gap) => Math.min(r[0] + r[2], rect[0] + rect[2]) - Math.max(r[0], rect[0]) > -gap;
+  let into = null;
+  for (const h of [...b.hl]) {
+    if (h.p !== p) continue;
+    const before = JSON.stringify(h.r);
+    const out = [];
+    for (const r of h.r) {
+      if (!line(r)) { out.push(r); continue; }
+      if (h.c === color && meets(r, rect[3] * 0.5)) {
+        if (!into) { into = { h, r: [...r] }; out.push(into.r); }
+        const a = Math.min(into.r[0], r[0], rect[0]), z = Math.max(into.r[0] + into.r[2], r[0] + r[2], rect[0] + rect[2]);
+        into.r[0] = rdNum(a); into.r[2] = rdNum(z - a);
+        into.r[1] = rect[1]; into.r[3] = rect[3];
+        continue;
+      }
+      if (h.c !== color && meets(r, 0)) {
+        const l = r[0], e = r[0] + r[2];
+        if (rect[0] - l > 0.004) out.push([l, r[1], rdNum(rect[0] - l), r[3]]);
+        if (e - (rect[0] + rect[2]) > 0.004) out.push([rdNum(rect[0] + rect[2]), r[1], rdNum(e - rect[0] - rect[2]), r[3]]);
+        continue;
+      }
+      out.push(r);
+    }
+    if (JSON.stringify(out) === before) continue;
+    h.r = out.sort((x, y) => x[1] - y[1] || x[0] - y[0]);
+    h.t = ''; // what Claude read was of the old lines
+    if (!h.r.length) {
+      b.hl = b.hl.filter((x) => x !== h);
+      if (h.ben && getBenefit(h.ben)) {
+        if (into && !into.h.ben) into.h.ben = h.ben;
+        else rdMsg('أُزيل التظليل، وبقيت فائدته في فوائد الكتاب.');
+      }
+    }
+  }
+  return into && into.h;
 }
 // two lines touch: one right under the other, side by side on the page
 function rdTouch(a, r) {
