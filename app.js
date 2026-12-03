@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 218;
+const APP_VERSION = 219;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2690,6 +2690,7 @@ document.addEventListener('click', (e) => {
         S.tasks = []; S.projects = []; S.sessions = []; S.memos = []; S.books = []; S.benefits = []; S.inspire = []; S.archive = []; S.ideas = []; S.journal = []; S.jtemplates = DEFAULT_TEMPLATES.map(normalizeJTemplate); S.hifz = []; S.hplans = []; S.finPlans = []; S.finDebts = []; S.finRights = []; S.finProjects = []; S.finTx = []; S.cvs = []; S.meals = []; S.mealDone = []; S.shop = []; S.lists = DEFAULT_LISTS.map(normalizeList); S.fines = []; S.reports = []; S.subs = []; S.later = []; S.weeks = []; S.people = []; S.decisions = []; S.quits = []; S.reminders = []; S.study = []; S.kunnasha = []; S.wrIdeas = []; S.roles = khWithSaw([]); S.kgoals = []; S.fired = {}; S.snoozed = {}; S.timer = null;
         for (const k of ['health', 'readingGoal', 'payDay', 'closed', 'closeSkip', 'finActive', 'decTpl', 'benCats', 'wrKey', 'affTabs']) delete S.settings[k];
         try { indexedDB.deleteDatabase('mahami-media'); } catch {}
+        try { RdFiles.forget(); indexedDB.deleteDatabase('mahami-reader'); } catch {} // (v219) the books' files of «القارئ»
         try { if (typeof WBooks !== 'undefined') { WrCloud.wipe(); WBooks.forget(); indexedDB.deleteDatabase('mahami-writing'); wrUi.list = null; wrUi.book = ''; } } catch {}
         save(); render(); toast('حُذفت كل البيانات');
       }
@@ -2828,6 +2829,7 @@ function closeTopLayer() {
   if (psheet.open) { closeProjectSheet(); return true; }
   if (sheet.open) { closeSheet(); return true; }
   if (typeof piState !== 'undefined' && piState) { piClose(); return true; } // (v212) «صورة المنشور», over the post's editor
+  if (typeof rdState !== 'undefined' && rdState) { if (!rdPopsClose()) rdClose(); return true; } // (v219) «القارئ», under a benefit opened on it
   if (typeof wrState !== 'undefined' && wrState) { if (!wrPopsClose() && !wrIdeasClose()) wrClose(); return true; } // a chapter of «مؤلفاتي» (v154), under any window opened on it (a palette of its own first, v156)
   return false;
 }

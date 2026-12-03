@@ -1,0 +1,719 @@
+'use strict';
+// «القارئ» (v219): a book's PDF read inside the app, from its page in «الكتب».
+// His words: «أكثر ما يهمني التحديد ونسخ النص… وكتابة الفائدة في هامش الصفحات عند نصها فتجتمع من نفسها»، then
+// «لا أريده أن يقرأ pdf كاملاً وإنما يكفي أن أحدد بالأصبع تحديداً مستقيماً أما الفقرة فيقرأها الذكاء لأنقلها كنص فائدة»
+// (on a tablet and a Fold), and his choice «ب: ١ و٢ معاً»:
+//  1) the file, page after page, where he stopped, straight highlights by finger, an eraser;
+//  2) «انقله فائدة» and «انسخ نصه»: Claude reads only what he highlighted (a picture of those lines), and a 💡 by it.
+// The file stays on this device (IndexedDB «mahami-reader», like «مؤلفاتي»: a book can be tens of MB), never in S,
+// the backup or the sync. Its highlights, the page he stopped at and the page numbering are the book's own (S.books),
+// so they are synced and backed up, and show again on any device that has the same file.
+
+const RdFiles = (() => {
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((ok, no) => {
+    const r = indexedDB.open('mahami-reader', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'id' });
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => { dbp = null; no(r.error); };
+  }));
+  const tx = async (mode, fn) => {
+    const d = await db();
+    return new Promise((ok, no) => {
+      const t = d.transaction('files', mode);
+      const req = fn(t.objectStore('files'));
+      t.oncomplete = () => ok(req && req.result);
+      t.onerror = () => no(t.error);
+      t.onabort = () => no(t.error);
+    });
+  };
+  return {
+    get: (id) => tx('readonly', (s) => s.get(id)),
+    put: (f) => tx('readwrite', (s) => s.put(f)),
+    del: (id) => tx('readwrite', (s) => s.delete(id)),
+    forget: () => { if (dbp) dbp.then((d) => d.close()).catch(() => {}); dbp = null; },
+  };
+})();
+
+// a highlight: the lines he drew one after another, on one page of the file; each line a rectangle in fractions of the page
+const rdNum = (v, d = 4) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : 0; };
+function normalizeHl(h) {
+  const r = (Array.isArray(h.r) ? h.r : []).filter((x) => Array.isArray(x) && x.length === 4).map((x) => x.map((n) => Math.min(1, Math.max(0, rdNum(n))))).filter((x) => x[2] > 0 && x[3] > 0);
+  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), at: Number(h.at) || Date.now() };
+}
+const RD_COLORS = [['y', '#fde047', 'أصفر'], ['g', '#86efac', 'أخضر'], ['p', '#f9a8d4', 'وردي'], ['b', '#93c5fd', 'أزرق']];
+const rdColor = (k) => (RD_COLORS.find(([x]) => x === k) || RD_COLORS[0])[1];
+
+let rdState = null;
+let rdLibP = null;
+function rdLib() {
+  return rdLibP || (rdLibP = import('./vendor/pdfjs/pdf.min.mjs').then((m) => { m.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.mjs'; return m; }).catch((e) => { rdLibP = null; throw e; }));
+}
+const rdBook = () => (rdState ? getBook(rdState.id) : null);
+// the printed page number of a page of the file (he sets it once: «رقم هذه الصفحة في الكتاب»)
+const rdBookPage = (b, p) => { const n = p - ((b && b.rdOff) || 0); return n > 0 ? n : ''; };
+const rdKeep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
+
+// ---------- in the book's page («الكتب»): add the file, read it ----------
+async function rdFillRow(id) {
+  const box = $('rdRow');
+  if (!box) return;
+  const b = getBook(id);
+  if (!b) return;
+  let f = null;
+  try { f = await RdFiles.get(id); } catch {}
+  if (!$('rdRow') || !ldraft || ldraft.id !== id) return;
+  const n = b.hl.length;
+  box.innerHTML = f
+    ? `<div class="btn-row"><button type="button" class="primary" data-rd="open" data-v="${id}">📖 اقرأه في التطبيق${b.rdAt ? ` (توقفت عند ${rdPageLabel(b, b.rdAt)})` : ''}</button><button type="button" class="ghost" data-rd="unfile" data-v="${id}">أزل الملف</button></div>
+       <p class="note-text">الملف: ${esc(f.name || 'كتاب.pdf')} | ${rdSize(f.size)} | في هذا الجهاز وحده</p>`
+    : `<label class="ghost rd-add"><input type="file" id="rdFileIn" accept="application/pdf,.pdf" hidden>📄 أضف ملف الكتاب (PDF) لتقرأه هنا</label>
+       ${n ? `<p class="note-text">تظليلاتك فيه محفوظة (${n}): أضف الملف نفسه لتظهر.</p>` : ''}
+       <p class="note-text explain">يبقى الملف في هذا الجهاز وحده، ولا يدخل في النسخة الاحتياطية ولا المزامنة؛ أما تظليلاتك وفوائدك منه فتدخل.</p>`;
+}
+const rdSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} م.ب` : `${Math.max(1, Math.round(n / 1024))} ك.ب`);
+const rdPageLabel = (b, p) => { const bp = rdBookPage(b, p); return bp ? `ص ${bp}` : `صفحة الملف ${p}`; };
+
+document.addEventListener('change', async (e) => {
+  if (!e.target || e.target.id !== 'rdFileIn') return;
+  const file = e.target.files && e.target.files[0];
+  const id = ldraft && ldraft.kind === 'book' ? ldraft.id : '';
+  if (!file || !id) return;
+  const box = $('rdRow');
+  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  if (String.fromCharCode(...head) !== '%PDF-') { if (box) box.insertAdjacentHTML('beforeend', '<p class="note-text rd-err">هذا الملف ليس PDF. اختر ملف الكتاب بصيغة PDF.</p>'); return; }
+  try {
+    await RdFiles.put({ id, blob: file, name: file.name, size: file.size, at: Date.now() });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch {
+    if (box) box.insertAdjacentHTML('beforeend', '<p class="note-text rd-err">تعذّر حفظ الملف في الجهاز. قد تكون مساحته ممتلئة.</p>');
+    return;
+  }
+  rdFillRow(id);
+});
+
+let rdUnArmed = 0;
+document.addEventListener('click', (e) => {
+  const el = e.target.closest && e.target.closest('[data-rd]');
+  if (!el) return;
+  const a = el.dataset.rd, v = el.dataset.v;
+  if (a === 'open') {
+    if (ldraft && ldraft.kind === 'book' && !saveLib()) return; // what was changed in the book is kept first
+    closeLib(); render();
+    rdOpen(v);
+    return;
+  }
+  if (a === 'unfile') {
+    if (Date.now() - rdUnArmed > 3000) { rdUnArmed = Date.now(); el.textContent = 'متأكد؟ يُزال من الجهاز'; el.classList.add('armed'); setTimeout(() => { if (el.isConnected) { el.textContent = 'أزل الملف'; el.classList.remove('armed'); } }, 3000); return; }
+    rdUnArmed = 0;
+    RdFiles.del(v).catch(() => {}).then(() => rdFillRow(v));
+    return;
+  }
+  if (rdState) rdAction(a, el, e);
+});
+
+// ---------- the reader ----------
+function rdDialog() {
+  let d = $('rdView');
+  if (d) return d;
+  d = document.createElement('dialog');
+  d.id = 'rdView';
+  d.className = 'fullscreen rd-view';
+  d.setAttribute('aria-label', 'القارئ');
+  d.innerHTML = `<div class="rd-wrap">
+    <div class="rd-head">
+      <button type="button" class="icon-btn" data-rd="close" aria-label="رجوع"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <b class="rd-title" id="rdTitle"></b>
+      <button type="button" class="rd-pgbtn" data-rd="pgpop" id="rdPgBtn"></button>
+      <button type="button" class="rd-benbtn" data-rd="panel" id="rdBenBtn" aria-label="فوائد هذه الصفحة"></button>
+    </div>
+    <div class="rd-main">
+      <div class="rd-col" id="rdCol">
+      <div class="rd-scroll" id="rdScroll"><div class="rd-pages" id="rdPages"></div></div>
+    <div class="rd-tools" id="rdTools">
+      <button type="button" data-rd="mode" data-v="browse"><i>✋</i>تصفح</button>
+      <button type="button" data-rd="mode" data-v="hl"><i>🖍</i>ظلّل<span class="rd-dots">${RD_COLORS.map(([k, c]) => `<u data-rd="color" data-v="${k}" style="background:${c}" aria-label="${esc(RD_COLORS.find(([x]) => x === k)[2])}"></u>`).join('')}</span></button>
+      <button type="button" data-rd="mode" data-v="erase"><i>🧽</i>امسح</button>
+    </div>
+    <div class="rd-bubble" id="rdBubble" hidden></div>
+      </div>
+      <aside class="rd-panel" id="rdPanel"></aside>
+    </div>
+    <div class="rd-pop" id="rdPop" hidden></div>
+    <div class="rd-msg" id="rdMsg" role="status" hidden></div>
+  </div>`;
+  document.body.append(d);
+  const sc = d.querySelector('#rdScroll');
+  sc.addEventListener('scroll', () => { rdBubbleHide(); if (rdState && !rdState.scT) rdState.scT = setTimeout(() => { if (rdState) { rdState.scT = 0; rdCurrent(); } }, 150); }, { passive: true });
+  sc.addEventListener('pointerdown', rdDown);
+  sc.addEventListener('pointermove', rdMove);
+  sc.addEventListener('pointerup', rdUp);
+  sc.addEventListener('pointercancel', rdCancel);
+  d.addEventListener('close', () => { if (rdState) rdClose(true); });
+  d.addEventListener('cancel', (e) => { if (rdPopsClose()) e.preventDefault(); });
+  return d;
+}
+
+async function rdOpen(id) {
+  const b = getBook(id);
+  if (!b) return;
+  let f = null;
+  try { f = await RdFiles.get(id); } catch {}
+  if (!f) { toast('أضف ملف الكتاب من صفحته أولاً.'); return; }
+  const d = rdDialog();
+  rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: rdKeep('mahami-rdmode') === 'hl' ? 'hl' : 'browse', color: rdKeep('mahami-rdcolor') || 'y', cur: b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
+  if (!RD_COLORS.some(([k]) => k === rdState.color)) rdState.color = 'y';
+  $('rdTitle').textContent = b.title;
+  $('rdPages').innerHTML = '<p class="rd-wait"><span class="spin"></span> يُفتح الكتاب…</p>';
+  $('rdPanel').innerHTML = '';
+  rdModeShow();
+  if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
+  try {
+    const lib = await rdLib();
+    const data = new Uint8Array(await f.blob.arrayBuffer());
+    const doc = await lib.getDocument({ data, cMapUrl: './vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: './vendor/pdfjs/standard_fonts/', isEvalSupported: false }).promise;
+    if (!rdState || rdState.id !== id) { doc.destroy(); return; }
+    rdState.doc = doc;
+    rdState.n = doc.numPages;
+    const p1 = await doc.getPage(1);
+    const vp = p1.getViewport({ scale: 1 });
+    rdState.ratio = vp.height / vp.width;
+    if (rdState.cur > rdState.n) rdState.cur = 1;
+    rdBuild();
+  } catch (e) {
+    if (!rdState || rdState.id !== id) return;
+    $('rdPages').innerHTML = `<p class="rd-wait rd-err">تعذّر فتح الملف${e && e.name === 'PasswordException' ? ': الملف مقفل بكلمة سر' : ''}. ${e && /import|fetch|module/i.test(String(e.message || e)) ? 'افتح التطبيق مرة وأنت متصل بالإنترنت ليحفظ أداة القراءة.' : 'تأكد أنه ملف PDF سليم.'}</p>`;
+  }
+}
+
+function rdClose(fromDialog) {
+  if (!rdState) return;
+  const st = rdState;
+  rdSaveAt(true);
+  if (st.io) st.io.disconnect();
+  if (st.ro) st.ro.disconnect();
+  clearTimeout(st.atT);
+  for (const [, x] of st.done) if (x.task) try { x.task.cancel(); } catch {}
+  if (st.doc) st.doc.destroy().catch(() => {});
+  rdState = null;
+  $('rdPages').innerHTML = '';
+  rdBubbleHide();
+  $('rdPop').hidden = true;
+  const d = $('rdView');
+  if (!fromDialog && d && d.open) d.close();
+  render();
+}
+function rdPopsClose() {
+  if ($('rdPop') && !$('rdPop').hidden) { $('rdPop').hidden = true; return true; }
+  if ($('rdBubble') && !$('rdBubble').hidden) { rdBubbleHide(); return true; }
+  if (rdState && $('rdView').classList.contains('rd-panel-on') && innerWidth < 700) { rdPanelToggle(); return true; }
+  return false;
+}
+
+// the pages: one under another (as in Samsung Notes), each drawn when it comes near the screen
+function rdBuild() {
+  const st = rdState;
+  const box = $('rdPages');
+  box.innerHTML = Array.from({ length: st.n }, (_, i) => `<div class="rd-pg" data-p="${i + 1}"><canvas></canvas><div class="rd-hls"></div><span class="rd-pn">${i + 1}</span></div>`).join('');
+  rdSizes();
+  st.io = new IntersectionObserver((list) => { for (const en of list) if (en.isIntersecting) rdDraw(Number(en.target.dataset.p)); }, { root: $('rdScroll'), rootMargin: '120% 0px' });
+  for (const pg of box.children) st.io.observe(pg);
+  st.ro = new ResizeObserver(() => { if (rdState && Math.abs($('rdScroll').clientWidth - rdState.SW) > 2) { const cur = rdState.cur; rdSizes(); rdRedrawAll(); rdGo(cur); } });
+  st.ro.observe($('rdScroll'));
+  for (let p = 1; p <= st.n; p++) rdPaintHl(p);
+  rdPanelShow();
+  rdGo(st.cur);
+}
+function rdSizes() {
+  const st = rdState;
+  st.SW = $('rdScroll').clientWidth;
+  st.W = Math.max(200, Math.min(st.SW - 16, 980));
+  for (const pg of $('rdPages').children) {
+    const r = st.sizes[pg.dataset.p] || st.ratio;
+    pg.style.width = `${st.W}px`; pg.style.height = `${Math.round(st.W * r)}px`;
+  }
+}
+function rdRedrawAll() {
+  const st = rdState;
+  for (const [p, x] of st.done) { if (x.task) try { x.task.cancel(); } catch {} const c = rdPg(p) && rdPg(p).querySelector('canvas'); if (c) { c.width = 0; c.height = 0; } }
+  st.done.clear();
+  for (const pg of $('rdPages').children) { st.io.unobserve(pg); st.io.observe(pg); }
+}
+const rdPg = (p) => $('rdPages') && $('rdPages').children[p - 1];
+function rdGo(p) {
+  const pg = rdPg(p);
+  if (!pg) return;
+  $('rdScroll').scrollTop = pg.offsetTop - 8;
+  rdState.cur = p;
+  rdHeadShow(); rdPanelShow();
+}
+async function rdDraw(p) {
+  const st = rdState;
+  if (!st || !st.doc || st.done.has(p)) return;
+  const rec = { task: null, w: 0 };
+  st.done.set(p, rec);
+  // only the pages around the screen keep their picture (a book of hundreds of pages would fill the memory)
+  // (measured from the page being drawn, which is near the screen: the current page lags behind a fast scroll)
+  if (st.done.size > 9) for (const q of [...st.done.keys()].sort((a, c) => Math.abs(c - p) - Math.abs(a - p))) {
+    if (st.done.size <= 9) break;
+    if (Math.abs(q - p) <= 3) continue;
+    const x = st.done.get(q); if (x.task) try { x.task.cancel(); } catch {}
+    const el = rdPg(q), c = el && el.querySelector('canvas'); if (c) { c.width = 0; c.height = 0; }
+    st.done.delete(q);
+    if (el && st.io) { st.io.unobserve(el); st.io.observe(el); } // still near the screen: it is drawn again
+  }
+  try {
+    const page = await st.doc.getPage(p);
+    if (rdState !== st || !st.done.has(p)) return;
+    const vp1 = page.getViewport({ scale: 1 });
+    const r = vp1.height / vp1.width;
+    const pg = rdPg(p);
+    if (Math.abs(r - (st.sizes[p] || st.ratio)) > 0.002) { st.sizes[p] = r; pg.style.height = `${Math.round(st.W * r)}px`; }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const vp = page.getViewport({ scale: (st.W * dpr) / vp1.width });
+    const cv = pg.querySelector('canvas');
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.floor(vp.width); tmp.height = Math.floor(vp.height);
+    rec.task = page.render({ canvasContext: tmp.getContext('2d', { willReadFrequently: true }), viewport: vp });
+    await rec.task.promise;
+    rec.task = null;
+    if (rdState !== st || !st.done.has(p)) return;
+    cv.width = tmp.width; cv.height = tmp.height;
+    cv.getContext('2d', { willReadFrequently: true }).drawImage(tmp, 0, 0);
+    rec.w = cv.width;
+  } catch (e) {
+    if (st.done.get(p) === rec) st.done.delete(p);
+  }
+}
+// the page on the screen: where he stopped (kept with the book), the page number above, its benefits beside
+function rdCurrent() {
+  const st = rdState;
+  if (!st || !st.n) return;
+  const sc = $('rdScroll'), mid = sc.scrollTop + sc.clientHeight * 0.35;
+  let p = st.cur;
+  for (const pg of $('rdPages').children) { if (pg.offsetTop <= mid) p = Number(pg.dataset.p); else break; }
+  if (p !== st.cur) { st.cur = p; rdHeadShow(); rdPanelShow(); }
+  rdSaveAt();
+}
+function rdSaveAt(now) {
+  const st = rdState;
+  if (!st || !st.n) return;
+  clearTimeout(st.atT);
+  const go = () => { const b = getBook(st.id); if (b && b.rdAt !== st.cur) { b.rdAt = st.cur; save(); } };
+  if (now) go(); else st.atT = setTimeout(go, 900);
+}
+function rdHeadShow() {
+  const st = rdState, b = rdBook();
+  if (!st || !b) return;
+  const bp = rdBookPage(b, st.cur);
+  $('rdPgBtn').innerHTML = `${bp ? `ص ${bp}` : `صفحة ${st.cur}`}<small> من ${st.n}${b.rdOff ? ' في الملف' : ''}</small>`;
+  const n = rdPageBens(b, st.cur).length;
+  $('rdBenBtn').textContent = `💡 ${n || 'صفر'}`;
+}
+
+// ---------- the tools ----------
+function rdModeShow() {
+  const st = rdState;
+  for (const btn of document.querySelectorAll('#rdTools [data-rd="mode"]')) btn.setAttribute('aria-pressed', String(btn.dataset.v === st.mode));
+  for (const u of document.querySelectorAll('#rdTools u[data-rd="color"]')) u.classList.toggle('on', u.dataset.v === st.color);
+  $('rdView').dataset.mode = st.mode;
+}
+function rdAction(a, el, e) {
+  const st = rdState;
+  if (a === 'close') { rdClose(); return; }
+  if (a === 'color') { e.stopPropagation(); st.color = el.dataset.v; rdKeep('mahami-rdcolor', st.color); st.mode = 'hl'; rdKeep('mahami-rdmode', 'hl'); rdModeShow(); return; }
+  if (a === 'mode') { st.mode = el.dataset.v; if (st.mode !== 'erase') rdKeep('mahami-rdmode', st.mode); st.sel = ''; rdBubbleHide(); rdModeShow(); return; }
+  if (a === 'panel') { rdPanelToggle(); return; }
+  if (a === 'pgpop') { rdPgPop(); return; }
+  if (a === 'pgset') { rdPgSet(); return; }
+  if (a === 'pggo') { rdPgGo(); return; }
+  if (a === 'popx') { $('rdPop').hidden = true; return; }
+  if (a === 'ben') { rdToBenefit(st.sel, el); return; }
+  if (a === 'copy') { rdCopy(st.sel, el); return; }
+  if (a === 'del') { rdDelGroup(st.sel); return; }
+  if (a === 'recolor') { const h = rdHl(st.sel); if (h) { h.c = el.dataset.v; save(); rdPaintHl(h.p); rdBubble(h.id); } return; }
+  if (a === 'openben') { rdBubbleHide(); openLib('benefit', el.dataset.v); return; }
+  if (a === 'msgx') { $('rdMsg').hidden = true; }
+}
+function rdMsg(text, stay) {
+  const m = $('rdMsg');
+  if (!m) return;
+  m.innerHTML = `<span>${esc(text)}</span>${stay ? '<button type="button" class="ghost" data-rd="msgx">حسناً</button>' : ''}`;
+  m.hidden = false;
+  clearTimeout(rdMsg.t);
+  if (!stay) rdMsg.t = setTimeout(() => { m.hidden = true; }, 2800);
+}
+
+// the page numbering: the file's pages often start before the book's first page
+function rdPgPop() {
+  const st = rdState, b = rdBook();
+  const bp = rdBookPage(b, st.cur);
+  const pop = $('rdPop');
+  pop.innerHTML = `<label class="field"><span>اذهب إلى صفحة الكتاب</span><span class="rd-inrow"><input type="number" id="rdGoIn" inputmode="numeric" min="1" placeholder="مثال: ${bp || 24}"><button type="button" class="primary" data-rd="pggo">اذهب</button></span></label>
+    <label class="field"><span>رقم هذه الصفحة في الكتاب المطبوع</span><span class="rd-inrow"><input type="number" id="rdSetIn" inputmode="numeric" min="1" value="${bp || ''}"><button type="button" class="ghost" data-rd="pgset">احفظ</button></span></label>
+    <p class="note-text explain">إن كانت صفحات الملف تبدأ قبل الكتاب (غلاف ومقدمة)، فاكتب رقم الصفحة المطبوع عليها مرة واحدة، فتصير أرقام الفوائد أرقام الكتاب.</p>
+    <button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
+  pop.hidden = false;
+}
+function rdPgSet() {
+  const st = rdState, b = rdBook();
+  const n = parseInt(num($('rdSetIn').value), 10);
+  if (!(n > 0)) { rdMsg('اكتب رقم الصفحة.'); return; }
+  b.rdOff = st.cur - n;
+  save();
+  $('rdPop').hidden = true;
+  rdHeadShow(); rdPanelShow();
+  rdMsg(`صارت هذه الصفحة ص ${n}`);
+}
+function rdPgGo() {
+  const st = rdState, b = rdBook();
+  const n = parseInt(num($('rdGoIn').value), 10);
+  const p = n + ((b && b.rdOff) || 0);
+  if (!(n > 0) || p < 1 || p > st.n) { rdMsg('هذه الصفحة ليست في الملف.'); return; }
+  $('rdPop').hidden = true;
+  rdGo(p); rdPanelShow(); rdSaveAt();
+}
+
+// ---------- highlights ----------
+const rdHl = (id) => { const b = rdBook(); return b ? b.hl.find((h) => h.id === id) : null; };
+function rdPaintHl(p) {
+  const pg = rdPg(p), b = rdBook();
+  if (!pg || !b) return;
+  const box = pg.querySelector('.rd-hls');
+  const pct = (n) => `${rdNum(n * 100, 3)}%`;
+  let html = '';
+  for (const h of b.hl) {
+    if (h.p !== p) continue;
+    const c = rdColor(h.c), on = rdState && rdState.sel === h.id ? ' on' : '';
+    h.r.forEach((r, i) => { html += `<i class="rd-hl${on}" data-h="${h.id}" data-i="${i}" style="right:${pct(1 - r[0] - r[2])};top:${pct(r[1])};width:${pct(r[2])};height:${pct(r[3])};background:${c}"></i>`; });
+    const f = h.ben && getBenefit(h.ben);
+    if (f) html += `<button type="button" class="rd-mark" data-rd="openben" data-v="${f.id}" style="top:${pct(h.r[0][1] + h.r[0][3] / 2)}" aria-label="فائدة: ${esc(f.title || 'فائدة')}">💡</button>`;
+  }
+  box.innerHTML = html;
+}
+
+// a stroke: from where the finger goes down to where it leaves, made straight along the line under it
+function rdAt(e, pg) {
+  const r = pg.getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+}
+function rdDown(e) {
+  const st = rdState;
+  if (!st || !st.doc) return;
+  st.tap = null;
+  st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const pg = e.target.closest('.rd-pg');
+  if (st.ptrs.size > 1) { // a second finger: the page moves under two fingers, the stroke is left
+    if (st.stroke) { st.stroke.live.remove(); st.stroke = null; }
+    st.pan = { y: rdMidY(), top: $('rdScroll').scrollTop };
+    return;
+  }
+  if (e.target.closest('.rd-mark')) return;
+  st.tap = { x: e.clientX, y: e.clientY, t: Date.now(), pg };
+  if (!pg || st.mode === 'browse') return;
+  e.preventDefault();
+  try { $('rdScroll').setPointerCapture(e.pointerId); } catch {}
+  rdBubbleHide(true);
+  if (st.mode === 'erase') { rdEraseAt(e); st.stroke = { erase: true, pg }; return; }
+  const [x, y] = rdAt(e, pg);
+  const live = document.createElement('i');
+  live.className = 'rd-live';
+  live.style.background = rdColor(st.color);
+  pg.querySelector('.rd-hls').append(live);
+  st.stroke = { pg, x0: x, y0: y, x1: x, ys: [y], live };
+}
+const rdMidY = () => { const ys = [...rdState.ptrs.values()].map((q) => q.y); return ys.reduce((a, c) => a + c, 0) / ys.length; };
+function rdMove(e) {
+  const st = rdState;
+  if (!st || !st.ptrs.has(e.pointerId)) return;
+  st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (st.pan && st.ptrs.size > 1) { $('rdScroll').scrollTop = st.pan.top - (rdMidY() - st.pan.y); return; }
+  const s = st.stroke;
+  if (!s) return;
+  if (s.erase) { rdEraseAt(e); return; }
+  const [x, y] = rdAt(e, s.pg);
+  s.x1 = x; s.ys.push(y);
+  const h = st.lastH || 0.03;
+  const a = Math.min(s.x0, x), w = Math.abs(x - s.x0);
+  Object.assign(s.live.style, { right: `${(1 - a - w) * 100}%`, width: `${w * 100}%`, top: `${(s.y0 - h / 2) * 100}%`, height: `${h * 100}%` });
+}
+function rdCancel(e) {
+  const st = rdState;
+  if (!st) return;
+  st.ptrs.delete(e.pointerId);
+  if (st.stroke && st.stroke.live) st.stroke.live.remove();
+  st.stroke = null;
+  if (st.ptrs.size < 2) st.pan = null;
+}
+function rdUp(e) {
+  const st = rdState;
+  if (!st) return;
+  st.ptrs.delete(e.pointerId);
+  if (st.pan) { if (!st.ptrs.size) st.pan = null; return; }
+  const s = st.stroke;
+  st.stroke = null;
+  const tap = st.tap && Math.hypot(e.clientX - st.tap.x, e.clientY - st.tap.y) < 10 && Date.now() - st.tap.t < 600;
+  if (s && s.erase) return;
+  if (s) s.live.remove();
+  if (s && Math.abs(s.x1 - s.x0) * s.pg.clientWidth >= 14) { rdAddLine(s); return; }
+  // a tap (in any mode): on a highlight, its bubble; elsewhere, the bubble goes
+  if (tap) {
+    const hit = rdHitAt(e.clientX, e.clientY);
+    if (hit) rdBubble(hit.dataset.h); else { st.sel = ''; rdBubbleHide(); }
+  }
+}
+function rdHitAt(x, y) {
+  for (const el of document.elementsFromPoint(x, y)) if (el.classList && el.classList.contains('rd-hl')) return el;
+  return null;
+}
+function rdEraseAt(e) {
+  const hit = rdHitAt(e.clientX, e.clientY);
+  if (!hit) return;
+  const h = rdHl(hit.dataset.h), b = rdBook();
+  if (!h) return;
+  h.r.splice(Number(hit.dataset.i), 1);
+  if (!h.r.length) { b.hl = b.hl.filter((x) => x.id !== h.id); if (h.ben && getBenefit(h.ben)) rdMsg('أُزيل التظليل، وبقيت فائدته في فوائد الكتاب.'); }
+  else h.t = ''; // what Claude read was of all its lines
+  save();
+  rdPaintHl(h.p); rdHeadShow(); rdPanelShow();
+}
+
+// the line under a stroke: where the ink of that line begins and ends above and below the finger, on the page's
+// picture itself (so it works on a page photographed from paper too); else as high as his last line
+function rdBand(cv, fx0, fx1, fy) {
+  const W = cv.width, H = cv.height;
+  if (!W || !H) return null;
+  const x0 = Math.max(0, Math.floor(fx0 * W)), x1 = Math.min(W, Math.ceil(fx1 * W));
+  const R = Math.round(H * 0.045), yc = Math.round(fy * H);
+  const top = Math.max(0, yc - R), bot = Math.min(H, yc + R);
+  if (x1 - x0 < 6 || bot - top < 6) return null;
+  let data;
+  try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, top, x1 - x0, bot - top).data; } catch { return null; }
+  const w = x1 - x0, rows = bot - top, ink = new Array(rows).fill(0);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < w; c += 2) { const i = (r * w + c) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) ink[r]++; }
+  const thr = Math.max(1, (w / 2) * 0.012);
+  const at = yc - top;
+  let s = -1;
+  for (let d = 0; d <= rows / 3 && s < 0; d++) for (const r of [at - d, at + d]) if (r >= 0 && r < rows && ink[r] > thr) { s = r; break; }
+  if (s < 0) return null;
+  const gap = Math.max(2, Math.round(H * 0.005));
+  let a = s, b = s, g = 0;
+  for (let r = s - 1; r >= 0; r--) { if (ink[r] > thr) { a = r; g = 0; } else if (++g > gap) break; }
+  g = 0;
+  for (let r = s + 1; r < rows; r++) { if (ink[r] > thr) { b = r; g = 0; } else if (++g > gap) break; }
+  if (a === 0 || b === rows - 1) return null; // not one line found inside what was read
+  const h = (b - a + 1) / H;
+  if (h < 0.008 || h > 0.06) return null;
+  const pad = h * 0.14;
+  return [(top + a) / H - pad, h + pad * 2];
+}
+// the ends of a stroke reach the word they stop in, not half of it: out to the space between words, and empty ends drop
+function rdWords(cv, x, w, y, h) {
+  const W = cv.width, H = cv.height;
+  if (!W || !H) return [x, w];
+  const top = Math.max(0, Math.round(y * H)), rows = Math.min(H - top, Math.round(h * H));
+  const lim = Math.round(W * 0.12), a0 = Math.max(0, Math.round(x * W) - lim), a1 = Math.min(W, Math.round((x + w) * W) + lim);
+  if (rows < 4 || a1 - a0 < 8) return [x, w];
+  let data;
+  try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(a0, top, a1 - a0, rows).data; } catch { return [x, w]; }
+  const cw = a1 - a0, ink = new Uint8Array(cw);
+  for (let c = 0; c < cw; c++) for (let r = 0; r < rows; r += 2) { const i = (r * cw + c) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) { ink[c] = 1; break; } }
+  const gap = Math.max(3, Math.round(rows * 0.22)); // a space between words, wider than the gaps inside one
+  let l = Math.round(x * W) - a0, rr = Math.round((x + w) * W) - a0;
+  while (l < rr && !ink[l]) l++; // blank start
+  while (rr > l && !ink[rr - 1]) rr--; // blank end
+  if (rr - l < 4) return [x, w];
+  for (let c = l - 1, g = 0; c >= 0; c--) { if (ink[c]) { l = c; g = 0; } else if (++g > gap) break; }
+  for (let c = rr, g = 0; c < cw; c++) { if (ink[c]) { rr = c + 1; g = 0; } else if (++g > gap) break; }
+  const pad = Math.round(rows * 0.12);
+  const nx = Math.max(0, (a0 + l - pad) / W), nr = Math.min(1, (a0 + rr + pad) / W);
+  return [nx, nr - nx];
+}
+function rdAddLine(s) {
+  const st = rdState, b = rdBook();
+  const p = Number(s.pg.dataset.p);
+  const x = Math.max(0, Math.min(s.x0, s.x1)), w = Math.min(1, Math.max(s.x0, s.x1)) - x;
+  const ym = s.ys.reduce((a, c) => a + c, 0) / s.ys.length;
+  const cv = s.pg.querySelector('canvas');
+  const band = rdBand(cv, x, x + w, ym);
+  let y, h;
+  if (band) { [y, h] = band; st.lastH = h; } else { h = st.lastH || 0.03; y = ym - h / 2; }
+  y = Math.max(0, y); h = Math.min(h, 1 - y);
+  let xw = [x, w];
+  if (band) xw = rdWords(cv, x, w, y, h);
+  const rect = [xw[0], y, xw[1], h].map((n) => rdNum(n));
+  // a line drawn right under the one before (while its bubble is up) joins it: one highlight, one benefit
+  const prev = st.sel && rdHl(st.sel);
+  const last = prev && prev.p === p && prev.c === st.color && prev.r[prev.r.length - 1];
+  let hl;
+  if (last && rect[1] > last[1] && rect[1] - (last[1] + last[3]) < Math.max(last[3], h) * 1.6) { prev.r.push(rect); prev.t = ''; hl = prev; }
+  else { hl = normalizeHl({ id: uid(), p, c: st.color, r: [rect], at: Date.now() }); b.hl.push(hl); }
+  save();
+  rdPaintHl(p); rdHeadShow();
+  rdBubble(hl.id);
+}
+function rdDelGroup(id) {
+  const b = rdBook(), h = rdHl(id);
+  if (!h) return;
+  b.hl = b.hl.filter((x) => x.id !== id);
+  save();
+  rdState.sel = '';
+  rdBubbleHide();
+  rdPaintHl(h.p); rdHeadShow(); rdPanelShow();
+  if (h.ben && getBenefit(h.ben)) rdMsg('أُزيل التظليل، وبقيت فائدته في فوائد الكتاب.');
+}
+
+// the bubble under a highlight
+function rdBubble(id) {
+  const st = rdState, h = rdHl(id);
+  if (!h) return;
+  const prevSel = st.sel;
+  st.sel = id;
+  if (prevSel && prevSel !== id) { const ph = rdHl(prevSel); if (ph) rdPaintHl(ph.p); }
+  rdPaintHl(h.p);
+  const f = h.ben && getBenefit(h.ben);
+  const bb = $('rdBubble');
+  bb.innerHTML = `<span class="rd-dots">${RD_COLORS.map(([k, c, n]) => `<u data-rd="recolor" data-v="${k}" style="background:${c}" class="${h.c === k ? 'on' : ''}" aria-label="${n}"></u>`).join('')}</span>
+    <button type="button" data-rd="copy"><i>📋</i>انسخ نصه</button>
+    ${f ? `<button type="button" class="go" data-rd="openben" data-v="${f.id}"><i>💡</i>افتح فائدته</button>` : '<button type="button" class="go" data-rd="ben"><i>💡</i>انقله فائدة</button>'}
+    <button type="button" data-rd="del"><i>🗑</i>احذف</button>
+    <div class="rd-busy" id="rdBusy" hidden></div>`;
+  bb.hidden = false;
+  rdBubblePlace();
+}
+function rdBubblePlace() {
+  const st = rdState, h = st && rdHl(st.sel), bb = $('rdBubble');
+  if (!h || bb.hidden) return;
+  const pg = rdPg(h.p).getBoundingClientRect(), last = h.r[h.r.length - 1], first = h.r[0];
+  const wrap = $('rdCol').getBoundingClientRect();
+  let top = pg.top + (last[1] + last[3]) * pg.height + 8;
+  if (top + bb.offsetHeight > wrap.bottom - 70) top = pg.top + first[1] * pg.height - bb.offsetHeight - 8;
+  bb.style.top = `${Math.max(8, top - wrap.top)}px`;
+}
+function rdBubbleHide(keepSel) {
+  const bb = $('rdBubble');
+  if (bb) bb.hidden = true;
+  if (rdState && !keepSel && rdState.sel) { const h = rdHl(rdState.sel); rdState.sel = ''; if (h) rdPaintHl(h.p); }
+}
+
+// ---------- Claude reads what he highlighted (only those lines, as a picture) ----------
+async function rdRead(h, el) {
+  if (h.t) return h.t;
+  if (!AI.on()) { rdBusy('ليقرأ الذكاء الاصطناعي ما ظلّلته أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return null; }
+  const st = rdState;
+  rdBusy('يقرأ الذكاء الاصطناعي ما ظلّلته…');
+  if (el) el.disabled = true;
+  try {
+    const page = await st.doc.getPage(h.p);
+    const vp1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 1800 / vp1.width });
+    const src = document.createElement('canvas');
+    src.width = Math.floor(vp.width); src.height = Math.floor(vp.height);
+    await page.render({ canvasContext: src.getContext('2d'), viewport: vp }).promise;
+    // the lines alone, on white: what is outside them (the start of a first line, the end of a last) is not read
+    const W = src.width, H = src.height, pad = 0.004;
+    const xs = h.r.map((r) => [r[0] - pad, r[0] + r[2] + pad]), ys = h.r.map((r) => [r[1] - pad, r[1] + r[3] + pad]);
+    const bx = Math.max(0, Math.min(...xs.map((a) => a[0]))), by = Math.max(0, Math.min(...ys.map((a) => a[0])));
+    const ex = Math.min(1, Math.max(...xs.map((a) => a[1]))), ey = Math.min(1, Math.max(...ys.map((a) => a[1])));
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round((ex - bx) * W)); out.height = Math.max(1, Math.round((ey - by) * H));
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
+    for (const r of h.r) {
+      const sx = Math.max(0, (r[0] - pad) * W), sy = Math.max(0, (r[1] - pad) * H);
+      const sw = Math.min(W - sx, (r[2] + pad * 2) * W), sh = Math.min(H - sy, (r[3] + pad * 2) * H);
+      ctx.drawImage(src, sx, sy, sw, sh, sx - bx * W, sy - by * H, sw, sh);
+    }
+    const data = out.toDataURL('image/jpeg', 0.88).split(',')[1];
+    const res = await AI.ask({
+      system: 'You transcribe printed Arabic book text from images, exactly as printed.',
+      effort: 'low', maxTokens: 4000,
+      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', description: 'the text, exactly as printed' } } },
+      prompt: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
+        { type: 'text', text: 'These are lines cut from a page of a book (white areas are not part of them). Write their text exactly as printed, in reading order (right to left, top to bottom), the lines joined into one paragraph. Keep every word, diacritic, bracket and punctuation mark as printed; do not add, explain, summarise or correct anything. If a word is cut at an edge, write only what is visible of it. If there is no readable text, return an empty string.' },
+      ],
+    });
+    const text = String((res && res.text) || '').trim();
+    if (!text) { rdBusy('لم يجد الذكاء الاصطناعي نصاً مقروءاً فيما ظلّلته.', true); return null; }
+    h.t = text; // kept even if he closed the reader while Claude read: the next time it is not paid for again
+    save();
+    if (rdState !== st) return null;
+    rdBusy('');
+    return text;
+  } catch (e) {
+    rdBusy(AI.friendly(e), true);
+    return null;
+  } finally { if (el && el.isConnected) el.disabled = false; }
+}
+function rdBusy(text, err) {
+  const b = $('rdBusy');
+  if (!b) { if (text) rdMsg(text, !!err); return; }
+  b.hidden = !text;
+  b.className = `rd-busy${err ? ' rd-err' : ''}`;
+  b.innerHTML = text ? `${err ? '' : '<span class="spin"></span>'}${esc(text)}` : '';
+  rdBubblePlace();
+}
+async function rdCopy(id, el) {
+  const h = rdHl(id);
+  if (!h) return;
+  const text = await rdRead(h, el);
+  if (!text) return;
+  try { await navigator.clipboard.writeText(text); rdBusy(''); rdBubbleHide(); rdMsg('نُسخ النص'); }
+  catch { rdBusy('تعذّر النسخ. افتحه فائدة وانسخه منها.', true); }
+}
+async function rdToBenefit(id, el) {
+  const st = rdState, h = rdHl(id), b = rdBook();
+  if (!h || !b) return;
+  // without Claude: an empty benefit at its page, his to write
+  const text = AI.on() ? await rdRead(h, el) : '';
+  if (AI.on() && !text) return;
+  if (rdState !== st) return;
+  rdBubbleHide(true);
+  openLib('benefit', null, { bookId: b.id });
+  ldraft.rdHl = { book: b.id, h: h.id };
+  if ($('lText')) $('lText').value = text;
+  const bp = rdBookPage(b, h.p);
+  if ($('lPage')) $('lPage').value = bp;
+  if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
+}
+// called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines
+function rdLinked(link, benId) {
+  const b = getBook(link.book);
+  const h = b && b.hl.find((x) => x.id === link.h);
+  if (!h || !getBenefit(benId)) return;
+  h.ben = benId;
+  save();
+  if (rdState && rdState.id === b.id) { rdState.sel = ''; rdPaintHl(h.p); rdHeadShow(); rdPanelShow(); }
+}
+
+// ---------- the benefits of the page on the screen (beside it on a tablet or an open Fold, over it on a phone) ----------
+function rdPageBens(b, p) {
+  const bp = rdBookPage(b, p);
+  const ids = new Set(b.hl.filter((h) => h.p === p && h.ben).map((h) => h.ben));
+  return benefitsOf(b.id).filter((f) => ids.has(f.id) || (bp !== '' && f.page === bp)).sort((a, c) => a.created - c.created);
+}
+function rdPanelShow() {
+  const st = rdState, b = rdBook();
+  if (!st || !b) return;
+  const list = rdPageBens(b, st.cur), bp = rdBookPage(b, st.cur);
+  $('rdPanel').innerHTML = `<div class="rd-panel-head"><b>💡 فوائد هذه الصفحة</b><button type="button" class="ghost" data-rd="panel">إخفاء</button></div>
+    ${list.length ? list.map((f) => `<button type="button" class="bk-ben" data-rd="openben" data-v="${f.id}"><span class="ben-head"><b>${esc(f.title || 'فائدة')}</b>${f.page !== '' ? `<small>صفحة ${f.page}</small>` : ''}</span>${benBody(f)}</button>`).join('')
+      : `<p class="note-text">لا فوائد في ${bp ? `ص ${bp}` : 'هذه الصفحة'} بعد. ظلّل نصاً ثم «انقله فائدة».</p>`}`;
+  $('rdView').classList.toggle('rd-panel-on', st.panel);
+}
+function rdPanelToggle() {
+  const st = rdState;
+  st.panel = !st.panel;
+  if (innerWidth >= 700) rdKeep('mahami-rdpanel', st.panel ? '1' : '0'); // beside the page it stays as he leaves it; over it, only when asked
+  rdPanelShow();
+}
+
+// a benefit opened from the reader was saved, changed or deleted: its 💡 and the page's benefits follow
+document.addEventListener('close', (e) => {
+  if (!rdState || !e.target || e.target.id !== 'libSheet') return;
+  const b = rdBook();
+  if (!b) return;
+  for (const p of new Set(b.hl.map((h) => h.p))) rdPaintHl(p);
+  rdHeadShow(); rdPanelShow();
+}, true);

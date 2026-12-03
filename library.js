@@ -42,6 +42,9 @@ function normalizeBook(b) {
     rvLog: Array.isArray(b.rvLog) ? b.rvLog.filter((e) => e && e.d) : [],
     // (v194) «بعد الجلسة»: his answers to the two questions after each session, from page to page (not benefits)
     after: Array.isArray(b.after) ? b.after.filter((e) => e && e.id).map(normalizeAfter) : [],
+    // (v219) «القارئ» (reader.js): the page of its file he stopped at, how the file's pages map to the book's, his highlights
+    rdAt: Number(b.rdAt) > 0 ? Math.round(Number(b.rdAt)) : 0, rdOff: Number.isFinite(Number(b.rdOff)) ? Math.round(Number(b.rdOff)) : 0,
+    hl: Array.isArray(b.hl) ? b.hl.filter((h) => h && h.id).map(normalizeHl).filter((h) => h.r.length) : [],
   };
 }
 const afterPg = (v) => (Number(v) > 0 ? Math.round(Number(v)) : '');
@@ -396,6 +399,7 @@ function openLib(kind, id, preset = {}) {
     body = `
       ${id ? `<div class="seg" id="bkTabs" role="group"><button type="button" data-action="lib-bk-tab" data-v="data" aria-pressed="${ldraft.tab === 'data'}">البيانات</button><button type="button" data-action="lib-bk-tab" data-v="bens" aria-pressed="${ldraft.tab === 'bens'}">💡 الفوائد (${n})</button><button type="button" data-action="lib-bk-tab" data-v="after" aria-pressed="${ldraft.tab === 'after'}">بعد الجلسة (${b.after.length})</button></div>` : ''}
       <div id="bkData"${ldraft.tab !== 'data' ? ' hidden' : ''}>
+      ${id ? '<div class="rd-row" id="rdRow"></div>' : ''}
       <label class="field"><span>اسم الكتاب</span><input type="text" id="lTitle" value="${esc(b.title)}" autocomplete="off" placeholder="مثال: الأيام"></label>
       <label class="field"><span>المؤلف (اختياري)</span><input type="text" id="lAuthor" value="${esc(b.author)}" autocomplete="off" placeholder="مثال: طه حسين"></label>
       ${S.study.length || b.studyId ? `<label class="field"><span>كتاب إثرائي في علم (اختياري)</span><select id="lStudy"><option value="">لا</option>${S.study.map((s) => `<option value="${s.id}"${b.studyId === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
@@ -455,6 +459,7 @@ function openLib(kind, id, preset = {}) {
   libArmed = false;
   updateBookEnd();
   if (kind === 'benefit') bvRender();
+  if (kind === 'book' && id) rdFillRow(id); // (v219) its file to read in the app
   const d = lsheet();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   f.scrollTop = 0;
@@ -573,6 +578,7 @@ function deleteLib() {
     // benefits keep the book's name as text
     for (const f of benefitsOf(id)) { f.book = getBook(id).title; f.bookId = ''; }
     S.books = S.books.filter((b) => b.id !== id);
+    RdFiles.del(id).catch(() => {}); // (v219) its file in «القارئ», on this device
   }
   if (kind === 'benefit') { for (const x of (getBenefit(id) || {}).voices || []) Media.del(x.mediaId).catch(() => {}); S.benefits = S.benefits.filter((f) => f.id !== id); }
   if (kind === 'quote') S.inspire = S.inspire.filter((x) => x.id !== id);
@@ -925,7 +931,9 @@ document.addEventListener('submit', (e) => {
   const silent = ['contact', 'slip', 'brev', 'hifz', 'pay', 'finimport', 'cvsec', 'finmove', 'finexp', 'mealimp', 'layout', 'readnote', 'dur', 'remquick', 'spaste', 'tbulk', 'benimp', 'bencats', 'afftab', 'benapps', 'benword', 'khwiz', 'khrole', 'wrpdf'].includes(kind);
   // a new benefit can take the user straight to an app of theirs (benplus.js)
   const goBen = kind === 'benefit' && wasNew ? ldraft.id : '';
+  const rdLink = kind === 'benefit' && ldraft.rdHl, savedId = ldraft.id; // (v219) a benefit from a highlight in «القارئ»
   if (!saver()) return;
+  if (rdLink) rdLinked(rdLink, savedId);
   closeLib();
   render();
   libBack(back);
