@@ -2865,3 +2865,11 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .lb-sum-text p { margin: 0 0 8px; line-height: 1.9; }
 .rd-pop .rd-inrow .field { flex: 1; }
 @media (max-width: 520px) { .rd-sumtx { display: none; } }
+
+/* «حاوره عن النص» (v224) */
+.rd-chat { display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.rd-chat-on { justify-self: start; }
+.rd-chat-h { font-size: .95rem; }
+.rd-chat-q { justify-self: start; max-width: 90%; padding: 6px 10px; border-radius: 12px 12px 12px 4px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.rd-chat-a p { margin: 0 0 6px; line-height: 1.9; }
+.rd-chat textarea { flex: 1; min-width: 0; resize: vertical; }

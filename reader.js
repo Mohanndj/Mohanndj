@@ -41,7 +41,7 @@ const RdFiles = (() => {
 const rdNum = (v, d = 4) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : 0; };
 function normalizeHl(h) {
   const r = (Array.isArray(h.r) ? h.r : []).filter((x) => Array.isArray(x) && x.length === 4).map((x) => x.map((n) => Math.min(1, Math.max(0, rdNum(n))))).filter((x) => x[2] > 0 && x[3] > 0);
-  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x) };
+  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })) };
 }
 // «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
@@ -398,6 +398,8 @@ function rdAction(a, el, e) {
   if (a === 'ben') { rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
   if (a === 'explain') { rdExplain(st.sel, 's', el); return; }
+  if (a === 'chaton') { const h = rdHl(st.ex); if (h) { st.chat = true; $('rdChat').innerHTML = rdChatHTML(h); $('rdChatIn').focus(); } return; }
+  if (a === 'chatgo') { rdChatSend(el); return; }
   if (a === 'exway') { rdExplain(st.ex, el.dataset.v, el); return; }
   if (a === 'excopy') { const h = rdHl(st.ex); const t = h && h.x[st.exWay]; if (t) navigator.clipboard.writeText(t).then(() => rdMsg('نُسخ الشرح'), () => rdMsg('تعذّر النسخ', true)); return; }
   if (a === 'exben') { const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; $('rdPop').hidden = true; rdToBenefit(h.id, null, t); } return; }
@@ -762,11 +764,51 @@ async function rdCopy(id, el) {
   catch { rdBusy('تعذّر النسخ. افتحه فائدة وانسخه منها.', true); }
 }
 // «اشرح لي»: Claude reads what he highlighted (as for a benefit), then explains it in the way he picks
+// «حاوره عن النص» (v224): his questions about the highlighted text, and Claude's answers, kept with the highlight
+function rdChatHTML(h) {
+  const open = h.q.length || (rdState && rdState.chat);
+  const log = h.q.map((m) => `<div class="rd-chat-q">${esc(m.q)}</div><div class="rd-chat-a">${esc(m.a).split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${x}</p>`).join('')}</div>`).join('');
+  return open ? `<b class="rd-chat-h">💬 حوارك عن النص</b>${log}<div class="rd-chat-msg" id="rdChatMsg"></div>
+      <span class="rd-inrow"><textarea id="rdChatIn" rows="2" placeholder="اسأله عن النص: لماذا…؟ ما الفرق بين…؟"></textarea><button type="button" class="primary" data-rd="chatgo">أرسل</button></span>`
+    : '<button type="button" class="ghost rd-chat-on" data-rd="chaton">💬 حاوره عن النص</button>';
+}
+async function rdChatSend(el) {
+  const st = rdState, h = rdHl(st.ex), b = rdBook(), inp = $('rdChatIn');
+  if (!h || !b || !inp) return;
+  const q = inp.value.trim();
+  if (!q) { inp.focus(); return; }
+  const say = (t, err) => { const m = $('rdChatMsg'); if (m) m.innerHTML = t ? `<p class="${err ? 'rd-err' : 'rd-wait-in'}">${err ? '' : '<span class="spin"></span> '}${esc(t)}</p>` : ''; };
+  if (!AI.on()) { say('ليجيبك الذكاء الاصطناعي أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return; }
+  el.disabled = true;
+  say('يكتب الذكاء الاصطناعي جوابه…');
+  const prev = h.q.slice(-6).map((m) => `Reader: ${m.q}\nYou: ${m.a}`).join('\n\n');
+  try {
+    const res = await AI.ask({
+      system: 'You are a patient teacher discussing a passage from an Arabic book (often Islamic and scholarly works) with its reader. Answer his question about the passage faithfully and briefly, in clear Modern Standard Arabic, plain text only (no markdown). When the passage does not settle a point, say so rather than invent; keep apart what the author says from what you add.',
+      effort: 'low', maxTokens: 2000,
+      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+      prompt: `Book: «${b.title}»${b.author ? ` by ${b.author}` : ''}.\nPassage:\n«${h.t}»\n${h.x.s ? `\nYour earlier simple explanation:\n${h.x.s}\n` : ''}${prev ? `\nThe conversation so far:\n${prev}\n` : ''}\nReader's question: ${q}`,
+    });
+    const a = String((res && res.text) || '').trim();
+    if (!a) throw new Error('empty');
+    h.q.push({ q, a, at: Date.now() });
+    if (h.q.length > 30) h.q = h.q.slice(-30);
+    save();
+    if (rdState !== st || st.ex !== h.id || $('rdPop').hidden) return;
+    $('rdChat').innerHTML = rdChatHTML(h);
+    const last = $('rdChat').querySelectorAll('.rd-chat-q');
+    if (last.length) last[last.length - 1].scrollIntoView({ block: 'start' });
+  } catch (e) {
+    if (el.isConnected) el.disabled = false;
+    say(e && e.message === 'empty' ? 'لم يكتب الذكاء الاصطناعي جواباً. حاول مرة أخرى.' : AI.friendly(e), true);
+  }
+}
 async function rdExplain(id, way, el) {
   const st = rdState, h = rdHl(id), b = rdBook();
   if (!h || !b) return;
   const text = await rdRead(h, el);
   if (!text || rdState !== st) return;
+  if (st.ex !== h.id) st.chat = false;
   st.ex = h.id; st.exWay = way;
   rdBubbleHide(true);
   const pop = $('rdPop');
@@ -776,6 +818,7 @@ async function rdExplain(id, way, el) {
       <blockquote class="rd-ex-q">${esc(text)}</blockquote>
       <div class="seg rd-ex-ways">${RD_EX.map(([k, n]) => `<button type="button" data-rd="exway" data-v="${k}" aria-pressed="${k === way}">${n}</button>`).join('')}</div>
       <div class="rd-ex-a" id="rdExA">${body}</div>
+      <div class="rd-chat" id="rdChat">${rdChatHTML(h)}</div>
       <div class="btn-row"><button type="button" class="primary" data-rd="exben"${h.x[way] ? '' : ' disabled'}>💡 انقله فائدة مع شرحه</button><button type="button" class="ghost" data-rd="excopy"${h.x[way] ? '' : ' disabled'}>انسخ الشرح</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
     pop.hidden = false;
   };
