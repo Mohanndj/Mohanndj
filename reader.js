@@ -276,6 +276,11 @@ function rdDialog() {
   sc.addEventListener('pointermove', rdMove);
   sc.addEventListener('pointerup', rdUp);
   sc.addEventListener('pointercancel', rdCancel);
+  // two fingers apart or together: the pages grow or shrink (one finger still scrolls as the browser does)
+  sc.addEventListener('touchstart', rdPinchStart, { passive: true });
+  sc.addEventListener('touchmove', rdPinchMove, { passive: true }); // (passive: one finger scrolls without waiting for the page)
+  sc.addEventListener('touchend', rdPinchEnd);
+  sc.addEventListener('touchcancel', rdPinchEnd);
   d.addEventListener('close', () => { if (rdState) rdClose(true); });
   d.addEventListener('cancel', (e) => { if (rdPopsClose()) e.preventDefault(); });
   return d;
@@ -354,7 +359,7 @@ function rdBuild() {
 function rdSizes() {
   const st = rdState;
   st.SW = $('rdScroll').clientWidth;
-  st.W = Math.max(200, Math.min(st.SW - 16, 980));
+  st.W = Math.round(Math.max(200, Math.min(st.SW - 16, 980)) * (st.z || 1));
   for (const pg of $('rdPages').children) {
     const r = st.sizes[pg.dataset.p] || st.ratio;
     pg.style.width = `${st.W}px`; pg.style.height = `${Math.round(st.W * r)}px`;
@@ -367,6 +372,82 @@ function rdRedrawAll() {
   for (const pg of $('rdPages').children) { st.io.unobserve(pg); st.io.observe(pg); }
 }
 const rdPg = (p) => $('rdPages') && $('rdPages').children[p - 1];
+
+// zoom with two fingers: while they move only a picture of the pages is scaled (light, so it follows the fingers);
+// when they leave, the pages take the new size, the point under the fingers stays under them, and the pages near the screen are drawn again
+const RD_ZMIN = 0.5, RD_ZMAX = 3;
+const rdTouchMid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+const rdTouchGap = (t) => Math.max(1, Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY));
+function rdPinchStart(e) {
+  const st = rdState;
+  if (!st || !st.doc || e.touches.length !== 2 || st.pinch) return;
+  if (st.stroke) { if (st.stroke.live) st.stroke.live.remove(); st.stroke = null; }
+  rdBubbleHide(true);
+  const sc = $('rdScroll'), box = $('rdPages');
+  const [mx, my] = rdTouchMid(e.touches);
+  // the point under the fingers: on which page, and where on it
+  let pg = null;
+  for (const el of box.children) { const r = el.getBoundingClientRect(); if (r.bottom >= my) { pg = el; break; } }
+  pg = pg || box.lastElementChild;
+  const r = pg.getBoundingClientRect();
+  const br = box.getBoundingClientRect();
+  st.pinch = {
+    d0: rdTouchGap(e.touches), z0: st.z || 1, k: 1,
+    p: Number(pg.dataset.p), fx: (mx - r.left) / r.width, fy: (my - r.top) / r.height,
+    ox: mx - br.left, oy: my - br.top, // the point within the pages, unscaled
+    mx, my, bx: br.left, by: br.top, sl: sc.scrollLeft, stp: sc.scrollTop,
+  };
+  box.style.transformOrigin = `${st.pinch.ox}px ${st.pinch.oy}px`;
+  box.style.willChange = 'transform';
+}
+function rdPinchMove(e) {
+  const st = rdState, z = st && st.pinch;
+  if (!z || e.touches.length < 2) return;
+  const [mx, my] = rdTouchMid(e.touches);
+  z.k = Math.max(RD_ZMIN / z.z0, Math.min(RD_ZMAX / z.z0, rdTouchGap(e.touches) / z.d0));
+  z.mx = mx; z.my = my;
+  if (!z.raf) z.raf = requestAnimationFrame(() => {
+    z.raf = 0;
+    if (rdState !== st || st.pinch !== z) return;
+    const sc = $('rdScroll');
+    // where the origin is now on the screen (the browser may scroll under two fingers), and the fingers' middle from it
+    const tx = z.mx - (z.bx - (sc.scrollLeft - z.sl) + z.ox), ty = z.my - (z.by - (sc.scrollTop - z.stp) + z.oy);
+    $('rdPages').style.transform = `translate(${tx}px, ${ty}px) scale(${z.k})`;
+  });
+}
+function rdPinchEnd(e) {
+  const st = rdState, z = st && st.pinch;
+  if (!z || e.touches.length >= 2) return;
+  st.pinch = null;
+  if (z.raf) cancelAnimationFrame(z.raf);
+  const sc = $('rdScroll'), box = $('rdPages');
+  box.style.transform = ''; box.style.transformOrigin = ''; box.style.willChange = '';
+  let nz = z.z0 * z.k;
+  if (Math.abs(nz - 1) < 0.08) nz = 1; // close to the page's width: exactly it
+  nz = Math.max(RD_ZMIN, Math.min(RD_ZMAX, nz));
+  if (Math.abs(nz - z.z0) < 0.01) return;
+  st.z = nz;
+  rdSizes();
+  const pg = rdPg(z.p);
+  if (pg) {
+    const br = box.getBoundingClientRect(), r = pg.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    const px = r.left - br.left + z.fx * r.width, py = r.top - br.top + z.fy * r.height; // the point within the pages now
+    sc.scrollLeft = px - (z.mx - sr.left);
+    sc.scrollTop = py - (z.my - sr.top);
+  }
+  rdReZoom();
+  rdCurrent();
+}
+// after a zoom: the pages near the screen keep their old picture until the new one is drawn; the others let it go
+function rdReZoom() {
+  const st = rdState;
+  for (const [p, x] of st.done) {
+    if (x.task) try { x.task.cancel(); } catch {}
+    if (Math.abs(p - st.cur) > 2) { const c = rdPg(p) && rdPg(p).querySelector('canvas'); if (c) { c.width = 0; c.height = 0; } }
+  }
+  st.done.clear();
+  for (const pg of $('rdPages').children) { st.io.unobserve(pg); st.io.observe(pg); }
+}
 function rdGo(p) {
   const pg = rdPg(p);
   if (!pg) return;
@@ -381,8 +462,9 @@ async function rdDraw(p) {
   st.done.set(p, rec);
   // only the pages around the screen keep their picture (a book of hundreds of pages would fill the memory)
   // (measured from the page being drawn, which is near the screen: the current page lags behind a fast scroll)
-  if (st.done.size > 9) for (const q of [...st.done.keys()].sort((a, c) => Math.abs(c - p) - Math.abs(a - p))) {
-    if (st.done.size <= 9) break;
+  const keep = (st.z || 1) > 1.5 ? 5 : 9; // bigger pictures when zoomed in: fewer of them
+  if (st.done.size > keep) for (const q of [...st.done.keys()].sort((a, c) => Math.abs(c - p) - Math.abs(a - p))) {
+    if (st.done.size <= keep) break;
     if (Math.abs(q - p) <= 3) continue;
     const x = st.done.get(q); if (x.task) try { x.task.cancel(); } catch {}
     const el = rdPg(q), c = el && el.querySelector('canvas'); if (c) { c.width = 0; c.height = 0; }
@@ -396,7 +478,8 @@ async function rdDraw(p) {
     const r = vp1.height / vp1.width;
     const pg = rdPg(p);
     if (Math.abs(r - (st.sizes[p] || st.ratio)) > 0.002) { st.sizes[p] = r; pg.style.height = `${Math.round(st.W * r)}px`; }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    dpr = Math.min(dpr, 4096 / st.W, Math.sqrt(8e6 / (st.W * st.W * r))); // a zoomed page stays within the phone's memory
     const vp = page.getViewport({ scale: (st.W * dpr) / vp1.width });
     const cv = pg.querySelector('canvas');
     const tmp = document.createElement('canvas');
@@ -567,7 +650,7 @@ function rdMove(e) {
   const st = rdState;
   if (!st || !st.ptrs.has(e.pointerId)) return;
   st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (st.pan && st.ptrs.size > 1) { $('rdScroll').scrollTop = st.pan.top - (rdMidY() - st.pan.y); return; }
+  if (st.pan && st.ptrs.size > 1) { if (!st.pinch) $('rdScroll').scrollTop = st.pan.top - (rdMidY() - st.pan.y); return; }
   const s = st.stroke;
   if (!s) return;
   if (s.erase) { rdEraseAt(e); return; }
