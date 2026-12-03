@@ -782,7 +782,7 @@ async function rdToBenefit(id, el, lesson) {
   if ($('lText')) $('lText').value = text;
   const bp = rdBookPage(b, h.p);
   if ($('lPage')) $('lPage').value = bp;
-  if (lesson && $('lLesson')) $('lLesson').value = lesson;
+  if (lesson && $('lText')) $('lText').value = `${text}\n\nالشرح:\n${lesson}`; // his choice «ب: الشرح تحت النص»
   if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
 }
 // called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines
