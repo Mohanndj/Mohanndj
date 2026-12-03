@@ -541,16 +541,16 @@ function rdAction(a, el, e) {
   if (a === 'pgset') { rdPgSet(); return; }
   if (a === 'pggo') { rdPgGo(); return; }
   if (a === 'popx') { $('rdPop').hidden = true; rdBubbleHide(); return; }
-  if (a === 'ben') { rdToBenefit(st.sel, el); return; }
+  if (a === 'ben') { st.undo = null; rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
   if (a === 'explain') { rdExplain(st.sel, 's', el); return; }
   if (a === 'chaton') { const h = rdHl(st.ex); if (h) { st.chat = true; $('rdChat').innerHTML = rdChatHTML(h); $('rdChatIn').focus(); } return; }
   if (a === 'chatgo') { rdChatSend(el); return; }
   if (a === 'exway') { rdExplain(st.ex, el.dataset.v, el); return; }
   if (a === 'excopy') { const h = rdHl(st.ex); const t = h && h.x[st.exWay]; if (t) navigator.clipboard.writeText(t).then(() => rdMsg('نُسخ الشرح'), () => rdMsg('تعذّر النسخ', true)); return; }
-  if (a === 'exben') { const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; $('rdPop').hidden = true; rdToBenefit(h.id, null, t); } return; }
-  if (a === 'del') { rdDelGroup(st.sel); return; }
-  if (a === 'recolor') { const h = rdHl(st.sel); if (h) { h.c = el.dataset.v; save(); rdPaintHl(h.p); rdBubble(h.id); } return; }
+  if (a === 'exben') { st.undo = null; const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; $('rdPop').hidden = true; rdToBenefit(h.id, null, t); } return; }
+  if (a === 'del') { rdDelLast(st.sel); return; }
+  if (a === 'recolor') { st.undo = null; const h = rdHl(st.sel); if (h) { h.c = el.dataset.v; save(); rdPaintHl(h.p); rdBubble(h.id); } return; }
   if (a === 'openben') { rdBubbleHide(); openLib('benefit', el.dataset.v); return; }
   if (a === 'msgx') { $('rdMsg').hidden = true; }
 }
@@ -641,8 +641,9 @@ function rdDown(e) {
   live.style.background = rdColor(st.color);
   pg.querySelector('.rd-hls').append(live);
   // the line is the one the finger lands on, and the stroke keeps to it
-  const band = rdBand(pg.querySelector('canvas'), y);
-  st.stroke = { pg, x0: x, y0: y, x1: x, ys: [y], live, band };
+  const cv = pg.querySelector('canvas'), band = rdBand(cv, y);
+  // the words of that line, read once: as the finger moves, only arithmetic (v227: it lagged reading the picture each move)
+  st.stroke = { pg, x0: x, y0: y, x1: x, ys: [y], live, band, L: band && rdLineInk(cv, band[0], band[1]) };
   rdLive(st.stroke);
 }
 const rdMidY = () => { const ys = [...rdState.ptrs.values()].map((q) => q.y); return ys.reduce((a, c) => a + c, 0) / ys.length; };
@@ -665,14 +666,14 @@ function rdLive(s) {
 }
 function rdStrokeRect(s, live) {
   const st = rdState;
-  const x = Math.max(0, Math.min(s.x0, s.x1)), w = Math.min(1, Math.max(s.x0, s.x1)) - x;
   const cv = s.pg.querySelector('canvas');
   const band = s.band || (live ? null : rdBand(cv, s.ys.reduce((a, c) => a + c, 0) / s.ys.length));
   let y, h;
   if (band) { [y, h] = band; if (!live) st.lastH = h; } else { h = st.lastH || 0.03; y = s.y0 - h / 2; }
   y = Math.max(0, y); h = Math.min(h, 1 - y);
-  const xw = band && w * s.pg.clientWidth >= 6 ? rdWords(cv, x, w, y, h) : [x, w];
-  return [xw[0], y, xw[1], h];
+  const L = s.L || (band && !live ? rdLineInk(cv, y, h) : null);
+  const [x, w] = L ? rdSnap(L, s.x0, s.x1, !live) : [Math.max(0, Math.min(s.x0, s.x1)), Math.abs(s.x1 - s.x0)];
+  return [x, y, w, h];
 }
 function rdCancel(e) {
   const st = rdState;
@@ -696,7 +697,7 @@ function rdUp(e) {
   // a tap (in any mode): on a highlight, its bubble; elsewhere, the bubble goes
   if (tap) {
     const hit = rdHitAt(e.clientX, e.clientY);
-    if (hit) rdBubble(hit.dataset.h); else rdBubbleHide();
+    if (hit) { const th = rdHl(hit.dataset.h); st.undo = null; st.selR = th && th.r[Number(hit.dataset.i)] ? th.r[Number(hit.dataset.i)].join() : ''; rdBubble(hit.dataset.h); } else rdBubbleHide();
   }
 }
 function rdHitAt(x, y) {
@@ -768,32 +769,84 @@ function rdBand(cv, fy) {
   if (h < 0.006 || h > 0.08) return null;
   return [(top + a) / H, h];
 }
-// the ends of a stroke reach the word they stop in, not half of it: out to the space between words, and empty ends drop
-function rdWords(cv, x, w, y, h) {
+// the words of one line (v227, his words «قد يبدأ في أي مكان لم اخترها»): which columns of the line have ink, read from
+// its body only (the rows where most of its letters are, not the marks above and below, which reach over the spaces and
+// into the next line), and how wide a space between two words is on this line: the gaps between its letters fall in
+// two kinds, the narrow ones inside a word and the wide ones between words, and the line is cut where they part
+function rdLineInk(cv, y, h) {
   const W = cv.width, H = cv.height;
-  if (!W || !H) return [x, w];
+  if (!W || !H) return null;
   const top = Math.max(0, Math.round(y * H)), rows = Math.min(H - top, Math.round(h * H));
-  const lim = Math.round(W * 0.12), a0 = Math.max(0, Math.round(x * W) - lim), a1 = Math.min(W, Math.round((x + w) * W) + lim);
-  if (rows < 4 || a1 - a0 < 8) return [x, w];
+  if (rows < 4) return null;
   let data;
-  try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(a0, top, a1 - a0, rows).data; } catch { return [x, w]; }
-  const cw = a1 - a0, ink = new Uint8Array(cw);
-  for (let c = 0; c < cw; c++) for (let r = 0; r < rows; r += 2) { const i = (r * cw + c) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) { ink[c] = 1; break; } }
-  const gap = Math.max(3, Math.round(rows * 0.22)); // a space between words, wider than the gaps inside one
-  let l = Math.round(x * W) - a0, rr = Math.round((x + w) * W) - a0;
-  while (l < rr && !ink[l]) l++; // blank start
-  while (rr > l && !ink[rr - 1]) rr--; // blank end
-  if (rr - l < 4) return [x, w];
-  for (let c = l - 1, g = 0; c >= 0; c--) { if (ink[c]) { l = c; g = 0; } else if (++g > gap) break; }
-  for (let c = rr, g = 0; c < cw; c++) { if (ink[c]) { rr = c + 1; g = 0; } else if (++g > gap) break; }
-  const pad = Math.round(rows * 0.12);
-  const nx = Math.max(0, (a0 + l - pad) / W), nr = Math.min(1, (a0 + rr + pad) / W);
-  return [nx, nr - nx];
+  try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, top, W, rows).data; } catch { return null; }
+  const dark = (i) => data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150;
+  const rowInk = new Array(rows).fill(0);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < W; c += 2) if (dark((r * W + c) * 4)) rowInk[r]++;
+  const mx = Math.max(...rowInk);
+  if (mx < 2) return null;
+  const body = [];
+  for (let r = 0; r < rows; r++) if (rowInk[r] >= mx * 0.3) body.push(r);
+  const bh = body[body.length - 1] - body[0] + 1;
+  const ink = new Uint8Array(W);
+  for (let c = 0; c < W; c++) for (const r of body) if (dark((r * W + c) * 4)) { ink[c] = 1; break; }
+  const gaps = [];
+  let first = -1, last = -1;
+  for (let c = 0; c < W; c++) if (ink[c]) { if (first < 0) first = c; last = c; }
+  for (let c = first, g = 0; c <= last; c++) { if (!ink[c]) g++; else { if (g) gaps.push(g); g = 0; } }
+  // the cut between narrow and wide gaps: the one that keeps each kind closest together (Otsu)
+  let thr = Math.max(2, bh * 0.4);
+  if (gaps.length >= 4) {
+    gaps.sort((a, b) => a - b);
+    const n = gaps.length, tot = gaps.reduce((t, g) => t + g, 0);
+    let best = -1, sum = 0;
+    for (let i = 0; i < n - 1; i++) {
+      sum += gaps[i];
+      if (gaps[i + 1] === gaps[i]) continue;
+      const w0 = (i + 1) / n, m0 = sum / (i + 1), m1 = (tot - sum) / (n - i - 1);
+      const v = w0 * (1 - w0) * (m0 - m1) * (m0 - m1);
+      if (v > best) { best = v; thr = (gaps[i] + gaps[i + 1]) / 2; }
+    }
+    thr = Math.max(2, Math.min(thr, bh * 1.2));
+  }
+  return { ink, W, thr, pad: Math.round(bh * 0.2) };
+}
+// a stroke from x0 to x1 (fractions of the page) on that line: it begins at the edge of the word it starts in, and its
+// other end follows the finger (as it moves) or reaches the end of the word it stops in (when the finger leaves)
+function rdSnap(L, x0, x1, fin) {
+  const { ink, W, thr, pad } = L;
+  const a = Math.round(x0 * W), b = Math.round(x1 * W), dir = b < a ? -1 : 1; // (Arabic: mostly to the left)
+  const near = (c) => { for (let d = 0; d <= thr; d++) { if (ink[c - d]) return c - d; if (ink[c + d]) return c + d; } return -1; };
+  const word = (c) => {
+    const k = near(Math.max(0, Math.min(W - 1, c)));
+    if (k < 0) return null;
+    let l = k, r = k;
+    for (let q = k - 1, g = 0; q >= 0; q--) { if (ink[q]) { l = q; g = 0; } else if (++g > thr) break; }
+    for (let q = k + 1, g = 0; q < W; q++) { if (ink[q]) { r = q; g = 0; } else if (++g > thr) break; }
+    return [l, r];
+  };
+  // the start: the near edge of its word; in a space, the next ink the stroke goes to
+  let s0;
+  const ws = word(a);
+  if (ws) s0 = dir < 0 ? ws[1] + pad : ws[0] - pad;
+  else { let q = a; while (q >= 0 && q < W && !ink[q] && q !== b) q += dir; s0 = q - dir * pad; }
+  let e0;
+  if (!fin) e0 = b;
+  else {
+    const we = word(b);
+    if (we && (dir < 0 ? we[1] <= s0 : we[0] >= s0)) e0 = dir < 0 ? we[0] - pad : we[1] + pad;
+    else { let q = b; while (q !== a && q >= 0 && q < W && !ink[q]) q -= dir; e0 = q + dir * pad; }
+  }
+  const lo = Math.max(0, Math.min(s0, e0)), hi = Math.min(W, Math.max(s0, e0));
+  return [lo / W, Math.max(0, hi - lo) / W];
 }
 function rdAddLine(s) {
   const st = rdState, b = rdBook();
   const p = Number(s.pg.dataset.p);
   const rect = rdStrokeRect(s).map((n) => rdNum(n));
+  // what the page had before this stroke: «احذف» right after it takes back this stroke alone
+  const undo = { p, before: JSON.parse(JSON.stringify(b.hl.filter((h) => h.p === p))) };
+  st.selR = '';
   // the lines above and below keep theirs: a hair the picture finds of difference is taken off the new one
   for (const h of b.hl) if (h.p === p) for (const r of h.r) {
     if (Math.min(r[0] + r[2], rect[0] + rect[2]) <= Math.max(r[0], rect[0])) continue;
@@ -808,6 +861,7 @@ function rdAddLine(s) {
     save();
     rdPaintHl(p); rdHeadShow(); rdPanelShow();
     rdBubble(rdJoin(same).id);
+    st.undo = Object.assign(undo, { id: st.sel });
     return;
   }
   // a line right under or over a highlight of its colour joins it (bubble up or not): one highlight, one benefit
@@ -818,6 +872,7 @@ function rdAddLine(s) {
   save();
   rdPaintHl(p); rdHeadShow();
   rdBubble(hl.id);
+  st.undo = Object.assign(undo, { id: st.sel });
 }
 // on the same line as a new stroke (most of their height shared): the highlights of its colour it meets take it in
 // (the first one, which the rest then join), and the other colours lose the part it covers
@@ -881,6 +936,33 @@ function rdJoin(h) {
     h = keep;
   }
   return h;
+}
+// «احذف» (v227, his words «يمسح آخر تحديد قمت به فقط لا الجميع»): right after a stroke, that stroke alone goes (the page
+// as it was before it); on a highlight he tapped, the line he tapped; a highlight of one line goes whole
+function rdDelLast(id) {
+  const st = rdState, b = rdBook(), h = rdHl(id);
+  if (!h) return;
+  const u = st.undo;
+  st.undo = null;
+  if (u && u.id === id && u.p === h.p) {
+    b.hl = b.hl.filter((x) => x.p !== u.p).concat(u.before.map(normalizeHl));
+    save();
+    st.sel = '';
+    rdBubbleHide();
+    rdPaintHl(u.p); rdHeadShow(); rdPanelShow();
+    return;
+  }
+  const i = h.r.findIndex((r) => r.join() === st.selR);
+  if (h.r.length > 1 && i >= 0) {
+    h.r.splice(i, 1);
+    h.t = ''; // what Claude read was of all its lines
+    save();
+    st.sel = '';
+    rdBubbleHide();
+    rdPaintHl(h.p); rdHeadShow(); rdPanelShow();
+    return;
+  }
+  rdDelGroup(id);
 }
 function rdDelGroup(id) {
   const b = rdBook(), h = rdHl(id);
