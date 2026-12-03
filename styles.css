@@ -2854,3 +2854,14 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-ex-a p { margin: 0 0 8px; line-height: 1.9; }
 .rd-ex-a .rd-wait-in { color: var(--muted); }
 .rd-ex .btn-row { flex-wrap: wrap; }
+
+/* «مختصرات» (v223) */
+.lb-tabs { margin-bottom: 12px; }
+.lb-sums { display: grid; gap: 8px; }
+.lb-sum { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.lb-sum summary { display: grid; gap: 4px; cursor: pointer; }
+.lb-sum-text { margin: 10px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.lb-sum-text h4 { margin: 10px 0 4px; color: var(--accent); font-size: .9rem; }
+.lb-sum-text p { margin: 0 0 8px; line-height: 1.9; }
+.rd-pop .rd-inrow .field { flex: 1; }
+@media (max-width: 520px) { .rd-sumtx { display: none; } }

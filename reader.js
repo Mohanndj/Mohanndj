@@ -46,6 +46,8 @@ function normalizeHl(h) {
 // «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
 function rdExKeep(x) { const o = {}; if (x && typeof x === 'object') for (const [k] of RD_EX) if (typeof x[k] === 'string' && x[k].trim()) o[k] = x[k]; return o; }
+// «مختصر» (v223): the text of the yellow highlights in pages he picks, in order of the pages, kept with the book
+function normalizeSum(x) { return { id: String(x.id), from: Math.max(1, Math.round(Number(x.from) || 1)), to: Math.max(1, Math.round(Number(x.to) || 1)), n: Math.max(0, Math.round(Number(x.n) || 0)), text: String(x.text || ''), at: Number(x.at) || Date.now() }; }
 const RD_COLORS = [['y', '#fde047', 'أصفر'], ['g', '#86efac', 'أخضر'], ['p', '#f9a8d4', 'وردي'], ['b', '#93c5fd', 'أزرق']];
 const rdColor = (k) => (RD_COLORS.find(([x]) => x === k) || RD_COLORS[0])[1];
 
@@ -122,6 +124,7 @@ document.addEventListener('click', (e) => {
 // ---------- «المكتبة» (v221): every book in «الكتب» that has its PDF on this device ----------
 // His words: «كل الكتب التي لها نسخة pdf في كتب تظهر في صفحة مكتبة ضمن صفحاتي»
 let rdShelf = null; // [{id, name, size, at}] read from the device, null until read
+const libShelf = { tab: 'books', open: '' }; // «الكتب | مختصرات», and the summary opened from the reader
 function viewLibrary() {
   if (!rdShelf) RdFiles.list().then((a) => { rdShelf = a; if (ui.tab === 'library') render(); }).catch(() => { rdShelf = []; if (ui.tab === 'library') render(); });
   const files = (rdShelf || []).filter((f) => getBook(f.id));
@@ -131,9 +134,23 @@ function viewLibrary() {
       <span class="lb-txt"><b>${esc(b.title)}</b>${b.author ? `<small>${esc(b.author)}</small>` : ''}
         <span class="book-line">${[BOOK_STATUS[b.status], b.rdAt ? `توقفت عند ${rdPageLabel(b, b.rdAt)}` : 'لم تبدأه هنا', b.hl.length ? `تظليلات: ${b.hl.length}` : '', rdSize(f.size)].filter(Boolean).join(' | ')}</span></span>
     </button>`;
+  const sums = S.books.flatMap((b) => b.sums.map((x) => ({ b, x }))).sort((p, q) => q.x.at - p.x.at);
+  const tabs = `<div class="seg lb-tabs"><button type="button" data-action="lb-tab" data-v="books" aria-pressed="${libShelf.tab !== 'sums'}">الكتب</button><button type="button" data-action="lb-tab" data-v="sums" aria-pressed="${libShelf.tab === 'sums'}">مختصرات${sums.length ? ` (${sums.length})` : ''}</button></div>`;
+  if (libShelf.tab === 'sums') return `${moreCrumb()}
+  <section class="section">
+    <div class="section-head"><h2>المكتبة</h2></div>
+    ${tabs}
+    ${sums.length ? `<div class="lb-sums">${sums.map(({ b, x }) => `<details class="lb-sum" data-sum="${x.id}"${libShelf.open === x.id ? ' open' : ''}>
+      <summary><b>📝 ${esc(b.title)}</b><span class="book-line">${[`من ص ${x.from} إلى ص ${x.to}`, plural(x.n, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً'), fmtDate(iso(new Date(x.at)), { day: 'numeric', month: 'long' })].filter(Boolean).join(' | ')}</span></summary>
+      <div class="lb-sum-text">${x.text.split(/\n\n/).map((blk) => { const [h, ...ls] = blk.split('\n'); return `<h4>${esc(h)}</h4>${ls.map((l) => `<p>${esc(l)}</p>`).join('')}`; }).join('')}</div>
+      <div class="btn-row"><button type="button" class="ghost" data-action="lb-sum-copy" data-v="${b.id}:${x.id}">انسخه</button><button type="button" class="ghost danger" data-action="lb-sum-del" data-v="${b.id}:${x.id}">حذف</button></div>
+    </details>`).join('')}</div>`
+      : '<p class="empty">لا مختصرات بعد. افتح كتاباً في القارئ، واضغط «📝 مختصر» في أعلاه، واختر الصفحات.</p>'}
+  </section>`;
   return `${moreCrumb()}
   <section class="section">
     <div class="section-head"><h2>المكتبة</h2>${books.length ? `<span class="num">${plural(books.length, 'كتاب واحد', 'كتابان', 'كتب', 'كتاباً')}</span>` : ''}</div>
+    ${tabs}
     ${!rdShelf ? '<p class="note-text"><span class="spin"></span> تُقرأ ملفات هذا الجهاز…</p>'
       : books.length ? `<div class="lb-list">${books.map(card).join('')}</div>`
       : '<p class="empty">لا كتاب له ملف PDF في هذا الجهاز بعد. افتح كتاباً في «الكتب» واضغط «أضف ملف الكتاب (PDF)».</p>'}
@@ -141,6 +158,22 @@ function viewLibrary() {
   </section>`;
 }
 Object.assign(LibraryViews, { library: viewLibrary });
+let lbDelArmed = '';
+document.addEventListener('click', (e) => {
+  const el = e.target.closest && e.target.closest('[data-action^="lb-"]');
+  if (!el) return;
+  const a = el.dataset.action, [bid, sid] = String(el.dataset.v || '').split(':');
+  if (a === 'lb-tab') { libShelf.tab = el.dataset.v; libShelf.open = ''; render(); return; }
+  const b = getBook(bid), x = b && b.sums.find((s) => s.id === sid);
+  if (!x) return;
+  if (a === 'lb-sum-copy') { navigator.clipboard.writeText(`${b.title}\n\n${x.text}`).then(() => toast('نُسخ المختصر'), () => toast('تعذّر النسخ')); return; }
+  if (a === 'lb-sum-del') {
+    if (lbDelArmed !== sid) { lbDelArmed = sid; el.textContent = 'متأكد؟'; el.classList.add('armed'); setTimeout(() => { if (lbDelArmed === sid) lbDelArmed = ''; if (el.isConnected) { el.textContent = 'حذف'; el.classList.remove('armed'); } }, 4000); return; }
+    lbDelArmed = '';
+    b.sums = b.sums.filter((s) => s.id !== sid);
+    save(); render();
+  }
+});
 
 // ---------- the reader ----------
 function rdDialog() {
@@ -154,6 +187,7 @@ function rdDialog() {
     <div class="rd-head">
       <button type="button" class="icon-btn" data-rd="close" aria-label="رجوع"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       <b class="rd-title" id="rdTitle"></b>
+      <button type="button" class="rd-pgbtn" data-rd="sumpop" aria-label="مختصر">📝<span class="rd-sumtx"> مختصر</span></button>
       <button type="button" class="rd-pgbtn" data-rd="pgpop" id="rdPgBtn"></button>
       <button type="button" class="rd-benbtn" data-rd="panel" id="rdBenBtn" aria-label="فوائد هذه الصفحة"></button>
     </div>
@@ -234,7 +268,7 @@ function rdClose(fromDialog) {
   render();
 }
 function rdPopsClose() {
-  if ($('rdPop') && !$('rdPop').hidden) { $('rdPop').hidden = true; return true; }
+  if ($('rdPop') && !$('rdPop').hidden) { $('rdPop').hidden = true; rdBubbleHide(); return true; }
   if ($('rdBubble') && !$('rdBubble').hidden) { rdBubbleHide(); return true; }
   if (rdState && $('rdView').classList.contains('rd-panel-on') && innerWidth < 700) { rdPanelToggle(); return true; }
   return false;
@@ -352,12 +386,15 @@ function rdAction(a, el, e) {
   const st = rdState;
   if (a === 'close') { rdClose(); return; }
   if (a === 'color') { e.stopPropagation(); st.color = el.dataset.v; rdKeep('mahami-rdcolor', st.color); st.mode = 'hl'; rdKeep('mahami-rdmode', 'hl'); rdModeShow(); return; }
-  if (a === 'mode') { st.mode = el.dataset.v; if (st.mode !== 'erase') rdKeep('mahami-rdmode', st.mode); st.sel = ''; rdBubbleHide(); rdModeShow(); return; }
+  if (a === 'mode') { st.mode = el.dataset.v; if (st.mode !== 'erase') rdKeep('mahami-rdmode', st.mode); rdBubbleHide(); rdModeShow(); return; } // rdBubbleHide takes the frame off the chosen highlight too
   if (a === 'panel') { rdPanelToggle(); return; }
   if (a === 'pgpop') { rdPgPop(); return; }
+  if (a === 'sumpop') { rdBubbleHide(); rdSumPop(); return; }
+  if (a === 'sumgo') { rdSumMake(el); return; }
+  if (a === 'sumshow') { $('rdPop').hidden = true; rdClose(); libShelf.tab = 'sums'; libShelf.open = el.dataset.v; ui.tab = 'library'; render(); return; }
   if (a === 'pgset') { rdPgSet(); return; }
   if (a === 'pggo') { rdPgGo(); return; }
-  if (a === 'popx') { $('rdPop').hidden = true; return; }
+  if (a === 'popx') { $('rdPop').hidden = true; rdBubbleHide(); return; }
   if (a === 'ben') { rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
   if (a === 'explain') { rdExplain(st.sel, 's', el); return; }
@@ -494,7 +531,7 @@ function rdUp(e) {
   // a tap (in any mode): on a highlight, its bubble; elsewhere, the bubble goes
   if (tap) {
     const hit = rdHitAt(e.clientX, e.clientY);
-    if (hit) rdBubble(hit.dataset.h); else { st.sel = ''; rdBubbleHide(); }
+    if (hit) rdBubble(hit.dataset.h); else rdBubbleHide();
   }
 }
 function rdHitAt(x, y) {
@@ -659,11 +696,11 @@ function rdBubbleHide(keepSel) {
 }
 
 // ---------- Claude reads what he highlighted (only those lines, as a picture) ----------
-async function rdRead(h, el) {
+async function rdRead(h, el, say = rdBusy) {
   if (h.t) return h.t;
-  if (!AI.on()) { rdBusy('ليقرأ الذكاء الاصطناعي ما ظلّلته أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return null; }
+  if (!AI.on()) { say('ليقرأ الذكاء الاصطناعي ما ظلّلته أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return null; }
   const st = rdState;
-  rdBusy('يقرأ الذكاء الاصطناعي ما ظلّلته…');
+  say('يقرأ الذكاء الاصطناعي ما ظلّلته…');
   if (el) el.disabled = true;
   try {
     const page = await st.doc.getPage(h.p);
@@ -697,14 +734,14 @@ async function rdRead(h, el) {
       ],
     });
     const text = String((res && res.text) || '').trim();
-    if (!text) { rdBusy('لم يجد الذكاء الاصطناعي نصاً مقروءاً فيما ظلّلته.', true); return null; }
+    if (!text) { say('لم يجد الذكاء الاصطناعي نصاً مقروءاً فيما ظلّلته.', true); return null; }
     h.t = text; // kept even if he closed the reader while Claude read: the next time it is not paid for again
     save();
     if (rdState !== st) return null;
-    rdBusy('');
+    say('');
     return text;
   } catch (e) {
-    rdBusy(AI.friendly(e), true);
+    say(AI.friendly(e), true);
     return null;
   } finally { if (el && el.isConnected) el.disabled = false; }
 }
@@ -768,6 +805,57 @@ async function rdExplain(id, way, el) {
     if (rdState !== st || st.ex !== h.id || st.exWay !== way) return;
     paint(`<p class="rd-err">${esc(e && e.message === 'empty' ? 'لم يكتب الذكاء الاصطناعي شرحاً. حاول مرة أخرى.' : AI.friendly(e))}</p>`);
   }
+}
+// «📝 مختصر»: from page … to page … (the book's numbers), the yellow highlights there, read one by one
+const rdSumHls = (b, a, z) => b.hl.filter((h) => h.c === 'y' && h.p >= a && h.p <= z).sort((x, y) => x.p - y.p || x.r[0][1] - y.r[0][1]);
+function rdSumPop() {
+  const st = rdState, b = rdBook();
+  const bp = rdBookPage(b, st.cur) || st.cur;
+  const pop = $('rdPop');
+  pop.className = 'rd-pop rd-ex';
+  pop.innerHTML = `<b class="rd-ex-h">📝 مختصر من تظليلك الأصفر</b>
+    <span class="rd-inrow"><label class="field"><span>من صفحة</span><input type="number" id="rdSumA" inputmode="numeric" min="1" value="${bp}"></label><label class="field"><span>إلى صفحة</span><input type="number" id="rdSumZ" inputmode="numeric" min="1" value="${bp}"></label></span>
+    <p class="note-text" id="rdSumN"></p>
+    <div class="rd-ex-a" id="rdSumMsg"></div>
+    <div class="btn-row"><button type="button" class="primary" data-rd="sumgo">اصنع المختصر</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
+  pop.hidden = false;
+  const count = () => {
+    const off = b.rdOff || 0, a = parseInt(num($('rdSumA').value), 10), z = parseInt(num($('rdSumZ').value), 10);
+    const n = a > 0 && z >= a ? rdSumHls(b, a + off, z + off).length : 0;
+    $('rdSumN').textContent = !(a > 0 && z >= a) ? 'اكتب صفحتين، والأولى قبل الثانية.' : n ? `فيها ${plural(n, 'تظليل أصفر واحد', 'تظليلان أصفران', 'تظليلات صفراء', 'تظليلاً أصفر')}.` : 'لا تظليل أصفر في هذه الصفحات.';
+  };
+  $('rdSumA').addEventListener('input', count); $('rdSumZ').addEventListener('input', count);
+  count();
+}
+async function rdSumMake(el) {
+  const st = rdState, b = rdBook();
+  if (!b) return;
+  const off = b.rdOff || 0, a = parseInt(num($('rdSumA').value), 10), z = parseInt(num($('rdSumZ').value), 10);
+  const msg = (t, err) => { const m = $('rdSumMsg'); if (m) m.innerHTML = t ? `<p class="${err ? 'rd-err' : 'rd-wait-in'}">${err ? '' : '<span class="spin"></span> '}${esc(t)}</p>` : ''; };
+  if (!(a > 0 && z >= a)) { msg('اكتب صفحتين، والأولى قبل الثانية.', true); return; }
+  const hls = rdSumHls(b, a + off, z + off);
+  if (!hls.length) { msg('لا تظليل أصفر في هذه الصفحات.', true); return; }
+  if (hls.some((h) => !h.t) && !AI.on()) { msg('ليقرأ الذكاء الاصطناعي ما ظلّلته أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return; }
+  el.disabled = true;
+  const parts = [];
+  let i = 0;
+  for (const h of hls) {
+    i++;
+    const t = await rdRead(h, null, (x, err) => { if (err) msg(x, true); else if (x) msg(`يقرأ الذكاء الاصطناعي ${i} من ${hls.length}…`); });
+    if (rdState !== st) return;
+    if (!t) { if (el.isConnected) el.disabled = false; return; } // its error is written above; what was read is kept
+    parts.push([h.p, t]);
+  }
+  let text = '', last = 0;
+  for (const [p, t] of parts) { if (p !== last) { text += `${text ? '\n\n' : ''}ص ${rdBookPage(b, p) || p}\n`; last = p; } else text += '\n'; text += t; }
+  const sum = normalizeSum({ id: uid(), from: a, to: z, n: hls.length, text, at: Date.now() });
+  b.sums.push(sum);
+  save();
+  if (el.isConnected) el.disabled = false;
+  const m = $('rdSumMsg');
+  if (m) m.innerHTML = `<p>✓ حُفظ المختصر في «المكتبة ← مختصرات».</p>`;
+  const row = el.parentElement;
+  if (row) row.innerHTML = `<button type="button" class="primary" data-rd="sumshow" data-v="${sum.id}">افتحه في «مختصرات»</button><button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
 }
 async function rdToBenefit(id, el, lesson) {
   const st = rdState, h = rdHl(id), b = rdBook();

@@ -45,6 +45,7 @@ function normalizeBook(b) {
     // (v219) «القارئ» (reader.js): the page of its file he stopped at, how the file's pages map to the book's, his highlights
     rdAt: Number(b.rdAt) > 0 ? Math.round(Number(b.rdAt)) : 0, rdOff: Number.isFinite(Number(b.rdOff)) ? Math.round(Number(b.rdOff)) : 0,
     hl: Array.isArray(b.hl) ? b.hl.filter((h) => h && h.id).map(normalizeHl).filter((h) => h.r.length) : [],
+    sums: Array.isArray(b.sums) ? b.sums.filter((x) => x && x.id && x.text).map(normalizeSum) : [], // «مختصرات» (v223)
   };
 }
 const afterPg = (v) => (Number(v) > 0 ? Math.round(Number(v)) : '');
