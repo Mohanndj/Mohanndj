@@ -254,8 +254,8 @@ async function rdDraw(p) {
   st.done.set(p, rec);
   // only the pages around the screen keep their picture (a book of hundreds of pages would fill the memory)
   // (measured from the page being drawn, which is near the screen: the current page lags behind a fast scroll)
-  if (st.done.size > 9) for (const q of [...st.done.keys()].sort((a, c) => Math.abs(c - p) - Math.abs(a - p))) {
-    if (st.done.size <= 9) break;
+  if (st.done.size > 7) for (const q of [...st.done.keys()].sort((a, c) => Math.abs(c - p) - Math.abs(a - p))) {
+    if (st.done.size <= 7) break;
     if (Math.abs(q - p) <= 3) continue;
     const x = st.done.get(q); if (x.task) try { x.task.cancel(); } catch {}
     const el = rdPg(q), c = el && el.querySelector('canvas'); if (c) { c.width = 0; c.height = 0; }
@@ -269,7 +269,7 @@ async function rdDraw(p) {
     const r = vp1.height / vp1.width;
     const pg = rdPg(p);
     if (Math.abs(r - (st.sizes[p] || st.ratio)) > 0.002) { st.sizes[p] = r; pg.style.height = `${Math.round(st.W * r)}px`; }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const vp = page.getViewport({ scale: (st.W * dpr) / vp1.width });
     const cv = pg.querySelector('canvas');
     const tmp = document.createElement('canvas');
@@ -280,9 +280,16 @@ async function rdDraw(p) {
     if (rdState !== st || !st.done.has(p)) return;
     cv.width = tmp.width; cv.height = tmp.height;
     cv.getContext('2d', { willReadFrequently: true }).drawImage(tmp, 0, 0);
+    tmp.width = 0; tmp.height = 0; // its memory goes now, not when the browser gets to it
     rec.w = cv.width;
+    if (st.fail) delete st.fail[p];
   } catch (e) {
-    if (st.done.get(p) === rec) st.done.delete(p);
+    // a drawing that failed (short of picture memory in a big book) is tried again, else the page stays white
+    if (st.done.get(p) !== rec) return; // put aside for pages nearer the screen: not a failure
+    st.done.delete(p);
+    st.fail = st.fail || {};
+    const n = (st.fail[p] = (st.fail[p] || 0) + 1);
+    if (n <= 4) setTimeout(() => { const el = rdPg(p); if (rdState === st && el && st.io) { st.io.unobserve(el); st.io.observe(el); } }, 400 * n);
   }
 }
 // the page on the screen: where he stopped (kept with the book), the page number above, its benefits beside
@@ -542,15 +549,35 @@ function rdAddLine(s) {
   let xw = [x, w];
   if (band) xw = rdWords(cv, x, w, y, h);
   const rect = [xw[0], y, xw[1], h].map((n) => rdNum(n));
-  // a line drawn right under the one before (while its bubble is up) joins it: one highlight, one benefit
-  const prev = st.sel && rdHl(st.sel);
-  const last = prev && prev.p === p && prev.c === st.color && prev.r[prev.r.length - 1];
-  let hl;
-  if (last && rect[1] > last[1] && rect[1] - (last[1] + last[3]) < Math.max(last[3], h) * 1.6) { prev.r.push(rect); prev.t = ''; hl = prev; }
-  else { hl = normalizeHl({ id: uid(), p, c: st.color, r: [rect], at: Date.now() }); b.hl.push(hl); }
+  // a line right under or over a highlight of its colour joins it (bubble up or not): one highlight, one benefit
+  let hl = normalizeHl({ id: uid(), p, c: st.color, r: [rect], at: Date.now() });
+  b.hl.push(hl);
+  hl = rdJoin(hl);
   save();
   rdPaintHl(p); rdHeadShow();
   rdBubble(hl.id);
+}
+// two lines touch: one right under the other, side by side on the page
+function rdTouch(a, r) {
+  const [u, d] = a[1] <= r[1] ? [a, r] : [r, a];
+  if (d[1] - u[1] < Math.min(u[3], d[3]) * 0.5) return false; // the same line
+  if (d[1] - (u[1] + u[3]) > Math.max(u[3], d[3]) * 1.6) return false;
+  return Math.min(a[0] + a[2], r[0] + r[2]) > Math.max(a[0], r[0]);
+}
+// the highlights of one colour that touch on a page become one (not two that each have their benefit already)
+function rdJoin(h) {
+  const b = rdBook();
+  if (!b) return h;
+  for (let o; (o = b.hl.find((x) => x !== h && x.p === h.p && x.c === h.c && !(x.ben && h.ben) && x.r.some((r) => h.r.some((q) => rdTouch(r, q))))); ) {
+    const keep = o.at <= h.at ? o : h, gone = keep === o ? h : o; // the older one keeps its id (its benefit points to it)
+    keep.r = [...keep.r, ...gone.r].sort((a, c) => a[1] - c[1]);
+    keep.ben = keep.ben || gone.ben;
+    keep.t = '';
+    b.hl = b.hl.filter((x) => x !== gone);
+    if (rdState && rdState.sel === gone.id) rdState.sel = keep.id;
+    h = keep;
+  }
+  return h;
 }
 function rdDelGroup(id) {
   const b = rdBook(), h = rdHl(id);
@@ -565,8 +592,13 @@ function rdDelGroup(id) {
 
 // the bubble under a highlight
 function rdBubble(id) {
-  const st = rdState, h = rdHl(id);
+  const st = rdState;
+  let h = rdHl(id);
   if (!h) return;
+  const was = h.r.length;
+  h = rdJoin(h); // what he highlighted apart before, line touching line, is one paragraph
+  if (h.r.length !== was) save();
+  id = h.id;
   const prevSel = st.sel;
   st.sel = id;
   if (prevSel && prevSel !== id) { const ph = rdHl(prevSel); if (ph) rdPaintHl(ph.p); }
