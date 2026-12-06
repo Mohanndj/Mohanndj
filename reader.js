@@ -283,6 +283,7 @@ function rdDialog() {
       <button type="button" data-rd="themes"><i>🎨</i>الألوان</button>
       <button type="button" data-rd="focus"><i>🎯</i>تركيز</button>
       <button type="button" data-rd="rem"><i>🔔</i>تذكير</button>
+      <button type="button" data-rd="idea"><i>💡</i>فكرة</button>
     </div>
     <div class="rd-penbar" id="rdPenBar" hidden></div>
     <button type="button" class="rd-erfab" id="rdErFab" hidden aria-pressed="false" aria-label="امسح مرة بالقلم">🧽</button>
@@ -291,7 +292,7 @@ function rdDialog() {
       <aside class="rd-panel" id="rdPanel"></aside>
     </div>
     <section class="rd-ask" id="rdAsk" hidden aria-label="اسأل"></section>
-    <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
+    <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm" data-rd="idea">💡 فكرة</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
     <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
     <div class="rd-pop" id="rdPop" hidden></div>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rdGrain" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.35"/><feComposite in="SourceGraphic" operator="in"/></filter></svg>
@@ -616,6 +617,8 @@ function rdAction(a, el, e) {
   if (a === 'askopen') { st.ask.open = el.dataset.v; rdAskShow(); return; }
   if (a === 'themes') { rdBubbleHide(); rdThemePop(); return; }
   if (a === 'rem') { rdBubbleHide(); $('rdTmPop').hidden = true; rdRemPop(); return; }
+  if (a === 'idea') { rdBubbleHide(); $('rdTmPop').hidden = true; rdIdeaPop(); return; }
+  if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
   if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
   if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdThemePop(); return; }
   if (a === 'focus') { rdFocus(true); return; }
@@ -1703,6 +1706,47 @@ function rdRemPop() {
     <div class="btn-row"><button type="button" class="primary" data-rd="remsave">احفظ وأكمل القراءة</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
   pop.hidden = false;
   setTimeout(() => { const x = $('rdRemQ'); if (x) x.focus(); }, 50);
+}
+
+// ---------- «💡 فكرة» (v236): the tenth of the ideas he was offered, «طبق ١٠»: an idea that comes while reading goes to
+// «أفكار» in «مؤلفاتي» (books tab), to one of his books there if he picks one (the last pick is kept for this reading
+// book on this device), with a line saying the book read and its page; the reader stays open and the timer goes on.
+const rdIdeaPick = (id, v) => { let m = {}; try { m = JSON.parse(rdKeep('mahami-rdidea') || '{}') || {}; } catch {} if (v === undefined) return m[id] || ''; m[id] = v; rdKeep('mahami-rdidea', JSON.stringify(m)); return v; };
+function rdIdeaFrom() {
+  const b = rdBook(), st = rdState;
+  if (!b || !st) return '';
+  const n = rdBookPage(b, st.cur);
+  return `من «${b.title}»${n ? ` ص ${n}` : ''}`;
+}
+async function rdIdeaPop() {
+  const st = rdState;
+  const books = (await lbSumBooks()).filter((w) => w.kind === 'book');
+  if (rdState !== st) return;
+  const pick = rdIdeaPick(st.id);
+  const pop = $('rdPop');
+  pop.className = 'rd-pop rd-rem';
+  pop.innerHTML = `<b class="rd-ex-h">💡 فكرة وأنت تقرأ</b>
+    <div class="rd-remf"><label class="field"><span>الفكرة</span><input type="text" id="rdIdT" autocomplete="off" placeholder="الفكرة في سطر" dir="rtl"></label>
+    <label class="field"><span>التفاصيل (اختياري)</span><textarea id="rdIdX" rows="3" dir="rtl" placeholder="اكتب ما تشاء…"></textarea></label>
+    <label class="field"><span>كتابك في «مؤلفاتي»</span><select id="rdIdB"><option value="">بلا كتاب</option>${books.map((w) => `<option value="${esc(w.id)}"${w.id === pick ? ' selected' : ''}>${esc(w.title || WR_KINDS.book.none)}</option>`).join('')}</select></label>
+    <p class="rd-idfrom">${esc(rdIdeaFrom())}</p></div>
+    <p class="note-text explain">تُحفظ في «💡 أفكار» في «مؤلفاتي»، ومعها اسم الكتاب ورقم الصفحة، ويبقى «القارئ» مفتوحاً.</p>
+    <div class="btn-row"><button type="button" class="primary" data-rd="ideasave">احفظ وأكمل القراءة</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
+  pop.hidden = false;
+  setTimeout(() => { const x = $('rdIdT'); if (x) x.focus(); }, 50);
+}
+function rdIdeaSave() {
+  const st = rdState, t = $('rdIdT'), x = $('rdIdX'), sel = $('rdIdB');
+  if (!st || !t) return false;
+  const title = t.value.trim(), text = x.value.trim();
+  if (!title && !text) { rdMsg('اكتب الفكرة أولاً.'); return false; }
+  const book = sel ? sel.value : '';
+  rdIdeaPick(st.id, book);
+  S.wrIdeas.push(normalizeWrIdea({ kind: 'book', title, text: [text, rdIdeaFrom()].filter(Boolean).join('\n'), book }));
+  save();
+  const w = book && wrUi.list ? wrUi.list.find((k) => k.id === book) : null;
+  rdMsg(w ? `حُفظت في «أفكار» كتاب «${w.title || WR_KINDS.book.none}» ✓` : 'حُفظت في «💡 أفكار» في «مؤلفاتي» ✓');
+  return true;
 }
 
 // ---------- the book's progress follows the reader (v230): his words «اجعل تقدمي مرتبطًا ببطاقة الكتاب في صفحة الكتب
