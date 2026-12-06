@@ -2944,3 +2944,7 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-tmpop[hidden] { display: none; }
 /* a phone: the head's buttons are their icons alone, so the book's title keeps its room */
 @media (max-width: 480px) { .rd-head .rd-pgbtn[data-rd="sync"], .rd-head .rd-pgbtn[data-rd="menu"] { padding: 6px 9px; } }
+/* (v235) the floating eraser on a tablet: a tap and the pen erases once */
+.rd-erfab { position: fixed; z-index: 6; width: 52px; height: 52px; border-radius: 50%; border: 2px solid transparent; background: var(--card); color: var(--fg); font-size: 1.5rem; line-height: 1; padding: 0; box-shadow: 0 4px 14px rgba(0,0,0,.25); touch-action: none; user-select: none; -webkit-user-select: none; }
+.rd-erfab[hidden] { display: none; }
+.rd-erfab.on { border-color: var(--accent, #0f766e); background: var(--accent-soft, #ccfbf1); box-shadow: 0 0 0 4px rgba(15,118,110,.25), 0 4px 14px rgba(0,0,0,.25); }

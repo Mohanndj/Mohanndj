@@ -285,6 +285,7 @@ function rdDialog() {
       <button type="button" data-rd="rem"><i>🔔</i>تذكير</button>
     </div>
     <div class="rd-penbar" id="rdPenBar" hidden></div>
+    <button type="button" class="rd-erfab" id="rdErFab" hidden aria-pressed="false" aria-label="امسح مرة بالقلم">🧽</button>
     <div class="rd-bubble" id="rdBubble" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
@@ -363,7 +364,7 @@ function rdClose(fromDialog) {
   const st = rdState;
   rdSaveAt(true);
   rdProgress();
-  rdMenu(false); rdPenBar(false);
+  rdMenu(false); rdPenBar(false); rdErFab(true);
   if (st.focus) rdFocus(false);
   if (st.io) st.io.disconnect();
   if (st.ro) st.ro.disconnect();
@@ -1831,7 +1832,7 @@ function rdInkDown(e, pg) {
   st.ptrs.clear(); st.pan = null;
   st.inkAt = Date.now();
   const pen = st.pen || (st.pen = rdPenPref());
-  rdPenBar(true);
+  rdPenBar(true); rdErFab();
   st.ink = { id: e.pointerId, pg, p: Number(pg.dataset.p), er: !!st.penEr || rdBtnEr(e), pts: [], el: null, raf: 0 };
   if (st.ink.er) { rdInkErase(e); return; }
   rdInkStart(e);
@@ -1882,8 +1883,62 @@ function rdInkMove(e) {
 function rdInkUp() {
   const st = rdState, s = st.ink;
   st.ink = null; st.inkAt = Date.now();
+  // (v235) the floating eraser erases once: the pen lifted, it writes again
+  if (s.er && st.penEr === 'once') { st.penEr = false; rdErFab(); }
   rdPenBar(true);
   rdInkEnd(s);
+}
+// (v235, his words «ضع زر ممحاة عائم إذا ضغطته ومسحت يعود القلم بعد تلقائيًا بعد الرفع»): a round eraser over the
+// pages on a tablet, shown once the pen has written; a tap and the pen erases until it lifts; a finger moves it
+// wherever, and it stays there on this device (mahami-rderfab: its middle, as a share of the screen)
+function rdErFab(off) {
+  const el = $('rdErFab'), st = rdState;
+  if (!el) return;
+  if (off || !st || !rdPenOn()) { el.hidden = true; return; }
+  const on = st.penEr === 'once';
+  el.classList.toggle('on', on);
+  el.setAttribute('aria-pressed', String(on));
+  if (el.hidden) {
+    let at = null;
+    try { at = JSON.parse(rdKeep('mahami-rderfab') || 'null'); } catch {}
+    if (!Array.isArray(at) || at.length !== 2 || !at.every((v) => v >= 0 && v <= 1)) at = null;
+    el.hidden = false;
+    rdErFabAt(at ? at[0] * innerWidth : 46, at ? at[1] * innerHeight : innerHeight * 0.5);
+  }
+  if (!el.dataset.wired) {
+    el.dataset.wired = '1';
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      try { el.setPointerCapture(e.pointerId); } catch {}
+      const r = el.getBoundingClientRect();
+      el.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2), moved: false };
+    });
+    el.addEventListener('pointermove', (e) => {
+      const d = el.drag;
+      if (!d || d.id !== e.pointerId) return;
+      if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+      d.moved = true;
+      rdErFabAt(e.clientX - d.dx, e.clientY - d.dy);
+    });
+    const up = (e) => {
+      const d = el.drag;
+      if (!d || d.id !== e.pointerId) return;
+      el.drag = null;
+      if (d.moved) { const r = el.getBoundingClientRect(); rdKeep('mahami-rderfab', JSON.stringify([(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight].map((v) => Math.round(v * 1000) / 1000))); return; }
+      if (e.type !== 'pointerup' || !rdState) return;
+      rdState.penEr = rdState.penEr === 'once' ? false : 'once';
+      rdErFab(); rdPenBar(true);
+    };
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
+  }
+}
+function rdErFabAt(x, y) {
+  const el = $('rdErFab'), h = 26;
+  x = Math.min(Math.max(x, h + 4), innerWidth - h - 4);
+  y = Math.min(Math.max(y, h + 64), innerHeight - h - 4);
+  el.style.left = (x - h) + 'px'; el.style.top = (y - h) + 'px';
 }
 // a stroke ends (the pen lifted, or its button changed what it does): what it wrote or erased is kept
 function rdInkEnd(s) {
@@ -1953,7 +2008,7 @@ function rdPenSet(k, v) {
   const st = rdState, pen = st.pen || (st.pen = rdPenPref());
   if (k === 'x') { rdPenBar(false); return; }
   if (k === 'u') { rdInkUndo(); rdPenBar(true); return; }
-  if (k === 'e') { st.penEr = !st.penEr; rdPenBar(true); return; }
+  if (k === 'e') { st.penEr = !st.penEr; rdPenBar(true); rdErFab(); return; }
   if (k === 't' && RD_PENS.some(([x]) => x === v)) {
     if (v === 'h' && pen.t !== 'h') { pen.c0 = pen.c; pen.c = 'y'; } // the highlighter begins yellow, and the pen gets its colour back
     else if (pen.t === 'h' && v !== 'h') { pen.c = pen.c0 && pen.c0 !== 'y' ? pen.c0 : 'r'; }
@@ -1963,5 +2018,5 @@ function rdPenSet(k, v) {
   if (k === 'w' && RD_INKW.includes(Number(v))) pen.w = Number(v);
   st.penEr = false;
   rdKeep('mahami-rdpen', JSON.stringify(pen));
-  rdPenBar(true);
+  rdPenBar(true); rdErFab();
 }
