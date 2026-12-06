@@ -623,6 +623,7 @@ function rdAction(a, el, e) {
   if (a === 'themes') { rdBubbleHide(); rdThemePop(); return; }
   if (a === 'rem') { rdBubbleHide(); $('rdTmPop').hidden = true; rdRemPop(); return; }
   if (a === 'boxadd') { rdBoxAdd(); return; }
+  if (a === 'boxpt') { const i = Number(el.dataset.v); if (rdState.boxEd === i) delete rdState.boxEd; else rdState.boxEd = i; rdDuringShow(); setTimeout(() => { const x = $('rdBoxIn'); if (x) x.focus(); }, 30); return; }
   if (a === 'boxfold') { rdKeep('mahami-rdbox', rdKeep('mahami-rdbox') === '0' ? '1' : '0'); rdDuringShow(); return; }
   if (a === 'presave') { rdPreSave(); return; }
   if (a === 'postsave') { rdPostSave(); return; }
@@ -1746,8 +1747,8 @@ function rdDuringShow() {
   el.classList.toggle('fold', fold);
   el.innerHTML = `<div class="rdb-h"><b>أثناء القراءة${pts.length ? ` (${pts.length})` : ''}</b><button type="button" data-rd="boxfold">${fold ? '▴ افتحه' : '▾ طيّه'}</button></div>
     ${fold ? '' : `<div class="rdb-qs">${RM_SECS[1][1].map(([q]) => esc(q)).join(' | ')}</div>
-    <ul class="rdb-l">${pts.length ? pts.map((x) => `<li>${esc(x.t)}${x.p !== '' ? ` <small>ص ${x.p}</small>` : ''}</li>`).join('') : '<li class="rdb-none">اكتب الفكرة أو الدليل أو ما لم تفهمه، ثم اضغط زر الصفحة.</li>'}</ul>
-    <div class="rdb-in"><input type="text" id="rdBoxIn" placeholder="اكتب نقطة…" dir="rtl" autocomplete="off"><button type="button" data-rd="boxadd" id="rdBoxAdd"></button></div>`}`;
+    <ul class="rdb-l">${pts.length ? pts.map((x, i) => `<li data-rd="boxpt" data-v="${i}" class="${rdState.boxEd === i ? 'on' : ''}">${esc(x.t)}${x.p !== '' ? ` <small>ص ${x.p}</small>` : ''}</li>`).join('') : '<li class="rdb-none">اكتب الفكرة أو الدليل أو ما لم تفهمه، ثم اضغط زر الصفحة.</li>'}</ul>
+    <div class="rdb-in"><input type="text" id="rdBoxIn" placeholder="${rdState.boxEd !== undefined ? 'عدّل النقطة، أو امسحها لتحذفها' : 'اكتب نقطة…'}" dir="rtl" autocomplete="off" value="${rdState.boxEd !== undefined && pts[rdState.boxEd] ? esc(pts[rdState.boxEd].t) : ''}"><button type="button" data-rd="boxadd" id="rdBoxAdd"></button></div>`}`;
   rdBoxPage();
   const l = el.querySelector('.rdb-l'); if (l) l.scrollTop = l.scrollHeight;
 }
@@ -1755,14 +1756,16 @@ function rdBoxPage() {
   const btn = $('rdBoxAdd'), b = rdBook();
   if (!btn || !b || !rdState) return;
   const n = rdBookPage(b, rdState.cur);
-  btn.textContent = n ? `＋ ص ${n}` : '＋ أضف';
+  btn.textContent = rdState.boxEd !== undefined ? '✓ عدّلها' : n ? `＋ ص ${n}` : '＋ أضف';
 }
 function rdBoxAdd() {
   const s = rdSess(), inp = $('rdBoxIn'), b = rdBook();
   if (!s || !inp || !b) return;
-  const t = inp.value.trim();
-  if (!t) { inp.focus(); return; }
-  (s.pts = s.pts || []).push({ t, p: rdBookPage(b, rdState.cur) });
+  const t = inp.value.trim(), ed = rdState.boxEd;
+  s.pts = s.pts || [];
+  if (ed !== undefined && s.pts[ed]) { if (t) s.pts[ed].t = t; else s.pts.splice(ed, 1); delete rdState.boxEd; } // (its page stays)
+  else if (!t) { inp.focus(); return; }
+  else s.pts.push({ t, p: rdBookPage(b, rdState.cur) });
   rdSess(s);
   rdDuringShow();
   setTimeout(() => { const x = $('rdBoxIn'); if (x) x.focus(); }, 30);

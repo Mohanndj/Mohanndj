@@ -266,6 +266,7 @@ function openAfter(bookId, id) {
     <p class="note-text">«${esc(b.title)}» | ${esc(fmtDate(e.d, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
     <div class="rs-after"><div class="rn-pgs">${pgIn('from', e.from, 'مثل: ٢٠')}${pgIn('to', e.to, 'مثل: ٣٥')}</div>
     ${e.pre.some(Boolean) ? rdPre().map(([q, x], i) => `<label class="field"><span>${'١٢'[i]}- ${q}${x ? ` – ${x}` : ''}</span><textarea id="afP${i}" rows="3">${esc(e.pre[i])}</textarea></label>`).join('') : ''}
+    ${e.pts.length ? `<div class="field"><span>أثناء القراءة <small class="hint">(امسح نقطة لتحذفها)</small></span>${e.pts.map((x, i) => `<div class="af-pt"><input type="text" id="afPt${i}" value="${esc(x.t)}" dir="rtl" autocomplete="off">${x.p !== '' ? `<small>ص ${x.p}</small>` : ''}</div>`).join('')}</div>` : ''}
     ${RN_QS.map(([q, x], i) => `<label class="field"><span>${'٦٧'[i]}- ${q}${x ? ` – ${x}` : ''}</span><textarea id="afQ${i}" rows="4">${esc(e.a[i])}</textarea></label>`).join('')}</div>
     <div class="sheet-actions"><button type="submit" class="primary">احفظ</button><button type="button" class="danger" data-action="lib-delete">حذف</button></div>`;
   showLib();
@@ -277,8 +278,9 @@ function saveAfter() {
   const pg = (id) => { const x = $(id).value.match(/[0-9٠-٩۰-۹]+/); return x ? Math.round(num(x[0])) : ''; };
   const a = [0, 1].map((i) => $(`afQ${i}`).value.trim());
   const pre = [0, 1].map((i) => ($(`afP${i}`) ? $(`afP${i}`).value.trim() : e.pre[i]));
-  if (!a[0] && !a[1] && !pre.some(Boolean) && !e.pts.length) { toast('اكتب جواباً واحداً على الأقل، أو احذف الجلسة.'); return false; }
-  Object.assign(e, normalizeAfter({ ...e, from: pg('afFrom'), to: pg('afTo'), a, pre }));
+  const pts = e.pts.map((x, i) => ({ ...x, t: $(`afPt${i}`) ? $(`afPt${i}`).value.trim() : x.t })).filter((x) => x.t);
+  if (!a[0] && !a[1] && !pre.some(Boolean) && !pts.length) { toast('اكتب جواباً واحداً على الأقل، أو احذف الجلسة.'); return false; }
+  Object.assign(e, normalizeAfter({ ...e, from: pg('afFrom'), to: pg('afTo'), a, pre, pts }));
   save();
   return true;
 }
