@@ -259,7 +259,6 @@ function rdDialog() {
       <div class="rd-col" id="rdCol">
       <div class="rd-scroll" id="rdScroll"><div class="rd-pages" id="rdPages"></div></div>
     <div class="rd-tools" id="rdTools">
-      <button type="button" data-rd="mode" data-v="browse"><i>✋</i>تصفح</button>
       <button type="button" data-rd="mode" data-v="hl"><i>🖍</i>ظلّل<span class="rd-dots">${RD_COLORS.map(([k, c]) => `<u data-rd="color" data-v="${k}" style="background:${c}" aria-label="${esc(RD_COLORS.find(([x]) => x === k)[2])}"></u>`).join('')}</span></button>
       <button type="button" data-rd="mode" data-v="erase"><i>🧽</i>امسح</button>
     </div>
@@ -281,6 +280,9 @@ function rdDialog() {
   sc.addEventListener('touchstart', rdPinchStart, { passive: true });
   sc.addEventListener('touchmove', rdPinchMove, { passive: true }); // (passive: one finger scrolls without waiting for the page)
   sc.addEventListener('touchend', rdPinchEnd);
+  // once a held finger highlights, its moves no longer scroll the page; and a long press opens no menu of the phone's
+  sc.addEventListener('touchmove', (e) => { if (rdState && rdState.stroke && e.cancelable) e.preventDefault(); }, { passive: false });
+  sc.addEventListener('contextmenu', (e) => e.preventDefault());
   sc.addEventListener('touchcancel', rdPinchEnd);
   d.addEventListener('close', () => { if (rdState) rdClose(true); });
   d.addEventListener('cancel', (e) => { if (rdPopsClose()) e.preventDefault(); });
@@ -294,7 +296,7 @@ async function rdOpen(id) {
   try { f = await RdFiles.get(id); } catch {}
   if (!f) { toast('أضف ملف الكتاب من صفحته أولاً.'); return; }
   const d = rdDialog();
-  rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: rdKeep('mahami-rdmode') === 'hl' ? 'hl' : 'browse', color: rdKeep('mahami-rdcolor') || 'y', cur: b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
+  rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: 'hl', color: rdKeep('mahami-rdcolor') || 'y', cur: b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
   if (!RD_COLORS.some(([k]) => k === rdState.color)) rdState.color = 'y';
   $('rdTitle').textContent = b.title;
   $('rdPages').innerHTML = '<p class="rd-wait"><span class="spin"></span> يُفتح الكتاب…</p>';
@@ -313,6 +315,8 @@ async function rdOpen(id) {
     rdState.ratio = vp.height / vp.width;
     if (rdState.cur > rdState.n) rdState.cur = 1;
     rdBuild();
+    // once on this device: how to highlight now that one finger scrolls (v228)
+    if (!rdKeep('mahami-rdhold')) { rdKeep('mahami-rdhold', '1'); rdMsg('للتظليل: اضغط على الكلمة لحظة ثم اسحب. وللتمرير: اسحب كالمعتاد.', true); }
   } catch (e) {
     if (!rdState || rdState.id !== id) return;
     $('rdPages').innerHTML = `<p class="rd-wait rd-err">تعذّر فتح الملف${e && e.name === 'PasswordException' ? ': الملف مقفل بكلمة سر' : ''}. ${e && /import|fetch|module/i.test(String(e.message || e)) ? 'افتح التطبيق مرة وأنت متصل بالإنترنت ليحفظ أداة القراءة.' : 'تأكد أنه ملف PDF سليم.'}</p>`;
@@ -532,8 +536,8 @@ function rdModeShow() {
 function rdAction(a, el, e) {
   const st = rdState;
   if (a === 'close') { rdClose(); return; }
-  if (a === 'color') { e.stopPropagation(); st.color = el.dataset.v; rdKeep('mahami-rdcolor', st.color); st.mode = 'hl'; rdKeep('mahami-rdmode', 'hl'); rdModeShow(); return; }
-  if (a === 'mode') { st.mode = el.dataset.v; if (st.mode !== 'erase') rdKeep('mahami-rdmode', st.mode); rdBubbleHide(); rdModeShow(); return; } // rdBubbleHide takes the frame off the chosen highlight too
+  if (a === 'color') { e.stopPropagation(); st.color = el.dataset.v; rdKeep('mahami-rdcolor', st.color); st.mode = 'hl'; rdModeShow(); return; }
+  if (a === 'mode') { st.mode = el.dataset.v === 'erase' && st.mode !== 'erase' ? 'erase' : 'hl'; rdBubbleHide(); rdModeShow(); return; } // rdBubbleHide takes the frame off the chosen highlight too
   if (a === 'panel') { rdPanelToggle(); return; }
   if (a === 'pgpop') { rdPgPop(); return; }
   if (a === 'sumpop') { rdBubbleHide(); rdSumPop(); return; }
@@ -626,18 +630,38 @@ function rdDown(e) {
   st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const pg = e.target.closest('.rd-pg');
   if (st.ptrs.size > 1) { // a second finger: the page moves under two fingers, the stroke is left
+    rdHoldOff();
     if (st.stroke) { rdLiveOff(st.stroke); st.stroke = null; }
     st.pan = { y: rdMidY(), top: $('rdScroll').scrollTop };
     return;
   }
   if (e.target.closest('.rd-mark')) return;
   st.tap = { x: e.clientX, y: e.clientY, t: Date.now(), pg };
-  if (!pg || st.mode === 'browse') return;
+  if (!pg) return;
+  if (st.mode === 'erase') { rdGrab(e); rdEraseAt(e); st.stroke = { erase: true, pg }; return; }
+  // (v228, his words «التنقل باصبعين غير سلس والمراوحة بين ظلل ومرر متعبة»: no modes to switch) a finger scrolls as
+  // the phone does; held still for a moment, it highlights from there. A mouse highlights as it drags.
+  if (e.pointerType === 'mouse' || e.pointerType === 'pen') { rdGrab(e); rdStrokeAt(pg, e.clientX, e.clientY); return; }
+  const at = { x: e.clientX, y: e.clientY };
+  st.hold = { id: e.pointerId, at, t: setTimeout(() => {
+    if (!st.hold || st.hold.at !== at || st.ptrs.size !== 1) return;
+    st.hold = null;
+    try { $('rdScroll').setPointerCapture(e.pointerId); } catch {}
+    if (typeof haptic === 'function') haptic();
+    rdStrokeAt(pg, at.x, at.y);
+  }, RD_HOLD) };
+}
+const RD_HOLD = 380; // ms a finger is held still before it highlights
+const rdHoldOff = () => { if (rdState && rdState.hold) { clearTimeout(rdState.hold.t); rdState.hold = null; } };
+function rdGrab(e) {
   e.preventDefault();
   try { $('rdScroll').setPointerCapture(e.pointerId); } catch {}
   rdBubbleHide(true);
-  if (st.mode === 'erase') { rdEraseAt(e); st.stroke = { erase: true, pg }; return; }
-  const [x, y] = rdAt(e, pg);
+}
+function rdStrokeAt(pg, cx, cy) {
+  const st = rdState;
+  rdBubbleHide(true);
+  const [x, y] = rdAt({ clientX: cx, clientY: cy }, pg);
   // the line is the one the finger lands on, and the stroke keeps to it; the words of that line are read once: as the
   // finger moves, only arithmetic (v227: it lagged reading the picture each move)
   const cv = pg.querySelector('canvas'), band = rdBand(cv, y, x);
@@ -649,6 +673,7 @@ function rdMove(e) {
   const st = rdState;
   if (!st || !st.ptrs.has(e.pointerId)) return;
   st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (st.hold && Math.hypot(e.clientX - st.hold.at.x, e.clientY - st.hold.at.y) > 10) rdHoldOff(); // it scrolls
   if (st.pan && st.ptrs.size > 1) { if (!st.pinch) $('rdScroll').scrollTop = st.pan.top - (rdMidY() - st.pan.y); return; }
   const s = st.stroke;
   if (!s) return;
@@ -726,6 +751,7 @@ function rdCancel(e) {
   const st = rdState;
   if (!st) return;
   st.ptrs.delete(e.pointerId);
+  rdHoldOff();
   if (st.stroke && st.stroke.lives) rdLiveOff(st.stroke);
   st.stroke = null;
   if (st.ptrs.size < 2) st.pan = null;
@@ -734,6 +760,7 @@ function rdUp(e) {
   const st = rdState;
   if (!st) return;
   st.ptrs.delete(e.pointerId);
+  rdHoldOff();
   if (st.pan) { if (!st.ptrs.size) st.pan = null; return; }
   const s = st.stroke;
   st.stroke = null;
