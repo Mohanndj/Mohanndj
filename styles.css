@@ -2808,10 +2808,30 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-live { opacity: .55; pointer-events: none; }
 .rd-pn { position: absolute; bottom: 4px; left: 6px; font-size: .7rem; color: #9ca3af; pointer-events: none; }
 .rd-mark { position: absolute; left: 2px; transform: translateY(-50%); width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid #e9d77c; background: #fff7cc; font-size: .95rem; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.15); z-index: 1; }
-.rd-tools { position: absolute; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px 8px; border-radius: 20px; background: var(--card); box-shadow: 0 4px 16px rgba(0,0,0,.2); z-index: 3; }
-.rd-tools > button { min-width: 64px; display: grid; justify-items: center; gap: 2px; padding: 4px 8px; border: 0; border-radius: 14px; background: transparent; color: var(--fg); font: inherit; font-size: .8rem; }
-.rd-tools > button i { font-style: normal; font-size: 1.3rem; line-height: 1.2; }
+/* v231: the tools are a menu under «☰ الأدوات», shown when he asks for it */
+.rd-tools { position: absolute; top: 6px; left: 8px; width: 240px; max-width: calc(100% - 16px); max-height: calc(100% - 12px); overflow-y: auto; display: grid; gap: 2px; padding: 6px; border-radius: 14px; background: var(--card); color: var(--fg); box-shadow: 0 10px 28px rgba(0,0,0,.28); z-index: 6; }
+.rd-tools[hidden] { display: none; }
+.rd-tools > button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--fg); font: inherit; font-size: 1rem; text-align: start; }
+.rd-tools > button i { font-style: normal; font-size: 1.25rem; width: 26px; text-align: center; }
 .rd-tools > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.rd-tools > hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+.rd-tools .rd-dots { margin-inline-start: auto; }
+.rd-head .rd-pgbtn.on, .rd-head .rd-pgbtn[aria-expanded="true"] { background: #fff; color: var(--accent); }
+.rd-head .rd-pgbtn.busy { animation: rd-spin-o 1s linear infinite; }
+@keyframes rd-spin-o { 50% { opacity: .45; } }
+/* the pen: its writing over the page, and its bar */
+.rd-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.rd-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.rd-penbar { position: absolute; z-index: 5; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 22px; background: var(--card); color: var(--fg); box-shadow: 0 6px 20px rgba(0,0,0,.22); white-space: nowrap; }
+.rd-penbar[hidden] { display: none; }
+.rd-penbar .sep { width: 1px; height: 26px; background: var(--line); }
+.rd-penbar .rd-pc { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.rd-penbar .rd-pc.on { box-shadow: 0 0 0 3px var(--accent); }
+.rd-penbar .rd-pw { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; }
+.rd-penbar .rd-pw b { display: block; width: 20px; border-radius: 4px; }
+.rd-penbar .rd-pw.on, .rd-penbar .rd-pt.on { background: var(--accent-soft); }
+.rd-penbar .rd-pt { border: 0; background: transparent; color: var(--fg); font: inherit; font-size: .9rem; padding: 6px 8px; border-radius: 10px; }
+.rd-view.rd-focus .rd-penbar { bottom: auto; top: calc(10px + env(safe-area-inset-top, 0px)); }
 .rd-dots { display: flex; gap: 6px; justify-content: center; }
 .rd-dots u { display: block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
 .rd-dots u.on { border-color: var(--fg); }
@@ -2878,7 +2898,6 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-chat textarea { flex: 1; min-width: 0; resize: vertical; }
 
 /* v229 «القارئ»: «✨ اسأل» under the pages, «🎨 الألوان», «🎯 تركيز» */
-.rd-tools > button { min-width: 52px; }
 .rd-ask { flex: none; max-height: 62%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--card); color: var(--fg); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 18px rgba(0,0,0,.12); overflow: hidden; }
 .rd-ask[hidden] { display: none; }
 .rd-ask-h { display: flex; align-items: center; gap: 6px; }
@@ -2895,7 +2914,6 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-ask-range button { padding: 7px 14px; }
 .rd-ask-past { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rd-ask-past small { color: var(--muted); }
-.rd-view.rd-ask-on .rd-tools { bottom: 10px; }
 .rd-ths { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .rd-ths button { display: grid; justify-items: center; gap: 4px; padding: 6px 2px; border: 0; background: none; color: var(--fg); font: inherit; font-size: .8rem; }
 .rd-ths i { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--line); }
@@ -2917,5 +2935,5 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view.rd-focus .rd-pages { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
 .rd-tmpop { position: absolute; bottom: calc(56px + env(safe-area-inset-bottom, 0px)); z-index: 7; }
 .rd-tmpop[hidden] { display: none; }
-/* six tools on a phone: they share the width instead of running past the screen's edges */
-@media (max-width: 480px) { .rd-tools { gap: 2px; padding: 6px 4px; width: calc(100% - 12px); } .rd-tools > button { min-width: 0; padding: 4px 5px; flex: 1 1 0; } .rd-tools > button[data-v="hl"] { flex: none; min-width: max-content; } }
+/* a phone: the head's buttons are their icons alone, so the book's title keeps its room */
+@media (max-width: 480px) { .rd-head .rd-pgbtn[data-rd="sync"], .rd-head .rd-pgbtn[data-rd="menu"] { padding: 6px 9px; } }

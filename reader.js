@@ -44,6 +44,14 @@ function normalizeHl(h) {
   const r = (Array.isArray(h.r) ? h.r : []).filter((x) => Array.isArray(x) && x.length === 4).map((x) => x.map((n) => Math.min(1, Math.max(0, rdNum(n))))).filter((x) => x[2] > 0 && x[3] > 0);
   return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), g: String(h.g || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })) };
 }
+// (v231) the pen's writing on a tablet, kept as he wrote it (no reading into text): one stroke on one page, its points
+// flat [x, y, x, y…] in ten-thousandths of the page's width (so a stroke keeps its shape and thickness at any zoom)
+const RD_INK = [['r', '#b91c1c', 'أحمر'], ['b', '#1d4ed8', 'أزرق'], ['k', '#111111', 'أسود'], ['g', '#15803d', 'أخضر']];
+const RD_INKW = [18, 32, 56];
+function normalizeInk(s) {
+  const pts = (Array.isArray(s.pts) ? s.pts : []).map((n) => Math.round(Number(n) || 0)).filter((n) => n >= -100 && n <= 30000);
+  return { id: String(s.id), p: Math.max(1, Math.round(Number(s.p) || 1)), c: RD_INK.some(([k]) => k === s.c) ? s.c : 'r', w: Math.min(120, Math.max(6, Math.round(Number(s.w) || 32))), pts: pts.length % 2 ? pts.slice(0, -1) : pts, at: Number(s.at) || Date.now() };
+}
 // «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
 function rdExKeep(x) { const o = {}; if (x && typeof x === 'object') for (const [k] of RD_EX) if (typeof x[k] === 'string' && x[k].trim()) o[k] = x[k]; return o; }
@@ -126,7 +134,7 @@ document.addEventListener('click', (e) => {
     RdFiles.del(v).catch(() => {}).then(() => rdFillRow(v));
     return;
   }
-  if (rdState) rdAction(a, el, e);
+  if (rdState) { if (a !== 'menu' && el.closest('#rdTools')) rdMenu(false); rdAction(a, el, e); }
 });
 
 // ---------- «المكتبة» (v221): every book in «الكتب» that has its PDF on this device ----------
@@ -251,21 +259,25 @@ function rdDialog() {
     <div class="rd-head">
       <button type="button" class="icon-btn" data-rd="close" aria-label="رجوع"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       <b class="rd-title" id="rdTitle"></b>
+      <button type="button" class="rd-pgbtn" data-rd="sync" id="rdSyncBtn" aria-label="زامن">⟳<span class="rd-sumtx"> زامن</span></button>
       <button type="button" class="rd-pgbtn" data-rd="sumpop" aria-label="مختصر">📝<span class="rd-sumtx"> مختصر</span></button>
       <button type="button" class="rd-pgbtn" data-rd="pgpop" id="rdPgBtn"></button>
       <button type="button" class="rd-benbtn" data-rd="panel" id="rdBenBtn" aria-label="فوائد هذه الصفحة"></button>
+      <button type="button" class="rd-pgbtn" data-rd="menu" id="rdMenuBtn" aria-label="الأدوات" aria-expanded="false">☰<span class="rd-sumtx"> الأدوات</span></button>
     </div>
     <div class="rd-main">
       <div class="rd-col" id="rdCol">
       <div class="rd-scroll" id="rdScroll"><div class="rd-pages" id="rdPages"></div></div>
-    <div class="rd-tools" id="rdTools">
+    <div class="rd-tools" id="rdTools" hidden>
       <button type="button" data-rd="mode" data-v="hl"><i>🖍</i>ظلّل<span class="rd-dots">${RD_COLORS.map(([k, c]) => `<u data-rd="color" data-v="${k}" style="background:${c}" aria-label="${esc(RD_COLORS.find(([x]) => x === k)[2])}"></u>`).join('')}</span></button>
       <button type="button" data-rd="mode" data-v="erase"><i>🧽</i>امسح</button>
+      <hr>
       <button type="button" data-rd="ask" aria-pressed="false"><i>✨</i>اسأل</button>
       <button type="button" data-rd="themes"><i>🎨</i>الألوان</button>
       <button type="button" data-rd="focus"><i>🎯</i>تركيز</button>
       <button type="button" data-rd="rem"><i>🔔</i>تذكير</button>
     </div>
+    <div class="rd-penbar" id="rdPenBar" hidden></div>
     <div class="rd-bubble" id="rdBubble" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
@@ -288,7 +300,9 @@ function rdDialog() {
   sc.addEventListener('touchmove', rdPinchMove, { passive: true }); // (passive: one finger scrolls without waiting for the page)
   sc.addEventListener('touchend', rdPinchEnd);
   // once a held finger highlights, its moves no longer scroll the page; and a long press opens no menu of the phone's
-  sc.addEventListener('touchmove', (e) => { if (rdState && rdState.stroke && e.cancelable) e.preventDefault(); }, { passive: false });
+  sc.addEventListener('touchmove', (e) => { if (rdState && (rdState.stroke || rdState.ink || rdInkRecent()) && e.cancelable) e.preventDefault(); }, { passive: false });
+  // the pen touches: the page does not move under it (its touch is a stylus; the finger still scrolls)
+  sc.addEventListener('touchstart', (e) => { if (rdState && rdPenOn() && [...e.changedTouches].some((t) => t.touchType === 'stylus') && e.cancelable) e.preventDefault(); }, { passive: false });
   sc.addEventListener('contextmenu', (e) => e.preventDefault());
   sc.addEventListener('touchcancel', rdPinchEnd);
   d.addEventListener('close', () => { if (rdState) rdClose(true); });
@@ -312,6 +326,7 @@ async function rdOpen(id) {
   rdThemeSet(rdKeep('mahami-rdtheme') || 'w');
   d.classList.remove('rd-focus', 'rd-ask-on');
   $('rdAsk').hidden = true; $('rdTmPop').hidden = true;
+  rdMenu(false); rdPenBar(false);
   for (const btn of document.querySelectorAll('#rdTools [data-rd="ask"]')) btn.setAttribute('aria-pressed', 'false');
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   try {
@@ -326,6 +341,7 @@ async function rdOpen(id) {
     rdState.ratio = vp.height / vp.width;
     if (rdState.cur > rdState.n) rdState.cur = 1;
     rdBuild();
+    if (typeof Sync !== 'undefined' && Sync.connected()) rdSync(true);
     // once on this device: how to highlight now that one finger scrolls (v228)
     if (!rdKeep('mahami-rdhold')) { rdKeep('mahami-rdhold', '1'); rdMsg('للتظليل: اضغط على الكلمة لحظة ثم اسحب. وللتمرير: اسحب كالمعتاد.', true); }
   } catch (e) {
@@ -339,6 +355,7 @@ function rdClose(fromDialog) {
   const st = rdState;
   rdSaveAt(true);
   rdProgress();
+  rdMenu(false); rdPenBar(false);
   if (st.focus) rdFocus(false);
   if (st.io) st.io.disconnect();
   if (st.ro) st.ro.disconnect();
@@ -354,6 +371,8 @@ function rdClose(fromDialog) {
   render();
 }
 function rdPopsClose() {
+  if ($('rdTools') && !$('rdTools').hidden) { rdMenu(false); return true; }
+  if ($('rdPenBar') && !$('rdPenBar').hidden) { rdPenBar(false); return true; }
   if ($('rdTmPop') && !$('rdTmPop').hidden) { $('rdTmPop').hidden = true; return true; }
   if ($('rdPop') && !$('rdPop').hidden) { rdPopHide(); rdBubbleHide(); return true; }
   if ($('rdBubble') && !$('rdBubble').hidden) { rdBubbleHide(); return true; }
@@ -367,13 +386,13 @@ function rdPopsClose() {
 function rdBuild() {
   const st = rdState;
   const box = $('rdPages');
-  box.innerHTML = Array.from({ length: st.n }, (_, i) => `<div class="rd-pg" data-p="${i + 1}"><canvas></canvas><div class="rd-hls"></div><span class="rd-pn">${i + 1}</span></div>`).join('');
+  box.innerHTML = Array.from({ length: st.n }, (_, i) => `<div class="rd-pg" data-p="${i + 1}"><canvas></canvas><div class="rd-hls"></div><svg class="rd-ink" aria-hidden="true"></svg><span class="rd-pn">${i + 1}</span></div>`).join('');
   rdSizes();
   st.io = new IntersectionObserver((list) => { for (const en of list) if (en.isIntersecting) rdDraw(Number(en.target.dataset.p)); }, { root: $('rdScroll'), rootMargin: '120% 0px' });
   for (const pg of box.children) st.io.observe(pg);
   st.ro = new ResizeObserver(() => { if (rdState && Math.abs($('rdScroll').clientWidth - rdState.SW) > 2) { const cur = rdState.cur; rdSizes(); rdRedrawAll(); rdGo(cur); } });
   st.ro.observe($('rdScroll'));
-  for (let p = 1; p <= st.n; p++) rdPaintHl(p);
+  for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
   rdPanelShow();
   rdGo(st.cur);
 }
@@ -401,7 +420,7 @@ const rdTouchMid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[
 const rdTouchGap = (t) => Math.max(1, Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY));
 function rdPinchStart(e) {
   const st = rdState;
-  if (!st || !st.doc || e.touches.length !== 2 || st.pinch) return;
+  if (!st || !st.doc || e.touches.length !== 2 || st.pinch || st.ink || rdInkRecent()) return;
   if (st.stroke) { if (st.stroke.lives) rdLiveOff(st.stroke); st.stroke = null; }
   rdBubbleHide(true);
   const sc = $('rdScroll'), box = $('rdPages');
@@ -498,7 +517,7 @@ async function rdDraw(p) {
     const vp1 = page.getViewport({ scale: 1 });
     const r = vp1.height / vp1.width;
     const pg = rdPg(p);
-    if (Math.abs(r - (st.sizes[p] || st.ratio)) > 0.002) { st.sizes[p] = r; pg.style.height = `${Math.round(st.W * r)}px`; }
+    if (Math.abs(r - (st.sizes[p] || st.ratio)) > 0.002) { st.sizes[p] = r; pg.style.height = `${Math.round(st.W * r)}px`; rdPaintInk(p); }
     let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     dpr = Math.min(dpr, 4096 / st.W, Math.sqrt(8e6 / (st.W * st.W * r))); // a zoomed page stays within the phone's memory
     const vp = page.getViewport({ scale: (st.W * dpr) / vp1.width });
@@ -549,10 +568,15 @@ function rdModeShow() {
   for (const btn of document.querySelectorAll('#rdTools [data-rd="mode"]')) btn.setAttribute('aria-pressed', String(btn.dataset.v === st.mode));
   for (const u of document.querySelectorAll('#rdTools u[data-rd="color"]')) u.classList.toggle('on', u.dataset.v === st.color);
   $('rdView').dataset.mode = st.mode;
+  const mb = $('rdMenuBtn'); // the eraser on: the tools' button says so, the menu being closed
+  if (mb) { mb.classList.toggle('on', st.mode === 'erase'); mb.firstChild.textContent = st.mode === 'erase' ? '🧽' : '☰'; }
 }
 function rdAction(a, el, e) {
   const st = rdState;
   if (a === 'close') { rdClose(); return; }
+  if (a === 'menu') { rdMenu(); return; }
+  if (a === 'sync') { rdSync(); return; }
+  if (a === 'pen') { rdPenSet(el.dataset.k, el.dataset.v); return; }
   if (a === 'color') { e.stopPropagation(); st.color = el.dataset.v; rdKeep('mahami-rdcolor', st.color); st.mode = 'hl'; rdModeShow(); return; }
   if (a === 'mode') { st.mode = el.dataset.v === 'erase' && st.mode !== 'erase' ? 'erase' : 'hl'; rdBubbleHide(); rdModeShow(); return; } // rdBubbleHide takes the frame off the chosen highlight too
   if (a === 'panel') { rdPanelToggle(); return; }
@@ -665,8 +689,12 @@ function rdDown(e) {
   const st = rdState;
   if (!st || !st.doc) return;
   st.tap = null;
-  st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!$('rdTools').hidden) rdMenu(false);
   const pg = e.target.closest('.rd-pg');
+  // (v231, his words «أريدها للتابليت فقط ولا أريد أن ينقلها الذكاء نصا»): on a tablet the pen writes, with no button
+  if (e.pointerType === 'pen' && rdPenOn()) { if (pg) rdInkDown(e, pg); return; }
+  if (e.pointerType === 'touch' && (st.ink || rdInkRecent())) return; // the palm while the pen writes
+  st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (st.ptrs.size > 1) { // a second finger: the page moves under two fingers, the stroke is left
     rdHoldOff();
     if (st.stroke) { rdLiveOff(st.stroke); st.stroke = null; }
@@ -709,6 +737,7 @@ function rdStrokeAt(pg, cx, cy) {
 const rdMidY = () => { const ys = [...rdState.ptrs.values()].map((q) => q.y); return ys.reduce((a, c) => a + c, 0) / ys.length; };
 function rdMove(e) {
   const st = rdState;
+  if (st && st.ink && st.ink.id === e.pointerId) { rdInkMove(e); return; }
   if (!st || !st.ptrs.has(e.pointerId)) return;
   st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (st.hold && Math.hypot(e.clientX - st.hold.at.x, e.clientY - st.hold.at.y) > 10) rdHoldOff(); // it scrolls
@@ -788,6 +817,7 @@ function rdStrokeRects(s, live) {
 function rdCancel(e) {
   const st = rdState;
   if (!st) return;
+  if (st.ink && st.ink.id === e.pointerId) { rdInkUp(e); return; }
   st.ptrs.delete(e.pointerId);
   rdHoldOff();
   if (st.stroke && st.stroke.lives) rdLiveOff(st.stroke);
@@ -797,6 +827,7 @@ function rdCancel(e) {
 function rdUp(e) {
   const st = rdState;
   if (!st) return;
+  if (st.ink && st.ink.id === e.pointerId) { rdInkUp(e); return; }
   st.ptrs.delete(e.pointerId);
   rdHoldOff();
   if (st.pan) { if (!st.ptrs.size) st.pan = null; return; }
@@ -1679,3 +1710,175 @@ function rdProgress() {
   if (changed) save();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && rdState) rdProgress(); });
+
+// ---------- the tools: a menu that shows when he asks for it (v231, his words «أريد قائمة الخيارات الأفقية منسدلة وتظهر باختياري») ----------
+function rdMenu(on) {
+  const m = $('rdTools'), btn = $('rdMenuBtn');
+  if (!m) return;
+  if (on === undefined) on = m.hidden;
+  if (on) { rdBubbleHide(); rdPopHide(); $('rdTmPop').hidden = true; }
+  m.hidden = !on;
+  if (btn) btn.setAttribute('aria-expanded', String(on));
+}
+
+// ---------- «⟳ زامن» (v231, his words «زرًا للمزامنة في أعلى الكتاب ليتيسر الانتقال لجهاز آخر والإكمال منه أثناء جلستي القرائية») ----------
+// sends where he is, his highlights and his writing to the cloud, and takes what the other device sent; when the reader
+// opens it does so by itself; and when the page he stopped at came from the other device, it goes there
+let rdSyncing = false;
+async function rdSync(auto) {
+  const st = rdState;
+  if (!st || rdSyncing) return;
+  if (typeof Sync === 'undefined' || !Sync.connected()) { if (!auto) rdMsg('المزامنة غير مربوطة في هذا الجهاز. اربطها مرة من «الإعدادات ← المزامنة السحابية».', true); return; }
+  rdSyncing = true;
+  const btn = $('rdSyncBtn');
+  btn.classList.add('busy'); btn.disabled = true;
+  try {
+    rdSaveAt(true);
+    rdProgress();
+    const before = (rdBook() || {}).rdAt;
+    for (let i = 0; i < 40 && Sync.busy(); i++) await new Promise((ok) => setTimeout(ok, 250)); // a sync already on its way
+    const ok = await Sync.syncNow();
+    if (rdState !== st) return;
+    const b = rdBook();
+    if (!ok) { if (!auto) rdMsg(`لم تتم المزامنة: ${Sync.status()}`, true); return; }
+    if (!b) return;
+    for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
+    rdHeadShow(); rdPanelShow();
+    if (b.rdAt && b.rdAt !== before && b.rdAt !== st.cur && b.rdAt <= st.n) { // the other device's page came with it
+      rdGo(b.rdAt);
+      rdMsg(`فتحتُ على صفحتك من الجهاز الآخر: ${rdPageLabel(b, b.rdAt)}`);
+    } else if (!auto) rdMsg('تمت المزامنة: صفحتك وتظليلاتك وكتابتك في السحابة. افتح الكتاب في الجهاز الآخر يفتح عندها.');
+  } finally {
+    rdSyncing = false;
+    btn.classList.remove('busy'); btn.disabled = false;
+  }
+}
+
+// ---------- the pen (v231): on a tablet it writes on the page, as on paper, with no button; the finger still scrolls and highlights ----------
+const rdPenOn = () => Math.min(innerWidth, innerHeight) >= 600;
+const rdInkRecent = () => !!rdState && Date.now() - (rdState.inkAt || 0) < 700; // the palm resting between words
+const rdInkColor = (k) => (RD_INK.find(([x]) => x === k) || RD_INK[0])[1];
+function rdPenPref() {
+  let o = {};
+  try { o = JSON.parse(rdKeep('mahami-rdpen') || '{}') || {}; } catch {}
+  return { c: RD_INK.some(([k]) => k === o.c) ? o.c : 'r', w: RD_INKW.includes(o.w) ? o.w : RD_INKW[1] };
+}
+const rdInkPt = (e, r) => { const k = 10000 / r.width; return [Math.round((e.clientX - r.left) * k), Math.round((e.clientY - r.top) * k)]; };
+// a smooth line through the points (curves from the middle of one step to the middle of the next)
+function rdInkPath(P) {
+  const n = P.length / 2;
+  if (n < 2) return `M${P[0]} ${P[1]}l0.1 0`;
+  let d = `M${P[0]} ${P[1]}`;
+  for (let i = 1; i < n - 1; i++) d += `Q${P[2 * i]} ${P[2 * i + 1]} ${(P[2 * i] + P[2 * i + 2]) / 2} ${(P[2 * i + 1] + P[2 * i + 3]) / 2}`;
+  return `${d}L${P[2 * n - 2]} ${P[2 * n - 1]}`;
+}
+function rdPaintInk(p) {
+  const st = rdState, pg = rdPg(p), b = rdBook();
+  if (!st || !pg || !b) return;
+  const svg = pg.querySelector('.rd-ink');
+  svg.setAttribute('viewBox', `0 0 10000 ${Math.round(10000 * (st.sizes[p] || st.ratio))}`);
+  svg.innerHTML = (b.ink || []).filter((k) => k.p === p).map((k) => `<path d="${rdInkPath(k.pts)}" stroke="${rdInkColor(k.c)}" stroke-width="${k.w}"/>`).join('');
+}
+function rdInkDown(e, pg) {
+  const st = rdState;
+  e.preventDefault();
+  try { $('rdScroll').setPointerCapture(e.pointerId); } catch {}
+  rdBubbleHide(true); rdHoldOff();
+  if (st.stroke) { if (st.stroke.lives) rdLiveOff(st.stroke); st.stroke = null; } // a palm's highlight begun
+  st.ptrs.clear(); st.pan = null;
+  st.inkAt = Date.now();
+  const pen = st.pen || (st.pen = rdPenPref());
+  rdPenBar(true);
+  st.ink = { id: e.pointerId, pg, p: Number(pg.dataset.p), er: !!st.penEr || (e.buttons & 32) === 32, pts: [], el: null, raf: 0 };
+  if (st.ink.er) { rdInkErase(e); return; }
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  el.setAttribute('stroke', rdInkColor(pen.c)); el.setAttribute('stroke-width', pen.w);
+  pg.querySelector('.rd-ink').append(el);
+  st.ink.el = el;
+  rdInkAdd(e);
+}
+function rdInkAdd(e) {
+  const s = rdState.ink, r = s.pg.getBoundingClientRect();
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; // every point the pen passed, not only one a frame
+  for (const ev of evs.length ? evs : [e]) {
+    const [x, y] = rdInkPt(ev, r), n = s.pts.length;
+    if (n && Math.abs(x - s.pts[n - 2]) + Math.abs(y - s.pts[n - 1]) < 4) continue;
+    s.pts.push(x, y);
+  }
+  if (!s.raf) s.raf = requestAnimationFrame(() => { s.raf = 0; if (s.el && s.pts.length) s.el.setAttribute('d', rdInkPath(s.pts)); });
+}
+function rdInkMove(e) {
+  const st = rdState;
+  st.inkAt = Date.now();
+  if (st.ink.er) rdInkErase(e); else rdInkAdd(e);
+}
+function rdInkUp() {
+  const st = rdState, s = st.ink;
+  st.ink = null; st.inkAt = Date.now();
+  if (s.raf) cancelAnimationFrame(s.raf);
+  rdPenBar(true);
+  const b = rdBook();
+  if (s.er) { if (s.gone && s.gone.length) { rdInkUndoPush({ del: s.gone }); save(); } return; }
+  if (!b || !s.pts.length) { if (s.el) s.el.remove(); return; }
+  const k = normalizeInk({ id: uid(), p: s.p, c: st.pen.c, w: st.pen.w, pts: s.pts, at: Date.now() });
+  if (!Array.isArray(b.ink)) b.ink = [];
+  b.ink.push(k);
+  rdInkUndoPush({ add: k.id });
+  save();
+  rdPaintInk(s.p);
+}
+const rdInkUndoPush = (u) => { const st = rdState; (st.inkUndo = st.inkUndo || []).push(u); if (st.inkUndo.length > 60) st.inkUndo.shift(); };
+// the pen's eraser (or the pen's own eraser end): a stroke it touches goes whole
+function rdInkNear(k, x, y, t) {
+  const P = k.pts;
+  for (let i = 0; i < P.length; i += 2) {
+    const ax = P[i], ay = P[i + 1], dx = (i + 2 < P.length ? P[i + 2] : ax) - ax, dy = (i + 2 < P.length ? P[i + 3] : ay) - ay;
+    const L = dx * dx + dy * dy, u = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+    if (Math.hypot(x - ax - u * dx, y - ay - u * dy) <= t) return true;
+  }
+  return false;
+}
+function rdInkErase(e) {
+  const s = rdState.ink, b = rdBook();
+  if (!b || !b.ink || !b.ink.length) return;
+  const r = s.pg.getBoundingClientRect(), [x, y] = rdInkPt(e, r), tol = (12 * 10000) / r.width;
+  // the way from where the eraser was to where it is now, in steps: a fast eraser takes what it passed over too
+  const [lx, ly] = s.last || [x, y], n = Math.max(1, Math.ceil(Math.hypot(x - lx, y - ly) / tol));
+  s.last = [x, y];
+  const hit = b.ink.filter((k) => k.p === s.p && Array.from({ length: n }, (_, i) => i + 1).some((i) => rdInkNear(k, lx + ((x - lx) * i) / n, ly + ((y - ly) * i) / n, tol + k.w / 2)));
+  if (!hit.length) return;
+  b.ink = b.ink.filter((k) => !hit.includes(k));
+  (s.gone = s.gone || []).push(...hit);
+  rdPaintInk(s.p);
+}
+function rdInkUndo() {
+  const st = rdState, b = rdBook(), u = st.inkUndo && st.inkUndo.pop();
+  if (!u || !b) { rdMsg('لا كتابة تتراجع عنها.'); return; }
+  let ps = [];
+  if (u.add) { const k = b.ink.find((x) => x.id === u.add); b.ink = b.ink.filter((x) => x.id !== u.add); if (k) ps = [k.p]; }
+  else { b.ink.push(...u.del); ps = u.del.map((k) => k.p); }
+  save();
+  for (const p of new Set(ps)) rdPaintInk(p);
+}
+// the pen's bar: shows when the pen touches the page, and goes by itself a few seconds after it leaves
+function rdPenBar(on) {
+  const bar = $('rdPenBar'), st = rdState;
+  if (!bar) return;
+  clearTimeout(rdPenBar.t);
+  if (!on || !st) { bar.hidden = true; return; }
+  const pen = st.pen || (st.pen = rdPenPref()), er = !!st.penEr;
+  bar.innerHTML = `<b class="rd-pb-t">✒️</b><span class="sep"></span>${RD_INK.map(([k, c, n]) => `<button type="button" class="rd-pc${!er && k === pen.c ? ' on' : ''}" data-rd="pen" data-k="c" data-v="${k}" style="background:${c}" aria-label="${n}"></button>`).join('')}<span class="sep"></span>${RD_INKW.map((w, i) => `<button type="button" class="rd-pw${!er && w === pen.w ? ' on' : ''}" data-rd="pen" data-k="w" data-v="${w}" aria-label="${['رفيع', 'متوسط', 'عريض'][i]}"><b style="height:${2 + i * 2.5}px;background:${rdInkColor(pen.c)}"></b></button>`).join('')}<span class="sep"></span><button type="button" class="rd-pt${er ? ' on' : ''}" data-rd="pen" data-k="e" aria-pressed="${er}">🧽 ممحاة</button><button type="button" class="rd-pt" data-rd="pen" data-k="u">↶ تراجع</button><button type="button" class="rd-pt" data-rd="pen" data-k="x" aria-label="أخفِ شريط القلم">✕</button>`;
+  bar.hidden = false;
+  rdPenBar.t = setTimeout(() => { if (rdState && rdState.ink) rdPenBar(true); else bar.hidden = true; }, 6000);
+}
+function rdPenSet(k, v) {
+  const st = rdState, pen = st.pen || (st.pen = rdPenPref());
+  if (k === 'x') { rdPenBar(false); return; }
+  if (k === 'u') { rdInkUndo(); rdPenBar(true); return; }
+  if (k === 'e') { st.penEr = !st.penEr; rdPenBar(true); return; }
+  if (k === 'c' && RD_INK.some(([x]) => x === v)) pen.c = v;
+  if (k === 'w' && RD_INKW.includes(Number(v))) pen.w = Number(v);
+  st.penEr = false;
+  rdKeep('mahami-rdpen', JSON.stringify(pen));
+  rdPenBar(true);
+}

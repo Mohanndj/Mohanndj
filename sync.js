@@ -353,7 +353,7 @@ const Sync = (() => {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cfg.token) setTimeout(syncNow, 500); });
 
   return {
-    schedule, syncNow, settingsHTML, connected: () => !!cfg.token,
+    schedule, syncNow, settingsHTML, connected: () => !!cfg.token, status: () => statusText(), busy: () => busy, // (v231 «⟳ زامن» in the reader)
     // (v156) for «مؤلفاتي»'s own cloud: his GitHub key's requests, linked, and synced once (its lock's key is in his settings)
     api: (path, opts) => gh(path, opts), gist: () => cfg.gistId, file: FILE, linked: () => !!(cfg.token && cfg.gistId), synced: () => !!cfg.lastSync,
     inCloud: (k) => !!(cfg.base && cfg.base.settings && k in S.settings && same(cfg.base.settings[k], S.settings[k])), // (a setting as last written to the cloud)
