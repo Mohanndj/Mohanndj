@@ -1003,8 +1003,21 @@ function rdLineInk(cv, y, h) {
     }
     return t;
   };
+  // (v241, his words «بدأت وانتهيت عند كلمة "لا يمكن" وفي كلا المحاولتين يضم معها "ولذلك"»: one or two spaces far wider
+  // than the rest (two spaces after «الله», a stretched line) made the cut fall between them and all the others, so every
+  // space between two words counted as inside a word; the spaces between words are many, one before each word, so a
+  // wide kind of one or two is set aside and the cut is found again among the rest)
+  const cut = (list, t0) => {
+    let l = list, t = otsu(l, t0);
+    for (let k = 0; k < 3; k++) {
+      const wide = l.filter((g) => g > t).length;
+      if (wide >= Math.max(3, l.length * 0.12) || l.length - wide < 4) break;
+      l = l.filter((g) => g <= t); t = otsu(l, t);
+    }
+    return t;
+  };
   let thr = Math.max(2, bh * 0.4);
-  if (gaps.length >= 4) thr = Math.max(2, Math.min(otsu(gaps, thr), bh * 1.2));
+  if (gaps.length >= 4) thr = Math.max(2, Math.min(cut(gaps, thr), bh * 1.2));
   // (v240, his words «إذا حددت على الرغبات ذهبت لتأخذ اسم السورة»: a line that starts with a verse in a large font and
   // goes on in a small one has wide spaces in the first and narrow ones in the second; one cut for the whole line took
   // a space between the small words for a gap inside a word.) Each gap is also measured against the gaps near it: where
