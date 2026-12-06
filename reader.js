@@ -293,6 +293,7 @@ function rdDialog() {
     <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
     <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
     <div class="rd-pop" id="rdPop" hidden></div>
+    <div class="rd-diag" id="rdDiag" dir="ltr" hidden></div>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rdGrain" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.35"/><feComposite in="SourceGraphic" operator="in"/></filter></svg>
     <div class="rd-msg" id="rdMsg" role="status" hidden></div>
   </div>`;
@@ -312,6 +313,9 @@ function rdDialog() {
   // the pen touches: the page does not move under it (its touch is a stylus; the finger still scrolls)
   sc.addEventListener('touchstart', (e) => { if (rdState && rdPenOn() && [...e.changedTouches].some((t) => t.touchType === 'stylus') && e.cancelable) e.preventDefault(); }, { passive: false });
   sc.addEventListener('contextmenu', (e) => e.preventDefault());
+  // (v233, temporary: to learn why the pen's side button does not erase on his tablet) what the pen sends, on a line
+  ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'contextmenu', 'auxclick', 'touchstart'].forEach((t) => sc.addEventListener(t, rdDiag, true));
+  d.addEventListener('keydown', rdDiag, true);
   sc.addEventListener('touchcancel', rdPinchEnd);
   d.addEventListener('close', () => { if (rdState) rdClose(true); });
   d.addEventListener('cancel', (e) => { if (rdPopsClose()) e.preventDefault(); });
@@ -692,6 +696,27 @@ function rdPaintHl(p) {
 function rdAt(e, pg) {
   const r = pg.getBoundingClientRect();
   return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+}
+// (v233, temporary) the last few things the pen sent: kind, type, button, buttons, pressure; shown after a pen touch
+function rdDiag(e) {
+  const el = $('rdDiag');
+  if (!el || !rdState) return;
+  let line;
+  if (e.type === 'keydown') line = 'key ' + e.key + ' ' + e.code + ' ' + e.keyCode;
+  else if (e.type === 'touchstart') line = 'touch ' + [...e.changedTouches].map((t) => (t.touchType || '?') + ' f' + (Math.round((t.force || 0) * 100) / 100)).join(',');
+  else {
+    if (e.pointerType === 'touch') return;
+    const ab = e.type === 'pointermove' ? 'move' : e.type === 'pointerdown' ? 'down' : e.type === 'pointerup' ? 'up' : e.type;
+    line = ab + ' ' + (e.pointerType || '?') + ' b' + e.button + ' bs' + e.buttons + ' p' + (Math.round((e.pressure || 0) * 100) / 100);
+  }
+  const st = rdState;
+  st.diag = st.diag || [];
+  const key = line.replace(/ p[\d.]+$/, '');
+  if (st.diag.length && st.diag[st.diag.length - 1].k === key) st.diag[st.diag.length - 1] = { k: key, l: line };
+  else st.diag.push({ k: key, l: line });
+  if (st.diag.length > 8) st.diag.shift();
+  el.textContent = st.diag.map((x) => x.l).join('\n');
+  el.hidden = false;
 }
 function rdDown(e) {
   const st = rdState;
