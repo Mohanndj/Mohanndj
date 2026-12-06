@@ -2848,6 +2848,8 @@ dialog.rd-view::backdrop { background: var(--bg); }
 
 /* «اشرح لي» (v222) */
 .rd-pop.rd-ex { max-width: 560px; max-height: calc(100% - 140px); overflow-y: auto; }
+.rd-pop.rd-rem { max-height: calc(100% - 140px); overflow-y: auto; } /* «🔔 تذكير» (v230) */
+.rd-remf { display: grid; gap: 8px; }
 .rd-ex-h { font-size: 1.05rem; }
 .rd-ex-q { margin: 0; padding: 8px 12px; border-inline-start: 4px solid #fde047; background: var(--accent-soft); border-radius: 8px; font-size: .92rem; color: var(--muted); max-height: 7.5em; overflow-y: auto; }
 .rd-ex-ways { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -2915,3 +2917,5 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view.rd-focus .rd-pages { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
 .rd-tmpop { position: absolute; bottom: calc(56px + env(safe-area-inset-bottom, 0px)); z-index: 7; }
 .rd-tmpop[hidden] { display: none; }
+/* six tools on a phone: they share the width instead of running past the screen's edges */
+@media (max-width: 480px) { .rd-tools { gap: 2px; padding: 6px 4px; width: calc(100% - 12px); } .rd-tools > button { min-width: 0; padding: 4px 5px; flex: 1 1 0; } .rd-tools > button[data-v="hl"] { flex: none; min-width: max-content; } }

@@ -228,10 +228,12 @@ function openRemQuick() {
   showLib();
   setTimeout(() => { const x = $('remQ'); if (x) x.focus(); }, 50);
 }
-function saveRemQuick() {
-  const texts = $('remQ').value.split('\n').map((s) => s.trim()).filter(Boolean);
+function saveRemQuick() { return remAddFrom($('remQ'), $('libForm')); }
+// a reminder written in a small form: the header's «تذكير», and «🔔 تذكير» in the reader (v230)
+function remAddFrom(input, root) {
+  const texts = input.value.split('\n').map((s) => s.trim()).filter(Boolean);
   if (!texts.length) { toast('اكتب التذكير أولاً.'); return false; }
-  const when = remRead($('libForm'));
+  const when = remRead(root);
   if (!when) return false;
   for (const text of texts) S.reminders.push(normalizeReminder({ text, ...when }));
   // just written, so just seen: the next reminder comes four hours from now

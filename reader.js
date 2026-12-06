@@ -264,13 +264,14 @@ function rdDialog() {
       <button type="button" data-rd="ask" aria-pressed="false"><i>✨</i>اسأل</button>
       <button type="button" data-rd="themes"><i>🎨</i>الألوان</button>
       <button type="button" data-rd="focus"><i>🎯</i>تركيز</button>
+      <button type="button" data-rd="rem"><i>🔔</i>تذكير</button>
     </div>
     <div class="rd-bubble" id="rdBubble" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
     </div>
     <section class="rd-ask" id="rdAsk" hidden aria-label="اسأل"></section>
-    <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
+    <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
     <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
     <div class="rd-pop" id="rdPop" hidden></div>
     <div class="rd-msg" id="rdMsg" role="status" hidden></div>
@@ -337,6 +338,7 @@ function rdClose(fromDialog) {
   if (!rdState) return;
   const st = rdState;
   rdSaveAt(true);
+  rdProgress();
   if (st.focus) rdFocus(false);
   if (st.io) st.io.disconnect();
   if (st.ro) st.ro.disconnect();
@@ -346,14 +348,14 @@ function rdClose(fromDialog) {
   rdState = null;
   $('rdPages').innerHTML = '';
   rdBubbleHide();
-  $('rdPop').hidden = true;
+  rdPopHide();
   const d = $('rdView');
   if (!fromDialog && d && d.open) d.close();
   render();
 }
 function rdPopsClose() {
   if ($('rdTmPop') && !$('rdTmPop').hidden) { $('rdTmPop').hidden = true; return true; }
-  if ($('rdPop') && !$('rdPop').hidden) { $('rdPop').hidden = true; rdBubbleHide(); return true; }
+  if ($('rdPop') && !$('rdPop').hidden) { rdPopHide(); rdBubbleHide(); return true; }
   if ($('rdBubble') && !$('rdBubble').hidden) { rdBubbleHide(); return true; }
   if (rdState && $('rdView').classList.contains('rd-panel-on') && innerWidth < 700) { rdPanelToggle(); return true; }
   if (rdState && rdState.focus) { rdFocus(false); return true; }
@@ -557,10 +559,10 @@ function rdAction(a, el, e) {
   if (a === 'pgpop') { rdPgPop(); return; }
   if (a === 'sumpop') { rdBubbleHide(); rdSumPop(); return; }
   if (a === 'sumgo') { rdSumMake(el); return; }
-  if (a === 'sumshow') { $('rdPop').hidden = true; rdClose(); libShelf.tab = 'sums'; libShelf.open = el.dataset.v; ui.tab = 'library'; render(); return; }
+  if (a === 'sumshow') { rdPopHide(); rdClose(); libShelf.tab = 'sums'; libShelf.open = el.dataset.v; ui.tab = 'library'; render(); return; }
   if (a === 'pgset') { rdPgSet(); return; }
   if (a === 'pggo') { rdPgGo(); return; }
-  if (a === 'popx') { $('rdPop').hidden = true; rdBubbleHide(); return; }
+  if (a === 'popx') { rdPopHide(); rdBubbleHide(); return; }
   if (a === 'ben') { st.undo = null; rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
   if (a === 'explain') { rdExplain(st.sel, 's', el); return; }
@@ -568,7 +570,7 @@ function rdAction(a, el, e) {
   if (a === 'chatgo') { rdChatSend(el); return; }
   if (a === 'exway') { rdExplain(st.ex, el.dataset.v, el); return; }
   if (a === 'excopy') { const h = rdHl(st.ex); const t = h && h.x[st.exWay]; if (t) navigator.clipboard.writeText(t).then(() => rdMsg('نُسخ الشرح'), () => rdMsg('تعذّر النسخ', true)); return; }
-  if (a === 'exben') { st.undo = null; const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; $('rdPop').hidden = true; rdToBenefit(h.id, null, t); } return; }
+  if (a === 'exben') { st.undo = null; const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; rdPopHide(); rdToBenefit(h.id, null, t); } return; }
   if (a === 'del') { rdDelLast(st.sel); return; }
   if (a === 'recolor') { st.undo = null; const h = rdHl(st.sel); if (h) { for (const m of rdGroup(h)) { m.c = el.dataset.v; rdPaintHl(m.p); } save(); rdBubble(h.id); } return; }
   if (a === 'openben') { rdBubbleHide(); openLib('benefit', el.dataset.v); return; }
@@ -580,11 +582,20 @@ function rdAction(a, el, e) {
   if (a === 'askr') { rdAskRange(el.dataset.v, el); return; }
   if (a === 'askopen') { st.ask.open = el.dataset.v; rdAskShow(); return; }
   if (a === 'themes') { rdBubbleHide(); rdThemePop(); return; }
+  if (a === 'rem') { rdBubbleHide(); $('rdTmPop').hidden = true; rdRemPop(); return; }
+  if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
   if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdThemePop(); return; }
   if (a === 'focus') { rdFocus(true); return; }
   if (a === 'focusx') { rdFocus(false); return; }
   if (a === 'tmpop') { rdTmPop(); return; }
   if (a === 'tm') { rdTm(el.dataset.v); }
+}
+// a field left focused in a closed form keeps the dictation microphone floating above the page
+function rdPopHide() {
+  const pop = $('rdPop');
+  if (!pop) return;
+  if (pop.contains(document.activeElement)) document.activeElement.blur();
+  pop.hidden = true;
 }
 function rdMsg(text, stay) {
   const m = $('rdMsg');
@@ -613,7 +624,7 @@ function rdPgSet() {
   if (!(n > 0)) { rdMsg('اكتب رقم الصفحة.'); return; }
   b.rdOff = st.cur - n;
   save();
-  $('rdPop').hidden = true;
+  rdPopHide();
   rdHeadShow(); rdPanelShow();
   rdMsg(`صارت هذه الصفحة ص ${n}`);
 }
@@ -622,7 +633,7 @@ function rdPgGo() {
   const n = parseInt(num($('rdGoIn').value), 10);
   const p = n + ((b && b.rdOff) || 0);
   if (!(n > 0) || p < 1 || p > st.n) { rdMsg('هذه الصفحة ليست في الملف.'); return; }
-  $('rdPop').hidden = true;
+  rdPopHide();
   rdGo(p); rdPanelShow(); rdSaveAt();
 }
 
@@ -1617,7 +1628,7 @@ function rdFocus(on) {
   rdState.focus = on;
   d.classList.toggle('rd-focus', on);
   rdBubbleHide();
-  $('rdPop').hidden = true;
+  rdPopHide();
   $('rdTmPop').hidden = true;
   try {
     if (on && !document.fullscreenElement && d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
@@ -1638,3 +1649,33 @@ function rdTm(v) {
   wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
   $('rdTmPop').hidden = true;
 }
+
+// ---------- «🔔 تذكير» (v230): his words «القدرة على كتابة تذكير إذا طرأ علي ما يستدعي العمل ولكن ملتزم بوقت القراءة».
+// A small form above the page (in «تركيز» too): it goes to «التذكيرات» like the header's «تذكير», and the reader stays.
+function rdOpenNow() { return !!rdState; } // asked by toast() (app.js), loaded before this file
+function rdRemPop() {
+  const pop = $('rdPop');
+  pop.className = 'rd-pop rd-rem';
+  pop.innerHTML = `<b class="rd-ex-h">🔔 تذكير وأنت تقرأ</b>
+    <div class="rd-remf" data-rem-form><label class="field"><span>التذكير</span><textarea id="rdRemQ" rows="2" placeholder="مثل: أتصل بفلان بعد العصر"></textarea></label>
+    ${remTimeHTML()}</div>
+    <p class="note-text explain">يُحفظ في «${esc(pageName('reminders'))}» ويبقى «القارئ» مفتوحاً، والمؤقت يكمل.</p>
+    <div class="btn-row"><button type="button" class="primary" data-rd="remsave">احفظ وأكمل القراءة</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
+  pop.hidden = false;
+  setTimeout(() => { const x = $('rdRemQ'); if (x) x.focus(); }, 50);
+}
+
+// ---------- the book's progress follows the reader (v230): his words «اجعل تقدمي مرتبطًا ببطاقة الكتاب في صفحة الكتب
+// إذا كان للبطاقة كتاب pdf», and his choice «للأمام فقط»: on leaving the reader, the page reached in the book moves the
+// card's page on (as read today, like a reading session), never back; a book without its count of pages takes the file's.
+function rdProgress() {
+  const st = rdState, b = rdBook();
+  if (!st || !b || !st.n) return;
+  let changed = false;
+  const all = st.n - (b.rdOff || 0);
+  if (!b.pages && all > 0) { b.pages = all; changed = true; }
+  const bp = Number(rdBookPage(b, st.cur)) || 0;
+  if (bp > (b.page || 0)) { bookAdvance(b, bp - (b.page || 0)); changed = true; }
+  if (changed) save();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && rdState) rdProgress(); });

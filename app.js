@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 229;
+const APP_VERSION = 230;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1240,6 +1240,8 @@ mq.addEventListener?.('change', () => { applyTheme(); if (ui.tab === 'settings')
 // ---------- toast ----------
 let toastTimer;
 function toast(msg) {
+  // the reader is a full-screen window above the page: its own line shows the message there (v230)
+  if (typeof rdOpenNow === 'function' && rdOpenNow()) { rdMsg(msg); return; }
   const el = $('toast');
   el.textContent = msg;
   el.hidden = false;

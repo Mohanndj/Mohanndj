@@ -264,6 +264,7 @@ function bookCard(b) {
     ${b.topic || (b.status === 'reading' && scheduleLine(b)) ? `<span class="book-line">${[b.topic ? `<span class="topic-tag">${esc(b.topic)}</span>` : '', libUi.bookTopic ? esc(BOOK_STATUS[b.status]) : '', b.status === 'reading' && scheduleLine(b) ? `📅 ${esc(scheduleLine(b))}` : ''].filter(Boolean).join(' | ')}</span>` : ''}
     ${bookNeedLink(b) ? '<span class="book-line"><span class="psub kh-need-tag">ناقص: اربطه برؤية</span></span>' : ''}
     ${b.studyId && getSci(b.studyId) ? `<span class="book-line"><span class="topic-tag">${esc(`إثرائي في ${getSci(b.studyId).name}`)}</span></span>` : ''}
+    ${b.rdAt ? `<span class="book-line">📖 ${esc(`من ملف PDF: توقفت عند ${rdPageLabel(b, b.rdAt)}`)}</span>` : ''}
     ${pace ? `<span class="pbar"><i style="width:${pace.pct}%"></i></span>
       <span class="book-line">قرأت ${pace.pct}% | صفحة ${b.page} من ${b.pages}${pace.eta != null && pace.left ? ` | ${pace.byPlan ? 'بأيام قراءتك' : 'بسرعتك الحالية'} تنهيه ${pace.eta ? afterDays(pace.eta) : 'اليوم'}` : ''}</span>` : ''}
     ${b.status === 'reading' && !b.pages ? `<span class="book-line">${icon('steps')}أضف عدد صفحاته لتتابع تقدّمك</span>` : ''}
