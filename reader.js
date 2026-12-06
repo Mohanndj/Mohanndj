@@ -261,11 +261,17 @@ function rdDialog() {
     <div class="rd-tools" id="rdTools">
       <button type="button" data-rd="mode" data-v="hl"><i>🖍</i>ظلّل<span class="rd-dots">${RD_COLORS.map(([k, c]) => `<u data-rd="color" data-v="${k}" style="background:${c}" aria-label="${esc(RD_COLORS.find(([x]) => x === k)[2])}"></u>`).join('')}</span></button>
       <button type="button" data-rd="mode" data-v="erase"><i>🧽</i>امسح</button>
+      <button type="button" data-rd="ask" aria-pressed="false"><i>✨</i>اسأل</button>
+      <button type="button" data-rd="themes"><i>🎨</i>الألوان</button>
+      <button type="button" data-rd="focus"><i>🎯</i>تركيز</button>
     </div>
     <div class="rd-bubble" id="rdBubble" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
     </div>
+    <section class="rd-ask" id="rdAsk" hidden aria-label="اسأل"></section>
+    <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
+    <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
     <div class="rd-pop" id="rdPop" hidden></div>
     <div class="rd-msg" id="rdMsg" role="status" hidden></div>
   </div>`;
@@ -302,6 +308,10 @@ async function rdOpen(id) {
   $('rdPages').innerHTML = '<p class="rd-wait"><span class="spin"></span> يُفتح الكتاب…</p>';
   $('rdPanel').innerHTML = '';
   rdModeShow();
+  rdThemeSet(rdKeep('mahami-rdtheme') || 'w');
+  d.classList.remove('rd-focus', 'rd-ask-on');
+  $('rdAsk').hidden = true; $('rdTmPop').hidden = true;
+  for (const btn of document.querySelectorAll('#rdTools [data-rd="ask"]')) btn.setAttribute('aria-pressed', 'false');
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   try {
     const lib = await rdLib();
@@ -327,6 +337,7 @@ function rdClose(fromDialog) {
   if (!rdState) return;
   const st = rdState;
   rdSaveAt(true);
+  if (st.focus) rdFocus(false);
   if (st.io) st.io.disconnect();
   if (st.ro) st.ro.disconnect();
   clearTimeout(st.atT);
@@ -341,9 +352,12 @@ function rdClose(fromDialog) {
   render();
 }
 function rdPopsClose() {
+  if ($('rdTmPop') && !$('rdTmPop').hidden) { $('rdTmPop').hidden = true; return true; }
   if ($('rdPop') && !$('rdPop').hidden) { $('rdPop').hidden = true; rdBubbleHide(); return true; }
   if ($('rdBubble') && !$('rdBubble').hidden) { rdBubbleHide(); return true; }
   if (rdState && $('rdView').classList.contains('rd-panel-on') && innerWidth < 700) { rdPanelToggle(); return true; }
+  if (rdState && rdState.focus) { rdFocus(false); return true; }
+  if ($('rdAsk') && !$('rdAsk').hidden) { rdAskToggle(false); return true; }
   return false;
 }
 
@@ -524,6 +538,7 @@ function rdHeadShow() {
   $('rdPgBtn').innerHTML = `${bp ? `ص ${bp}` : `صفحة ${st.cur}`}<small> من ${st.n}${b.rdOff ? ' في الملف' : ''}</small>`;
   const n = rdPageBens(b, st.cur).length;
   $('rdBenBtn').textContent = `💡 ${n || 'صفر'}`;
+  rdAskNoteShow();
 }
 
 // ---------- the tools ----------
@@ -557,7 +572,19 @@ function rdAction(a, el, e) {
   if (a === 'del') { rdDelLast(st.sel); return; }
   if (a === 'recolor') { st.undo = null; const h = rdHl(st.sel); if (h) { for (const m of rdGroup(h)) { m.c = el.dataset.v; rdPaintHl(m.p); } save(); rdBubble(h.id); } return; }
   if (a === 'openben') { rdBubbleHide(); openLib('benefit', el.dataset.v); return; }
-  if (a === 'msgx') { $('rdMsg').hidden = true; }
+  if (a === 'msgx') { $('rdMsg').hidden = true; return; }
+  if (a === 'ask') { rdAskToggle(); return; }
+  if (a === 'askx') { rdAskToggle(false); return; }
+  if (a === 'asktab') { st.ask.tab = el.dataset.v; rdAskShow(); return; }
+  if (a === 'askgo') { rdAskSend(el); return; }
+  if (a === 'askr') { rdAskRange(el.dataset.v, el); return; }
+  if (a === 'askopen') { st.ask.open = el.dataset.v; rdAskShow(); return; }
+  if (a === 'themes') { rdBubbleHide(); rdThemePop(); return; }
+  if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdThemePop(); return; }
+  if (a === 'focus') { rdFocus(true); return; }
+  if (a === 'focusx') { rdFocus(false); return; }
+  if (a === 'tmpop') { rdTmPop(); return; }
+  if (a === 'tm') { rdTm(el.dataset.v); }
 }
 function rdMsg(text, stay) {
   const m = $('rdMsg');
@@ -1399,3 +1426,215 @@ document.addEventListener('close', (e) => {
   for (const p of new Set(b.hl.map((h) => h.p))) rdPaintHl(p);
   rdHeadShow(); rdPanelShow();
 }, true);
+
+// ---------- «✨ اسأل» (v229): his words «خانة للذكاء الاصطناعي موجودة بلا تحديث يجيب على سؤالي الذي يطرأ، وكذلك يمكنه تلخيص وشرح
+// نطاق من الصفحات وأسائله عنها». A panel under the pages that stays open while he reads (the pages scroll above it):
+//  «سؤال»: Claude sees the page he is on (a picture of it) and answers from it, or from what it knows, saying which;
+//  «صفحات»: from page … to page … (the book's numbers), «لخّصها» or «اشرحها» (20 pages at most), then his questions about them.
+// All kept with the book (b.ask), so nothing is paid for twice: «q» the questions, «r» the ranges (file pages a–z, the way k,
+// the text t, Claude's own notes n of what the pages say, used to answer his questions without reading the pages again, c the talk)
+const RD_ASK_MAX = 20;
+function normalizeAsk(x) {
+  const qa = (m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 });
+  const q = (x && Array.isArray(x.q) ? x.q : []).filter((m) => m && m.id && m.q && m.a).slice(-60).map((m) => ({ id: String(m.id), p: Math.max(1, Math.round(Number(m.p) || 1)), ...qa(m) }));
+  const r = (x && Array.isArray(x.r) ? x.r : []).filter((m) => m && m.id && m.t).slice(-30).map((m) => ({ id: String(m.id), a: Math.max(1, Math.round(Number(m.a) || 1)), z: Math.max(1, Math.round(Number(m.z) || 1)), k: m.k === 'e' ? 'e' : 's', t: String(m.t), n: String(m.n || ''), at: Number(m.at) || 0, c: (Array.isArray(m.c) ? m.c : []).filter((c) => c && c.q && c.a).slice(-30).map(qa) }));
+  return { q, r };
+}
+const rdAskWay = { s: 'ملخص', e: 'شرح' };
+const rdPara = (t) => esc(t).split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${x}</p>`).join('');
+const rdPgName = (b, p) => { const n = rdBookPage(b, p); return n ? `صفحة ${n}` : `صفحة ${p} في الملف`; };
+const rdRangeName = (b, x) => (x.a === x.z ? rdPgName(b, x.a) : `${rdPgName(b, x.a).replace(' في الملف', '')} إلى ${rdPgName(b, x.z).replace('صفحة ', '')}`);
+// a page as a picture for Claude (not the one on the screen: its colours and size are his)
+async function rdPageJpeg(p) {
+  const page = await rdState.doc.getPage(p);
+  const vp1 = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: 1300 / vp1.width });
+  const cv = document.createElement('canvas');
+  cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  return cv.toDataURL('image/jpeg', 0.8).split(',')[1];
+}
+function rdAskToggle(on) {
+  const st = rdState, box = $('rdAsk');
+  if (!st || !box) return;
+  if (!st.ask) st.ask = { tab: 'q', open: '' };
+  box.hidden = on === undefined ? !box.hidden : !on;
+  $('rdView').classList.toggle('rd-ask-on', !box.hidden);
+  if (!box.hidden) { rdBubbleHide(); rdAskShow(); }
+  for (const btn of document.querySelectorAll('#rdTools [data-rd="ask"]')) btn.setAttribute('aria-pressed', String(!box.hidden));
+}
+function rdAskShow(keepIn) {
+  const st = rdState, b = rdBook(), box = $('rdAsk');
+  if (!st || !b || !box || box.hidden) return;
+  const A = b.ask, tab = st.ask.tab;
+  const typed = keepIn && $('rdAskIn') ? $('rdAskIn').value : '';
+  const head = `<div class="rd-ask-h"><b>✨ اسأل عن «${esc(b.title)}»</b><button type="button" class="icon-btn" data-rd="askx" aria-label="أغلق">✕</button></div>
+    <div class="seg"><button type="button" data-rd="asktab" data-v="q" aria-pressed="${tab === 'q'}">سؤال</button><button type="button" data-rd="asktab" data-v="r" aria-pressed="${tab === 'r'}">صفحات</button></div>`;
+  let body = '';
+  if (tab === 'q') {
+    const log = A.q.slice(-20).map((m) => `<div class="rd-chat-q">${esc(m.q)}<small> | ${esc(rdPgName(b, m.p))}</small></div><div class="rd-chat-a">${rdPara(m.a)}</div>`).join('');
+    body = `<p class="note-text rd-ask-note" id="rdAskNote">يجيب من صفحتك الآن (${esc(rdPgName(b, st.cur))})، وما ليس فيها يجيب عنه من علمه ويقول ذلك.</p>
+      <div class="rd-ask-log" id="rdAskLog">${log || '<p class="note-text">اسأله ما يطرأ لك وأنت تقرأ.</p>'}</div>
+      <div class="rd-chat-msg" id="rdAskMsg"></div>
+      <span class="rd-inrow"><textarea id="rdAskIn" rows="2" placeholder="اكتب سؤالك…"></textarea><button type="button" class="primary" data-rd="askgo">أرسل</button></span>`;
+  } else {
+    const x = A.r.find((m) => m.id === st.ask.open);
+    const bp = rdBookPage(b, st.cur) || st.cur;
+    const past = A.r.slice().reverse().filter((m) => !x || m.id !== x.id).slice(0, 8);
+    body = `<div class="rd-ask-range"><span>من صفحة</span><input type="number" id="rdAskA" inputmode="numeric" min="1" value="${x ? rdBookPage(b, x.a) || x.a : bp}" aria-label="من صفحة" data-novoice><span>إلى</span><input type="number" id="rdAskZ" inputmode="numeric" min="1" value="${x ? rdBookPage(b, x.z) || x.z : bp}" aria-label="إلى صفحة" data-novoice>
+      <button type="button" class="primary" data-rd="askr" data-v="s">لخّصها</button><button type="button" class="primary" data-rd="askr" data-v="e">اشرحها</button></div>
+      <p class="note-text">يقرأ الصفحات صوراً، فكل صفحة تُحسب من رصيد مفتاحك، والحد ${RD_ASK_MAX} صفحة في المرة. وما كتبه يُحفظ مع الكتاب فلا يُدفع ثانية.</p>
+      <div class="rd-chat-msg" id="rdAskMsg"></div>
+      ${x ? `<div class="rd-ask-log" id="rdAskLog"><div class="rd-chat-a"><b>${rdAskWay[x.k]} ${esc(rdRangeName(b, x))}</b>${rdPara(x.t)}</div>
+        ${x.c.map((m) => `<div class="rd-chat-q">${esc(m.q)}</div><div class="rd-chat-a">${rdPara(m.a)}</div>`).join('')}</div>
+        <span class="rd-inrow"><textarea id="rdAskIn" rows="2" placeholder="اسأله عن هذه الصفحات…"></textarea><button type="button" class="primary" data-rd="askgo">أرسل</button></span>` : ''}
+      ${past.length ? `<div class="rd-ask-past"><small>ما سألته قبل:</small>${past.map((m) => `<button type="button" class="chip" data-rd="askopen" data-v="${m.id}">${rdAskWay[m.k]} ${esc(rdRangeName(b, m))}</button>`).join('')}</div>` : ''}`;
+  }
+  box.innerHTML = head + body;
+  if (typed && $('rdAskIn')) $('rdAskIn').value = typed;
+  const log = $('rdAskLog');
+  if (log) log.scrollTop = tab === 'r' && !st.ask.toEnd ? 0 : log.scrollHeight;
+  st.ask.toEnd = false;
+}
+// the page he is on, as he scrolls
+function rdAskNoteShow() {
+  const st = rdState, b = rdBook(), n = $('rdAskNote');
+  if (st && b && n) n.textContent = `يجيب من صفحتك الآن (${rdPgName(b, st.cur)})، وما ليس فيها يجيب عنه من علمه ويقول ذلك.`;
+}
+const rdAskSay = (t, err) => { const m = $('rdAskMsg'); if (m) m.innerHTML = t ? `<p class="${err ? 'rd-err' : 'rd-wait-in'}">${err ? '' : '<span class="spin"></span> '}${esc(t)}</p>` : ''; };
+const RD_ASK_SYS = 'You are a patient teacher helping a reader with an Arabic book (often Islamic and scholarly works). Write clear Modern Standard Arabic, plain text only (no markdown, no headings with #). Be faithful: keep apart what the book says from what you add, and never invent what the pages do not say.';
+async function rdAskSend(el) {
+  const st = rdState, b = rdBook(), inp = $('rdAskIn');
+  if (!st || !b || !inp) return;
+  const q = inp.value.trim();
+  if (!q) { inp.focus(); return; }
+  if (!AI.on()) { rdAskSay('ليجيبك الذكاء الاصطناعي أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return; }
+  const tab = st.ask.tab, x = tab === 'r' ? b.ask.r.find((m) => m.id === st.ask.open) : null;
+  if (tab === 'r' && !x) return;
+  el.disabled = true;
+  rdAskSay('يكتب الذكاء الاصطناعي جوابه…');
+  const book = `Book: «${b.title}»${b.author ? ` by ${b.author}` : ''}.`;
+  try {
+    let res;
+    const schema = { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } };
+    if (x) {
+      const prev = x.c.slice(-6).map((m) => `Reader: ${m.q}\nYou: ${m.a}`).join('\n\n');
+      res = await AI.ask({ system: RD_ASK_SYS, effort: 'low', maxTokens: 2500, schema,
+        prompt: `${book}\nPages ${rdRangeName(b, x)}.\nYour detailed notes of what these pages say:\n${x.n || '(none)'}\n\nYour ${x.k === 'e' ? 'explanation' : 'summary'} of them:\n${x.t}\n${prev ? `\nThe conversation so far:\n${prev}\n` : ''}\nReader's question about these pages: ${q}\n\nAnswer briefly. If your notes do not settle it, say that the answer is not in what you noted of these pages before answering from your own knowledge.` });
+    } else {
+      const p = st.cur, img = await rdPageJpeg(p);
+      if (rdState !== st) return;
+      const prev = b.ask.q.slice(-4).map((m) => `Reader (at ${rdPgName(b, m.p)}): ${m.q}\nYou: ${m.a}`).join('\n\n');
+      res = await AI.ask({ system: RD_ASK_SYS, effort: 'low', maxTokens: 2500, schema,
+        prompt: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img } },
+          { type: 'text', text: `${book}\nThe image is the page he is reading now (${rdPgName(b, p)}).${prev ? `\nHis earlier questions:\n${prev}\n` : ''}\nHis question: ${q}\n\nAnswer briefly. Answer from this page when it answers the question, and then say in a last short line which part of the page you relied on; when the page does not answer it, begin with «ليس في هذه الصفحة جوابه، ومن علمي:» and answer from your own knowledge.` }] });
+      if (!String((res && res.text) || '').trim()) throw new Error('empty');
+      b.ask.q.push({ id: uid(), p, q, a: String(res.text).trim(), at: Date.now() });
+      if (b.ask.q.length > 60) b.ask.q = b.ask.q.slice(-60);
+    }
+    const a = String((res && res.text) || '').trim();
+    if (!a) throw new Error('empty');
+    if (x) { x.c.push({ q, a, at: Date.now() }); if (x.c.length > 30) x.c = x.c.slice(-30); }
+    save();
+    if (rdState !== st) return;
+    st.ask.toEnd = true;
+    rdAskShow();
+  } catch (e) {
+    if (el.isConnected) el.disabled = false;
+    rdAskSay(e && e.message === 'empty' ? 'لم يكتب الذكاء الاصطناعي جواباً. حاول مرة أخرى.' : AI.friendly(e), true);
+  }
+}
+async function rdAskRange(k, el) {
+  const st = rdState, b = rdBook();
+  if (!st || !b) return;
+  const off = b.rdOff || 0, A = parseInt(num($('rdAskA').value), 10), Z = parseInt(num($('rdAskZ').value), 10);
+  const a = A + off, z = Z + off;
+  if (!(A > 0 && Z >= A)) { rdAskSay('اكتب صفحتين، والأولى قبل الثانية.', true); return; }
+  if (a < 1 || z > st.n) { rdAskSay('هذه الصفحات ليست كلها في الملف.', true); return; }
+  if (z - a + 1 > RD_ASK_MAX) { rdAskSay(`الحد ${RD_ASK_MAX} صفحة في المرة.`, true); return; }
+  const old = b.ask.r.find((m) => m.a === a && m.z === z && m.k === k);
+  if (old) { st.ask.open = old.id; rdAskShow(); return; } // kept: not paid for again
+  if (!AI.on()) { rdAskSay('ليقرأ الذكاء الاصطناعي الصفحات أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return; }
+  for (const btn of document.querySelectorAll('#rdAsk [data-rd="askr"]')) btn.disabled = true;
+  const again = () => { for (const btn of document.querySelectorAll('#rdAsk [data-rd="askr"]')) btn.disabled = false; };
+  try {
+    const imgs = [];
+    for (let p = a; p <= z; p++) {
+      rdAskSay(`يجهّز الصفحات ${p - a + 1} من ${z - a + 1}…`);
+      imgs.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await rdPageJpeg(p) } });
+      if (rdState !== st) return;
+    }
+    rdAskSay(`يقرأ الذكاء الاصطناعي ${plural(z - a + 1, 'صفحة واحدة', 'صفحتين', 'صفحات', 'صفحة')} ويكتب…`);
+    const want = k === 'e'
+      ? 'Explain these pages in plain, simple Arabic for a thoughtful general reader: what the author argues and means, step by step in the order of the pages, in short paragraphs; clarify difficult terms briefly where they occur. Do not add opinions or rulings the pages do not state.'
+      : 'Summarise these pages in Arabic: their main ideas in the order of the pages, as short numbered points written «١- …» each on its own line, faithful to the author. Do not add opinions or rulings the pages do not state.';
+    const res = await AI.ask({ system: RD_ASK_SYS, effort: 'low', maxTokens: 12000,
+      schema: { type: 'object', additionalProperties: false, required: ['text', 'notes'], properties: { text: { type: 'string', description: 'what the reader asked for' }, notes: { type: 'string', description: 'detailed notes of what each page says, page by page, faithful and specific (claims, evidence, examples, names, terms), to answer later questions without the pages' } } },
+      prompt: [...imgs, { type: 'text', text: `Book: «${b.title}»${b.author ? ` by ${b.author}` : ''}.\nThe images are the book's pages ${rdRangeName(b, { a, z })}, in order.\n\n${want}\n\nAlso write «notes»: detailed notes of what each page says, page by page (headed with its page), for answering the reader's later questions about these pages.` }] });
+    const t = String((res && res.text) || '').trim();
+    if (!t) throw new Error('empty');
+    const x = { id: uid(), a, z, k, t, n: String(res.notes || '').trim(), at: Date.now(), c: [] };
+    b.ask.r.push(x);
+    if (b.ask.r.length > 30) b.ask.r = b.ask.r.slice(-30);
+    save();
+    if (rdState !== st) return;
+    st.ask.open = x.id;
+    rdAskShow();
+  } catch (e) {
+    again();
+    rdAskSay(e && e.message === 'empty' ? 'لم يكتب الذكاء الاصطناعي شيئاً. حاول مرة أخرى.' : AI.friendly(e), true);
+  }
+}
+
+// ---------- «🎨 الألوان» (v229): his words «ألوان لصفحات pdf أكثر هدوءًا». The colour lies over the page (the text darker
+// with it, as on paper); «ليلي هادئ» turns the page dark and its text light. For this device, as the writing pages' colours
+const RD_THEMES = [['w', 'أبيض', '#ffffff'], ['i', 'عاجي', '#fbf6e9'], ['c', 'كريمي', '#f6ecd4'], ['s', 'رملي', '#efe3c8'], ['g', 'أخضر ورقي', '#e6efdd'], ['b', 'رمادي مزرق', '#e4e9ee'], ['n', 'ليلي هادئ', '#2b2b2b']];
+function rdThemeSet(k) {
+  const d = $('rdView'), t = RD_THEMES.find(([x]) => x === k) || RD_THEMES[0];
+  if (!d) return;
+  d.dataset.th = t[0];
+  d.style.setProperty('--rd-tint', t[2]);
+}
+function rdThemePop() {
+  const cur = rdKeep('mahami-rdtheme') || 'w', pop = $('rdPop');
+  pop.className = 'rd-pop';
+  pop.innerHTML = `<b class="rd-ex-h">🎨 لون الصفحات</b>
+    <div class="rd-ths">${RD_THEMES.map(([k, n, c]) => `<button type="button" data-rd="theme" data-v="${k}" aria-pressed="${k === cur}"><i style="background:${c}"></i>${n}</button>`).join('')}</div>
+    <p class="note-text explain">يتذكّره هذا الجهاز، ولا يغيّر ملف الكتاب.</p>
+    <button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
+  pop.hidden = false;
+}
+
+// ---------- «🎯 تركيز» (v229): his words «أن تبقى الصفحة وحدها ظاهرة بكامل الشاشة مع مؤقت نفس الذي في كتاباتي».
+// The head, the tools, the side panel and «اسأل» go; the screen is the phone's whole screen where it allows it; two small
+// buttons stay at the foot: the timer of «مؤلفاتي» itself (the same one: started here or there, it is one) and «✕» to come back.
+// Its time is a session «القراءة: «الكتاب»» in «وقت التركيز»
+function rdFocus(on) {
+  const d = $('rdView');
+  if (!d || !rdState) return;
+  rdState.focus = on;
+  d.classList.toggle('rd-focus', on);
+  rdBubbleHide();
+  $('rdPop').hidden = true;
+  $('rdTmPop').hidden = true;
+  try {
+    if (on && !document.fullscreenElement && d.requestFullscreen) d.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  } catch {}
+  wrTmShow();
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && rdState && rdState.focus) rdFocus(false); });
+function rdTmPop() {
+  const p = $('rdTmPop');
+  if (!p.hidden) { p.hidden = true; return; }
+  p.innerHTML = wrTmPopHTML().replace(/data-wtm=/g, 'data-rd="tm" data-v=').replace('id="wrTmMin"', 'id="rdTmMin"');
+  p.hidden = false;
+}
+function rdTm(v) {
+  const b = rdBook();
+  if (v === 'own') { const m = Math.round(num(($('rdTmMin') || {}).value || '')); if (!(m >= 1 && m <= 600)) { toast('اكتب الدقائق، مثل: ٢٥'); return; } v = String(m); }
+  wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
+  $('rdTmPop').hidden = true;
+}

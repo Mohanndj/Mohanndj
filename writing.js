@@ -2097,7 +2097,7 @@ function wrTmPopHTML() {
     <button type="button" class="chip" data-wtm="${wrTmS.end ? 'pause' : 'go'}">${wrTmS.end ? 'أوقفه مؤقتاً' : 'أكمل'}</button>
     <button type="button" class="chip danger-text" data-wtm="stop">أنهِه الآن</button></div>`;
 }
-function wrTm(a) {
+function wrTm(a, who) { // (v229) «who»: the reader's «تركيز» starts it too: {what: 'القراءة', label: its book}
   if (a === 'pause' && wrTmS && wrTmS.end) { wrTmS.left = wrTmLeft(); wrTmS.end = 0; }
   else if (a === 'go' && wrTmS && !wrTmS.end) { wrTmS.end = Date.now() + wrTmS.left; }
   else if (a === 'stop') { wrTmDone(false); }
@@ -2105,7 +2105,7 @@ function wrTm(a) {
     const m = a === 'own' ? Math.round(num(($('wrTmMin') || {}).value || '')) : Number(a);
     if (!(m >= 1 && m <= 600)) { toast('اكتب الدقائق، مثل: ٢٥'); return; }
     const b = wrState && wrState.book;
-    wrTmS = { dur: m * 60000, end: Date.now() + m * 60000, left: 0, start: Date.now(), label: b ? (b.title || WR_KINDS[b.kind].none) : '' };
+    wrTmS = { dur: m * 60000, end: Date.now() + m * 60000, left: 0, start: Date.now(), label: who ? who.label : b ? (b.title || WR_KINDS[b.kind].none) : '', ...(who ? { what: who.what } : {}) };
   }
   wrTmStore();
   wrPopsClose();
@@ -2116,7 +2116,7 @@ function wrTmDone(full) {
   if (!wrTmS) return;
   const ms = full ? wrTmS.dur : wrTmS.dur - wrTmLeft(), end = full && wrTmS.end ? wrTmS.end : Date.now();
   if (ms >= 60000) {
-    S.sessions.push({ id: uid(), taskId: '', start: end - ms, end, ms: Math.round(ms), mode: 'write', label: `الكتابة${wrTmS.label ? `: «${wrTmS.label}»` : ''}` });
+    S.sessions.push({ id: uid(), taskId: '', start: end - ms, end, ms: Math.round(ms), mode: 'write', label: `${wrTmS.what || 'الكتابة'}${wrTmS.label ? `: «${wrTmS.label}»` : ''}` });
     save();
   }
   wrTmS = null;
@@ -2125,12 +2125,13 @@ function wrTmDone(full) {
   else if (ms >= 60000) toast(`سُجّل ${fmtDur(ms)} في وقت التركيز`);
 }
 function wrTmShow() {
-  const btn = $('wrTmBtn');
   if (wrTmS && wrTmS.end && wrTmLeft() <= 0) wrTmDone(true);
-  if (btn) {
+  for (const [bid, pid] of [['wrTmBtn', 'wrTmPop'], ['rdTmBtn', 'rdTmPop']]) { // (v229) and the reader's «تركيز»
+    const btn = $(bid);
+    if (!btn) continue;
     btn.textContent = !wrTmS ? '⏱ مؤقت' : `${wrTmS.end ? '⏱' : '⏸'} ${wrMMSS(wrTmLeft())}`;
     btn.classList.toggle('on', !!wrTmS);
-    const p = $('wrTmPop'); if (p && !p.hidden && !p.contains(document.activeElement)) p.innerHTML = wrTmPopHTML();
+    const p = $(pid); if (p && !p.hidden && !p.contains(document.activeElement)) p.innerHTML = pid === 'rdTmPop' ? wrTmPopHTML().replace(/data-wtm=/g, 'data-rd="tm" data-v=').replace('id="wrTmMin"', 'id="rdTmMin"') : wrTmPopHTML();
   }
   clearInterval(wrTmI);
   if (wrTmS && wrTmS.end) wrTmI = setInterval(wrTmShow, 1000);

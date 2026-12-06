@@ -2874,3 +2874,44 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-chat-q { justify-self: start; max-width: 90%; padding: 6px 10px; border-radius: 12px 12px 12px 4px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .rd-chat-a p { margin: 0 0 6px; line-height: 1.9; }
 .rd-chat textarea { flex: 1; min-width: 0; resize: vertical; }
+
+/* v229 «القارئ»: «✨ اسأل» under the pages, «🎨 الألوان», «🎯 تركيز» */
+.rd-tools > button { min-width: 52px; }
+.rd-ask { flex: none; max-height: 62%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--card); color: var(--fg); border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -6px 18px rgba(0,0,0,.12); overflow: hidden; }
+.rd-ask[hidden] { display: none; }
+.rd-ask-h { display: flex; align-items: center; gap: 6px; }
+.rd-ask-h b { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rd-ask-note { margin: 0; }
+.rd-ask > * { flex: none; }
+.rd-ask > .rd-ask-log { flex: 1 1 auto; min-height: 110px; display: grid; align-content: start; gap: 8px; overflow: auto; }
+.rd-ask-log .rd-chat-q small { color: var(--muted); font-weight: 400; }
+.rd-ask-log .rd-chat-a b { display: block; margin-bottom: 4px; }
+.rd-ask-log p { margin: 0 0 6px; line-height: 1.85; }
+.rd-ask .rd-inrow textarea { flex: 1; min-width: 0; }
+.rd-ask-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rd-ask-range input { width: 64px; padding: 6px 8px; text-align: center; }
+.rd-ask-range button { padding: 7px 14px; }
+.rd-ask-past { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rd-ask-past small { color: var(--muted); }
+.rd-view.rd-ask-on .rd-tools { bottom: 10px; }
+.rd-ths { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rd-ths button { display: grid; justify-items: center; gap: 4px; padding: 6px 2px; border: 0; background: none; color: var(--fg); font: inherit; font-size: .8rem; }
+.rd-ths i { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--line); }
+.rd-ths button[aria-pressed="true"] i { border: 3px solid var(--accent); }
+.rd-ths button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+/* the colour over the page: the text takes it as ink on tinted paper; highlights keep theirs */
+.rd-view:not([data-th="w"]):not([data-th="n"]) .rd-pg { background: var(--rd-tint); }
+.rd-view:not([data-th="w"]):not([data-th="n"]) .rd-pg::after { content: ''; position: absolute; inset: 0; background: var(--rd-tint); mix-blend-mode: multiply; pointer-events: none; }
+.rd-view[data-th="n"] .rd-scroll { background: #161616; }
+.rd-view[data-th="n"] .rd-pg { background: #2b2b2b; box-shadow: none; }
+.rd-view[data-th="n"] .rd-pg canvas { filter: invert(.88) hue-rotate(180deg) sepia(.15); }
+.rd-view[data-th="n"] .rd-hl, .rd-view[data-th="n"] .rd-live { mix-blend-mode: normal; opacity: .38; }
+.rd-view[data-th="n"] .rd-pn { color: #6b7280; }
+/* «تركيز»: the pages alone */
+.rd-fbar { display: none; }
+.rd-view.rd-focus .rd-head, .rd-view.rd-focus .rd-tools, .rd-view.rd-focus .rd-panel, .rd-view.rd-focus .rd-ask, .rd-view.rd-focus .rd-bubble { display: none !important; }
+.rd-view.rd-focus .rd-fbar { display: flex; gap: 6px; position: absolute; z-index: 6; inset-inline-end: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); opacity: .92; }
+.rd-view.rd-focus .rd-fbar .wr-tm { box-shadow: 0 2px 8px rgba(0,0,0,.18); padding: 6px 12px; }
+.rd-view.rd-focus .rd-pages { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+.rd-tmpop { position: absolute; bottom: calc(56px + env(safe-area-inset-bottom, 0px)); z-index: 7; }
+.rd-tmpop[hidden] { display: none; }
