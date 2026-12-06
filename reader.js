@@ -289,12 +289,12 @@ function rdDialog() {
     <button type="button" class="rd-erfab" id="rdErFab" hidden aria-pressed="false" aria-label="امسح مرة بالقلم">🧽</button>
     <div class="rd-bubble" id="rdBubble" hidden></div>
     <div class="rd-during" id="rdDuring" hidden></div>
+    <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm rd-fonly" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm rd-fonly" data-rd="idea">💡 فكرة</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm rd-fonly" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
+    <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
     </div>
     <section class="rd-ask" id="rdAsk" hidden aria-label="اسأل"></section>
-    <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm" data-rd="idea">💡 فكرة</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
-    <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
     <div class="rd-pop" id="rdPop" hidden></div>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rdGrain" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.35"/><feComposite in="SourceGraphic" operator="in"/></filter></svg>
     <div class="rd-msg" id="rdMsg" role="status" hidden></div>
