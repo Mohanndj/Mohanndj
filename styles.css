@@ -2877,8 +2877,20 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-pop.rd-ex { max-width: 560px; max-height: calc(100% - 140px); overflow-y: auto; }
 .rd-pop.rd-rem { max-height: calc(100% - 140px); overflow-y: auto; } /* «🔔 تذكير» (v230) */
 .rd-remf { display: grid; gap: 8px; }
-.rd-during { position: absolute; z-index: 4; top: 8px; inset-inline: 50px; margin-inline: auto; width: max-content; max-width: calc(100% - 100px); padding: 4px 12px; border-radius: 999px; background: var(--card); color: var(--muted); font-size: .85em; box-shadow: 0 1px 6px rgba(0,0,0,.15); opacity: .9; pointer-events: none; text-align: center; } /* «أثناء القراءة» (v236) */
-.rd-during b { color: var(--accent); font-weight: 600; }
+.rd-during { position: absolute; z-index: 5; top: 10px; inset-inline-end: 10px; width: min(330px, calc(100% - 20px)); height: 230px; display: flex; flex-direction: column; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 3px 14px rgba(0,0,0,.18); font-size: .92em; overflow: hidden; } /* «أثناء القراءة» (v236): a box that does not grow */
+.rd-during.fold { height: auto; }
+.rd-during[hidden] { display: none; }
+.rdb-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: var(--accent-soft); color: var(--accent); }
+.rdb-h button { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; padding: 2px 4px; }
+.rdb-qs { padding: 4px 12px; color: var(--muted); font-size: .9em; border-bottom: 1px solid var(--line); }
+.rdb-l { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px 26px 6px 12px; list-style: disc; }
+.rdb-l li { margin: 3px 0; overflow-wrap: anywhere; }
+.rdb-l small, .after-pts small { color: var(--accent); font-weight: 600; }
+.rdb-l .rdb-none { list-style: none; color: var(--muted); margin-inline-start: -14px; }
+.rdb-in { display: flex; gap: 6px; padding: 7px 8px; border-top: 1px solid var(--line); }
+.rdb-in input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--bg); color: var(--fg); }
+.rdb-in button { white-space: nowrap; border: 0; border-radius: 10px; padding: 0 12px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; }
+.after-pts ul { margin: 4px 0 0; padding-inline-start: 20px; }
 .rd-idfrom { margin: 0; color: var(--muted); font-size: .92em; } /* «💡 فكرة» (v236) */
 .rd-ex-h { font-size: 1.05rem; }
 .rd-ex-q { margin: 0; padding: 8px 12px; border-inline-start: 4px solid #fde047; background: var(--accent-soft); border-radius: 8px; font-size: .92rem; color: var(--muted); max-height: 7.5em; overflow-y: auto; }

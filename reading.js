@@ -277,7 +277,7 @@ function saveAfter() {
   const pg = (id) => { const x = $(id).value.match(/[0-9٠-٩۰-۹]+/); return x ? Math.round(num(x[0])) : ''; };
   const a = [0, 1].map((i) => $(`afQ${i}`).value.trim());
   const pre = [0, 1].map((i) => ($(`afP${i}`) ? $(`afP${i}`).value.trim() : e.pre[i]));
-  if (!a[0] && !a[1] && !pre.some(Boolean)) { toast('اكتب جواباً واحداً على الأقل، أو احذف الجلسة.'); return false; }
+  if (!a[0] && !a[1] && !pre.some(Boolean) && !e.pts.length) { toast('اكتب جواباً واحداً على الأقل، أو احذف الجلسة.'); return false; }
   Object.assign(e, normalizeAfter({ ...e, from: pg('afFrom'), to: pg('afTo'), a, pre }));
   save();
   return true;
@@ -285,7 +285,7 @@ function saveAfter() {
 function afterHTML(b) {
   const n = b.after.length;
   return `<p class="note-text">${n ? `${n} ${n === 1 ? 'جلسة' : n === 2 ? 'جلستان' : 'جلسات'} من هذا الكتاب` : 'لا شيء بعد: يُكتب هنا ما تجيب به عن سؤالي «بعد الجلسة»'}</p>
-    ${n ? `<div class="bk-bens">${afterSorted(b).map((e) => `<div class="bk-ben bk-after" role="button" tabindex="0" data-action="lib-after-open" data-v="${esc(e.id)}"><div class="after-band">${esc(afterHead(e))}</div>${rdPre().map(([q], i) => (e.pre[i] ? `<div class="ben-text after-pre"><b class="ben-lbl">${esc(q)}</b>${esc(e.pre[i])}</div>` : '')).join('')}${RN_QS.map(([q], i) => (e.a[i] ? `<div class="${i ? 'ben-lesson' : 'ben-text'}"><b class="ben-lbl">${esc(q)}</b>${esc(e.a[i])}</div>` : '')).join('')}</div>`).join('')}</div>` : ''}`;
+    ${n ? `<div class="bk-bens">${afterSorted(b).map((e) => `<div class="bk-ben bk-after" role="button" tabindex="0" data-action="lib-after-open" data-v="${esc(e.id)}"><div class="after-band">${esc(afterHead(e))}</div>${rdPre().map(([q], i) => (e.pre[i] ? `<div class="ben-text after-pre"><b class="ben-lbl">${esc(q)}</b>${esc(e.pre[i])}</div>` : '')).join('')}${e.pts.length ? `<div class="ben-text after-pts"><b class="ben-lbl">أثناء القراءة</b><ul>${e.pts.map((x) => `<li>${esc(x.t)}${x.p !== '' ? ` <small>ص ${x.p}</small>` : ''}</li>`).join('')}</ul></div>` : ''}${RN_QS.map(([q], i) => (e.a[i] ? `<div class="${i ? 'ben-lesson' : 'ben-text'}"><b class="ben-lbl">${esc(q)}</b>${esc(e.a[i])}</div>` : '')).join('')}</div>`).join('')}</div>` : ''}`;
 }
 // (v193) the book a task of «خطِّط» belongs to: one of the tasks he wrote under a linked book's year goal
 const bookOfPlanTask = (t) => (t && !t.bookId && !t.sciId ? S.books.find((b) => bookGoal(b) && khGoalTasks(bookGoal(b)).some((x) => x.id === t.id)) || null : null);

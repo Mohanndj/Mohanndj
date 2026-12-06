@@ -316,6 +316,7 @@ function rdDialog() {
   sc.addEventListener('touchstart', (e) => { if (rdState && rdPenOn() && [...e.changedTouches].some((t) => t.touchType === 'stylus') && e.cancelable) e.preventDefault(); }, { passive: false });
   sc.addEventListener('contextmenu', (e) => e.preventDefault());
   sc.addEventListener('touchcancel', rdPinchEnd);
+  d.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'rdBoxIn') { e.preventDefault(); rdBoxAdd(); } });
   d.addEventListener('close', () => { if (rdState) rdClose(true); });
   d.addEventListener('cancel', (e) => { if (rdPopsClose()) e.preventDefault(); });
   return d;
@@ -556,7 +557,7 @@ function rdCurrent() {
   const sc = $('rdScroll'), mid = sc.scrollTop + sc.clientHeight * 0.35;
   let p = st.cur;
   for (const pg of $('rdPages').children) { if (pg.offsetTop <= mid) p = Number(pg.dataset.p); else break; }
-  if (p !== st.cur) { st.cur = p; rdHeadShow(); rdPanelShow(); }
+  if (p !== st.cur) { st.cur = p; rdHeadShow(); rdPanelShow(); rdBoxPage(); }
   rdSaveAt();
 }
 function rdSaveAt(now) {
@@ -621,6 +622,8 @@ function rdAction(a, el, e) {
   if (a === 'askopen') { st.ask.open = el.dataset.v; rdAskShow(); return; }
   if (a === 'themes') { rdBubbleHide(); rdThemePop(); return; }
   if (a === 'rem') { rdBubbleHide(); $('rdTmPop').hidden = true; rdRemPop(); return; }
+  if (a === 'boxadd') { rdBoxAdd(); return; }
+  if (a === 'boxfold') { rdKeep('mahami-rdbox', rdKeep('mahami-rdbox') === '0' ? '1' : '0'); rdDuringShow(); return; }
   if (a === 'presave') { rdPreSave(); return; }
   if (a === 'postsave') { rdPostSave(); return; }
   if (a === 'postx') { rdSess(null); rdPopHide(); return; }
@@ -1729,13 +1732,40 @@ function rdPreSave() {
   if (s) { s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : '')); rdSess(s); }
   rdPopHide();
 }
-// «أثناء القراءة» while the timer of this book's session runs
+// «أثناء القراءة» while the timer of this book's session runs: his words «أقترح تصير قائمة في مربع لا يمتدد وتظهر
+// الأفكار على شكل نقاط وزر للصفحة» and «جميل نفذ» after its picture: a box of a fixed size, the three questions, the
+// points he writes (each with its page, scrolled inside the box), a field and «＋ ص N» adding one; folded to its head
+// (kept per device, mahami-rdbox); the points go with the session into «بعد الجلسة»
 function rdDuringShow() {
   const el = $('rdDuring'), s = rdSess();
   if (!el) return;
   const on = !!(rdState && s && s.id === rdState.id && !s.end && wrTmS && wrTmS.what === 'القراءة');
   el.hidden = !on;
-  if (on && !el.textContent) el.innerHTML = `<b>أثناء القراءة:</b> ${RM_SECS[1][1].map(([q]) => esc(q)).join(' | ')}`;
+  if (!on) return;
+  const fold = rdKeep('mahami-rdbox') === '0', pts = s.pts || [];
+  el.classList.toggle('fold', fold);
+  el.innerHTML = `<div class="rdb-h"><b>أثناء القراءة${pts.length ? ` (${pts.length})` : ''}</b><button type="button" data-rd="boxfold">${fold ? '▴ افتحه' : '▾ طيّه'}</button></div>
+    ${fold ? '' : `<div class="rdb-qs">${RM_SECS[1][1].map(([q]) => esc(q)).join(' | ')}</div>
+    <ul class="rdb-l">${pts.length ? pts.map((x) => `<li>${esc(x.t)}${x.p !== '' ? ` <small>ص ${x.p}</small>` : ''}</li>`).join('') : '<li class="rdb-none">اكتب الفكرة أو الدليل أو ما لم تفهمه، ثم اضغط زر الصفحة.</li>'}</ul>
+    <div class="rdb-in"><input type="text" id="rdBoxIn" placeholder="اكتب نقطة…" dir="rtl" autocomplete="off"><button type="button" data-rd="boxadd" id="rdBoxAdd"></button></div>`}`;
+  rdBoxPage();
+  const l = el.querySelector('.rdb-l'); if (l) l.scrollTop = l.scrollHeight;
+}
+function rdBoxPage() {
+  const btn = $('rdBoxAdd'), b = rdBook();
+  if (!btn || !b || !rdState) return;
+  const n = rdBookPage(b, rdState.cur);
+  btn.textContent = n ? `＋ ص ${n}` : '＋ أضف';
+}
+function rdBoxAdd() {
+  const s = rdSess(), inp = $('rdBoxIn'), b = rdBook();
+  if (!s || !inp || !b) return;
+  const t = inp.value.trim();
+  if (!t) { inp.focus(); return; }
+  (s.pts = s.pts || []).push({ t, p: rdBookPage(b, rdState.cur) });
+  rdSess(s);
+  rdDuringShow();
+  setTimeout(() => { const x = $('rdBoxIn'); if (x) x.focus(); }, 30);
 }
 // the timer ended (wrTmDone in writing.js): «بعد الجلسة» now if this book is open, or when it opens
 function rdTmEnded(was) {
@@ -1755,6 +1785,7 @@ function rdPostPop() {
   pop.innerHTML = `<b class="rd-ex-h">بعد الجلسة</b>
     <div class="rd-remf"><div class="rn-pgs">${pg('rdPostFrom', 'من صفحة', s.from)}${pg('rdPostTo', 'إلى صفحة', to)}</div>
     ${RN_QS.map(([q, x], i) => `<label class="field"><span>${rdQLabel('٦٧'[i], q, x)}</span><textarea id="rdPost${i}" rows="3" dir="rtl"></textarea></label>`).join('')}</div>
+    ${(s.pts || []).length ? `<p class="note-text">ومعها نقاطك أثناء القراءة: ${(s.pts || []).length}</p>` : ''}
     <p class="note-text explain">تُحفظ في تبويب «بعد الجلسة» في صفحة الكتاب، مع جوابيك «قبل القراءة».</p>
     <div class="btn-row"><button type="button" class="primary" data-rd="postsave">احفظ</button><button type="button" class="ghost" data-rd="postx">تخطَّ</button></div>`;
   pop.hidden = false;
@@ -1764,8 +1795,8 @@ function rdPostSave() {
   if (!s || !b) { rdPopHide(); return; }
   const pg = (id) => { const x = ($(id).value || '').match(/[0-9٠-٩۰-۹]+/); return x ? Math.round(num(x[0])) : ''; };
   const a = [0, 1].map((i) => $(`rdPost${i}`).value.trim());
-  if (a.some(Boolean) || s.pre.some(Boolean)) {
-    b.after.push(normalizeAfter({ id: uid(), d: today(), from: pg('rdPostFrom'), to: pg('rdPostTo'), a, pre: s.pre, rd: true }));
+  if (a.some(Boolean) || s.pre.some(Boolean) || (s.pts || []).length) {
+    b.after.push(normalizeAfter({ id: uid(), d: today(), from: pg('rdPostFrom'), to: pg('rdPostTo'), a, pre: s.pre, pts: s.pts, rd: true }));
     save();
     rdMsg(`حُفظت الجلسة في «بعد الجلسة» من «${b.title}» ✓`);
   }

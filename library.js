@@ -51,7 +51,7 @@ function normalizeBook(b) {
   };
 }
 const afterPg = (v) => (Number(v) > 0 ? Math.round(Number(v)) : '');
-const normalizeAfter = (e) => ({ id: String(e.id), d: e.d || '', from: afterPg(e.from), to: afterPg(e.to), a: [0, 1].map((i) => String((e.a || [])[i] || '')), pre: [0, 1].map((i) => String((e.pre || [])[i] || '')), rd: !!e.rd }); // (v236) «قبل القراءة» answered when the reader's timer started, and «rd»: answered in the reader
+const normalizeAfter = (e) => ({ id: String(e.id), d: e.d || '', from: afterPg(e.from), to: afterPg(e.to), a: [0, 1].map((i) => String((e.a || [])[i] || '')), pre: [0, 1].map((i) => String((e.pre || [])[i] || '')), pts: Array.isArray(e.pts) ? e.pts.filter((x) => x && x.t).map((x) => ({ t: String(x.t), p: afterPg(x.p) })) : [], rd: !!e.rd }); // (v236) «قبل القراءة» answered when the reader's timer started, and «rd»: answered in the reader
 
 const BOOK_RV = [7, 30, 90, 180, 365];
 const booksDue = () => S.books.filter((b) => b.rv && b.status === 'read' && b.rvDue && b.rvDue <= today());
