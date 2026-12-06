@@ -985,33 +985,48 @@ function rdLineInk(cv, y, h) {
   const bh = body[body.length - 1] - body[0] + 1;
   const ink = new Uint8Array(W);
   for (let c = 0; c < W; c++) for (const r of body) if (dark((r * W + c) * 4)) { ink[c] = 1; break; }
-  const gaps = [];
+  const gaps = [], at = [];
   let first = -1, last = -1;
   for (let c = 0; c < W; c++) if (ink[c]) { if (first < 0) first = c; last = c; }
-  for (let c = first, g = 0; c <= last; c++) { if (!ink[c]) g++; else { if (g) gaps.push(g); g = 0; } }
+  for (let c = first, g = 0; c <= last; c++) { if (!ink[c]) g++; else { if (g) { gaps.push(g); at.push(c - g); } g = 0; } }
   // the cut between narrow and wide gaps: the one that keeps each kind closest together (Otsu)
-  let thr = Math.max(2, bh * 0.4);
-  if (gaps.length >= 4) {
-    gaps.sort((a, b) => a - b);
-    const n = gaps.length, tot = gaps.reduce((t, g) => t + g, 0);
-    let best = -1, sum = 0;
+  const otsu = (list, t0) => {
+    if (list.length < 4) return t0;
+    const gs = [...list].sort((a, b) => a - b), n = gs.length, tot = gs.reduce((t, g) => t + g, 0);
+    let best = -1, sum = 0, t = t0;
     for (let i = 0; i < n - 1; i++) {
-      sum += gaps[i];
-      if (gaps[i + 1] === gaps[i]) continue;
+      sum += gs[i];
+      if (gs[i + 1] === gs[i]) continue;
       const w0 = (i + 1) / n, m0 = sum / (i + 1), m1 = (tot - sum) / (n - i - 1);
       const v = w0 * (1 - w0) * (m0 - m1) * (m0 - m1);
-      if (v > best) { best = v; thr = (gaps[i] + gaps[i + 1]) / 2; }
+      if (v > best) { best = v; t = (gs[i] + gs[i + 1]) / 2; }
     }
-    thr = Math.max(2, Math.min(thr, bh * 1.2));
+    return t;
+  };
+  let thr = Math.max(2, bh * 0.4);
+  if (gaps.length >= 4) thr = Math.max(2, Math.min(otsu(gaps, thr), bh * 1.2));
+  // (v240, his words «إذا حددت على الرغبات ذهبت لتأخذ اسم السورة»: a line that starts with a verse in a large font and
+  // goes on in a small one has wide spaces in the first and narrow ones in the second; one cut for the whole line took
+  // a space between the small words for a gap inside a word.) Each gap is also measured against the gaps near it: where
+  // the words around it are cut much narrower than the line's, that cut is the one there.
+  const tAt = new Float32Array(W).fill(thr), R = Math.round(W * 0.2);
+  for (let i = 0; i < gaps.length; i++) {
+    const near = [];
+    for (let j = 0; j < gaps.length; j++) if (Math.abs(at[j] - at[i]) <= R) near.push(gaps[j]);
+    if (near.length < 6) continue;
+    const tl = otsu(near, thr), up = near.filter((g) => g > tl);
+    // only where the spaces between words there are themselves narrower than the line's cut (a smaller font), not
+    // where the same words are merely set closer
+    if (tl < thr * 0.7 && up.length && Math.max(...near) < thr && up.reduce((t, g) => t + g, 0) / up.length < thr * 0.75) for (let c = at[i]; c < at[i] + gaps[i]; c++) tAt[c] = Math.max(2, tl);
   }
-  return { ink, W, thr, pad: Math.round(bh * 0.2) };
+  return { ink, W, thr, tAt, pad: Math.round(bh * 0.2) };
 }
 // a stroke from x0 to x1 (fractions of the page) on that line: it begins at the edge of the word it starts in, and its
 // other end follows the finger (as it moves) or reaches the end of the word it stops in (when the finger leaves).
 // (v228, his words «أحيانا يزيد على كلمة وقفتُ عندها»: a finger in the space between two words belongs to neither; at
 // the end the stroke goes back to the word it passed, never on to the next one, and at the start on to the word ahead)
 function rdSnap(L, x0, x1, fin) {
-  const { ink, W, thr, pad } = L;
+  const { ink, W, thr, pad } = L, tAt = L.tAt || null, t = (c) => (tAt ? tAt[c] : thr);
   const a = Math.max(0, Math.min(W - 1, Math.round(x0 * W))), b = Math.max(0, Math.min(W - 1, Math.round(x1 * W)));
   const dir = b < a ? -1 : 1; // (Arabic: mostly to the left)
   // the word a column is in: on ink, or in a gap narrower than a space between two words
@@ -1019,9 +1034,9 @@ function rdSnap(L, x0, x1, fin) {
     let l = c, r = c;
     while (l >= 0 && !ink[l]) l--;
     while (r < W && !ink[r]) r++;
-    if (!ink[c] && (l < 0 || r >= W || r - l - 1 > thr)) return null;
-    for (let q = l - 1, g = 0; q >= 0; q--) { if (ink[q]) { l = q; g = 0; } else if (++g > thr) break; }
-    for (let q = r + 1, g = 0; q < W; q++) { if (ink[q]) { r = q; g = 0; } else if (++g > thr) break; }
+    if (!ink[c] && (l < 0 || r >= W || r - l - 1 > t(c))) return null;
+    for (let q = l - 1, g = 0; q >= 0; q--) { if (ink[q]) { l = q; g = 0; } else if (++g > t(q)) break; }
+    for (let q = r + 1, g = 0; q < W; q++) { if (ink[q]) { r = q; g = 0; } else if (++g > t(q)) break; }
     return [l, r];
   };
   const inkFrom = (c, d, stop) => { while (c !== stop && c >= 0 && c < W && !ink[c]) c += d; return c; };
