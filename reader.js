@@ -356,7 +356,7 @@ async function rdOpen(id) {
     if (typeof Sync !== 'undefined' && Sync.connected()) rdSync(true);
     // once on this device: how to highlight now that one finger scrolls (v228)
     if (!rdKeep('mahami-rdhold')) { rdKeep('mahami-rdhold', '1'); rdMsg('للتظليل: اضغط على الكلمة لحظة ثم اسحب. وللتمرير: اسحب كالمعتاد.', true); }
-    { const s = rdSess(); if (s && s.id === id && s.end) setTimeout(() => { if (rdState && rdState.id === id) rdPostPop(); }, 400); } // (v236) a session ended while away
+    { const s = rdSess(); if (s && s.wait) rdSess(null); if (s && s.id === id && s.end) setTimeout(() => { if (rdState && rdState.id === id) rdPostPop(); }, 400); } // (v236) a session ended while away
     rdDuringShow();
   } catch (e) {
     if (!rdState || rdState.id !== id) return;
@@ -589,7 +589,7 @@ function rdModeShow() {
 }
 function rdAction(a, el, e) {
   const st = rdState;
-  if (rdPopReq() && a !== 'presave' && a !== 'postsave' && !(el && el.closest && el.closest('#rdPop'))) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return; }
+  if (rdPopReq() && a !== 'presave' && a !== 'postsave' && a !== 'prenot' && !(el && el.closest && el.closest('#rdPop'))) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return; }
   if (a === 'close') { rdClose(); return; }
   if (a === 'menu') { rdMenu(); return; }
   if (a === 'sync') { rdSync(); return; }
@@ -628,6 +628,7 @@ function rdAction(a, el, e) {
   if (a === 'boxpt') { const i = Number(el.dataset.v); if (rdState.boxEd === i) delete rdState.boxEd; else rdState.boxEd = i; rdDuringShow(); setTimeout(() => { const x = $('rdBoxIn'); if (x) x.focus(); }, 30); return; }
   if (a === 'boxfold') { rdKeep('mahami-rdbox', rdKeep('mahami-rdbox') === '0' ? '1' : '0'); rdDuringShow(); return; }
   if (a === 'presave') { rdPreSave(); return; }
+  if (a === 'prenot') { rdSess(null); rdPopHide(true); rdMsg('لم يبدأ المؤقت.'); return; }
   if (a === 'postsave') { rdPostSave(); return; }
   if (a === 'idea') { rdBubbleHide(); $('rdTmPop').hidden = true; rdIdeaPop(); return; }
   if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
@@ -1707,12 +1708,13 @@ function rdTm(v) {
   const b = rdBook();
   if (v === 'own') { const m = Math.round(num(($('rdTmMin') || {}).value || '')); if (!(m >= 1 && m <= 600)) { toast('اكتب الدقائق، مثل: ٢٥'); return; } v = String(m); }
   const fresh = !wrTmS && /^\d+$/.test(v);
-  wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
   $('rdTmPop').hidden = true;
-  if (fresh && wrTmS && b) { // (v236) a session begins: «قبل القراءة»
-    rdSess({ id: b.id, from: rdBookPage(b, rdState.cur), pre: ['', ''], t: Date.now() });
+  if (fresh && b) { // (v236) a session begins: «قبل القراءة»; (v237) the timer starts when both are answered
+    rdSess({ id: b.id, from: rdBookPage(b, rdState.cur), pre: ['', ''], wait: v });
     rdPrePop();
+    return;
   }
+  wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
   rdDuringShow();
 }
 
@@ -1730,7 +1732,7 @@ function rdPrePop() {
   pop.className = 'rd-pop rd-rem';
   pop.innerHTML = `<b class="rd-ex-h">قبل القراءة</b>
     <div class="rd-remf">${rdPre().map(([q, x], i) => `<label class="field"><span>${rdQLabel('١٢'[i], q, x)}</span><textarea id="rdPre${i}" rows="2" dir="rtl">${esc(s.pre[i] || '')}</textarea></label>`).join('')}</div>
-    <div class="btn-row"><button type="button" class="primary" data-rd="presave">ابدأ القراءة</button></div>
+    <div class="btn-row"><button type="button" class="primary" data-rd="presave">ابدأ القراءة والمؤقت</button><button type="button" class="ghost" data-rd="prenot">لا أقرأ الآن</button></div>
     <p class="note-text rd-req" id="rdReqMsg" hidden>أجب عن السؤالين لتبدأ.</p>`;
   pop.dataset.req = '1'; pop.hidden = false;
   setTimeout(() => { const x = $('rdPre0'); if (x) x.focus(); }, 50);
@@ -1746,8 +1748,14 @@ function rdReqMiss(ids) { // the first empty answer: marked and focused, its lin
 function rdPreSave() {
   const s = rdSess();
   if (rdReqMiss(['rdPre0', 'rdPre1'])) return;
-  if (s) { s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : '')); rdSess(s); }
+  if (s) {
+    s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : ''));
+    const v = s.wait; delete s.wait; s.t = Date.now(); rdSess(s);
+    const b = rdBook();
+    if (v && !wrTmS) wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
+  }
   rdPopHide(true);
+  rdDuringShow();
 }
 // «أثناء القراءة» while the timer of this book's session runs: his words «أقترح تصير قائمة في مربع لا يمتدد وتظهر
 // الأفكار على شكل نقاط وزر للصفحة» and «جميل نفذ» after its picture: a box of a fixed size, the three questions, the
