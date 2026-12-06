@@ -380,7 +380,7 @@ function rdClose(fromDialog) {
   rdState = null;
   $('rdPages').innerHTML = '';
   rdBubbleHide();
-  rdPopHide();
+  rdPopHide(true);
   const d = $('rdView');
   if (!fromDialog && d && d.open) d.close();
   render();
@@ -389,6 +389,7 @@ function rdPopsClose() {
   if ($('rdTools') && !$('rdTools').hidden) { rdMenu(false); return true; }
   if ($('rdPenBar') && !$('rdPenBar').hidden) { rdPenBar(false); return true; }
   if ($('rdTmPop') && !$('rdTmPop').hidden) { $('rdTmPop').hidden = true; return true; }
+  if (rdPopReq()) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return true; }
   if ($('rdPop') && !$('rdPop').hidden) { rdPopHide(); rdBubbleHide(); return true; }
   if ($('rdBubble') && !$('rdBubble').hidden) { rdBubbleHide(); return true; }
   if (rdState && $('rdView').classList.contains('rd-panel-on') && innerWidth < 700) { rdPanelToggle(); return true; }
@@ -588,6 +589,7 @@ function rdModeShow() {
 }
 function rdAction(a, el, e) {
   const st = rdState;
+  if (rdPopReq() && a !== 'presave' && a !== 'postsave' && !(el && el.closest && el.closest('#rdPop'))) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return; }
   if (a === 'close') { rdClose(); return; }
   if (a === 'menu') { rdMenu(); return; }
   if (a === 'sync') { rdSync(); return; }
@@ -627,7 +629,6 @@ function rdAction(a, el, e) {
   if (a === 'boxfold') { rdKeep('mahami-rdbox', rdKeep('mahami-rdbox') === '0' ? '1' : '0'); rdDuringShow(); return; }
   if (a === 'presave') { rdPreSave(); return; }
   if (a === 'postsave') { rdPostSave(); return; }
-  if (a === 'postx') { rdSess(null); rdPopHide(); return; }
   if (a === 'idea') { rdBubbleHide(); $('rdTmPop').hidden = true; rdIdeaPop(); return; }
   if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
   if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
@@ -638,9 +639,14 @@ function rdAction(a, el, e) {
   if (a === 'tm') { rdTm(el.dataset.v); }
 }
 // a field left focused in a closed form keeps the dictation microphone floating above the page
-function rdPopHide() {
+// the timer's questions («قبل القراءة» and «بعد الجلسة») must be answered: his words «اجعل الإجابة إلزامية على
+// أسئلة المؤقت» (v237): no «تخطَّ», and nothing closes them (back, the reader's buttons, a tap) until both are written
+function rdPopReq() { const pop = $('rdPop'); return !!(pop && !pop.hidden && pop.dataset.req); }
+function rdPopHide(force) {
   const pop = $('rdPop');
   if (!pop) return;
+  if (pop.dataset.req && !force && !pop.hidden) return;
+  delete pop.dataset.req;
   if (pop.contains(document.activeElement)) document.activeElement.blur();
   pop.hidden = true;
 }
@@ -1724,14 +1730,24 @@ function rdPrePop() {
   pop.className = 'rd-pop rd-rem';
   pop.innerHTML = `<b class="rd-ex-h">قبل القراءة</b>
     <div class="rd-remf">${rdPre().map(([q, x], i) => `<label class="field"><span>${rdQLabel('١٢'[i], q, x)}</span><textarea id="rdPre${i}" rows="2" dir="rtl">${esc(s.pre[i] || '')}</textarea></label>`).join('')}</div>
-    <div class="btn-row"><button type="button" class="primary" data-rd="presave">ابدأ القراءة</button><button type="button" class="ghost" data-rd="popx">تخطَّ</button></div>`;
-  pop.hidden = false;
+    <div class="btn-row"><button type="button" class="primary" data-rd="presave">ابدأ القراءة</button></div>
+    <p class="note-text rd-req" id="rdReqMsg" hidden>أجب عن السؤالين لتبدأ.</p>`;
+  pop.dataset.req = '1'; pop.hidden = false;
   setTimeout(() => { const x = $('rdPre0'); if (x) x.focus(); }, 50);
+}
+function rdReqMiss(ids) { // the first empty answer: marked and focused, its line shown
+  const miss = ids.map((id) => $(id)).filter((x) => x && !x.value.trim());
+  ids.forEach((id) => { const x = $(id); if (x) x.classList.toggle('rd-miss', miss.includes(x)); });
+  if (!miss.length) return false;
+  const m = $('rdReqMsg'); if (m) m.hidden = false;
+  miss[0].focus();
+  return true;
 }
 function rdPreSave() {
   const s = rdSess();
+  if (rdReqMiss(['rdPre0', 'rdPre1'])) return;
   if (s) { s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : '')); rdSess(s); }
-  rdPopHide();
+  rdPopHide(true);
 }
 // «أثناء القراءة» while the timer of this book's session runs: his words «أقترح تصير قائمة في مربع لا يمتدد وتظهر
 // الأفكار على شكل نقاط وزر للصفحة» and «جميل نفذ» after its picture: a box of a fixed size, the three questions, the
@@ -1790,12 +1806,14 @@ function rdPostPop() {
     ${RN_QS.map(([q, x], i) => `<label class="field"><span>${rdQLabel('٦٧'[i], q, x)}</span><textarea id="rdPost${i}" rows="3" dir="rtl"></textarea></label>`).join('')}</div>
     ${(s.pts || []).length ? `<p class="note-text">ومعها نقاطك أثناء القراءة: ${(s.pts || []).length}</p>` : ''}
     <p class="note-text explain">تُحفظ في تبويب «بعد الجلسة» في صفحة الكتاب، مع جوابيك «قبل القراءة».</p>
-    <div class="btn-row"><button type="button" class="primary" data-rd="postsave">احفظ</button><button type="button" class="ghost" data-rd="postx">تخطَّ</button></div>`;
-  pop.hidden = false;
+    <div class="btn-row"><button type="button" class="primary" data-rd="postsave">احفظ</button></div>
+    <p class="note-text rd-req" id="rdReqMsg" hidden>أجب عن السؤالين لتحفظ الجلسة.</p>`;
+  pop.dataset.req = '1'; pop.hidden = false;
 }
 function rdPostSave() {
   const s = rdSess(), b = rdBook();
-  if (!s || !b) { rdPopHide(); return; }
+  if (!s || !b) { rdPopHide(true); return; }
+  if (rdReqMiss(['rdPost0', 'rdPost1'])) return;
   const pg = (id) => { const x = ($(id).value || '').match(/[0-9٠-٩۰-۹]+/); return x ? Math.round(num(x[0])) : ''; };
   const a = [0, 1].map((i) => $(`rdPost${i}`).value.trim());
   if (a.some(Boolean) || s.pre.some(Boolean) || (s.pts || []).length) {
@@ -1803,7 +1821,7 @@ function rdPostSave() {
     save();
     rdMsg(`حُفظت الجلسة في «بعد الجلسة» من «${b.title}» ✓`);
   }
-  rdSess(null); rdPopHide();
+  rdSess(null); rdPopHide(true);
 }
 
 // ---------- «🔔 تذكير» (v230): his words «القدرة على كتابة تذكير إذا طرأ علي ما يستدعي العمل ولكن ملتزم بوقت القراءة».
