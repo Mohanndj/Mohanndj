@@ -2877,6 +2877,8 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-pop.rd-ex { max-width: 560px; max-height: calc(100% - 140px); overflow-y: auto; }
 .rd-pop.rd-rem { max-height: calc(100% - 140px); overflow-y: auto; } /* «🔔 تذكير» (v230) */
 .rd-remf { display: grid; gap: 8px; }
+.rd-during { position: absolute; z-index: 4; top: 8px; inset-inline: 50px; margin-inline: auto; width: max-content; max-width: calc(100% - 100px); padding: 4px 12px; border-radius: 999px; background: var(--card); color: var(--muted); font-size: .85em; box-shadow: 0 1px 6px rgba(0,0,0,.15); opacity: .9; pointer-events: none; text-align: center; } /* «أثناء القراءة» (v236) */
+.rd-during b { color: var(--accent); font-weight: 600; }
 .rd-idfrom { margin: 0; color: var(--muted); font-size: .92em; } /* «💡 فكرة» (v236) */
 .rd-ex-h { font-size: 1.05rem; }
 .rd-ex-q { margin: 0; padding: 8px 12px; border-inline-start: 4px solid #fde047; background: var(--accent-soft); border-radius: 8px; font-size: .92rem; color: var(--muted); max-height: 7.5em; overflow-y: auto; }

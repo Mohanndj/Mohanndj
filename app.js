@@ -2137,7 +2137,7 @@ function askDuration(t, d) {
   // his «بعد الجلسة» questions here (his choice: under «كم استغرقت؟»)
   const bk = typeof bookOfPlanTask === 'function' ? bookOfPlanTask(t) : null;
   const time = S.settings.askTime !== false && !sessionsOf(t.id).some((x) => sessionDay(x) === d);
-  if (!time && !bk) return;
+  if (!time && (!bk || rnRdToday(bk))) return;
   setTimeout(() => {
     if (lsheet().open) return;
     ldraft = { kind: 'dur', id: uid(), isNew: true, taskId: t.id, d, time, bookId: bk ? bk.id : '' };
@@ -2145,7 +2145,7 @@ function askDuration(t, d) {
       ${time ? `<p class="note-text">«${esc(t.title)}»: اختر المدة أو اكتبها، أو تخطَّ.</p>
       <div class="chips wrap dur-chips">${[5, 10, 15, 20, 30, 45, 60, 90, 120].map((m) => `<button type="button" class="chip" data-action="dur-pick" data-v="${m}">${m < 60 ? `${m} د` : m === 60 ? 'ساعة' : m === 90 ? 'ساعة ونصف' : 'ساعتان'}</button>`).join('')}</div>
       <label class="field"><span>المدة بالدقائق</span><input type="text" inputmode="numeric" id="durMin" class="num-in" placeholder="مثل: ٢٥" data-novoice autocomplete="off"></label>` : `<p class="note-text">«${esc(t.title)}»</p>`}
-      ${bk ? rnQsHTML(!time, bk) : ''}
+      ${bk ? (rnRdToday(bk) ? '<p class="note-text">«بعد الجلسة»: أجبت عنهما اليوم في «القارئ» ✓</p>' : rnQsHTML(!time, bk)) : ''}
       <div class="sheet-actions"><button type="submit" class="primary">${time && !bk ? 'سجّل الوقت' : 'احفظ'}</button><button type="button" class="ghost" data-action="lib-close">تخطَّ</button></div>`;
     showLib();
   }, 250);

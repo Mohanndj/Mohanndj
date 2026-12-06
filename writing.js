@@ -2114,6 +2114,8 @@ function wrTm(a, who) { // (v229) «who»: the reader's «تركيز» starts it
 // its time is a session in «وقت التركيز»: all of it when it ends, what passed when it is ended early (a minute at least)
 function wrTmDone(full) {
   if (!wrTmS) return;
+  const was = wrTmS;
+  setTimeout(() => { if (typeof rdTmEnded === 'function') rdTmEnded(was); }, 0); // (v236) the reader's «بعد الجلسة»
   const ms = full ? wrTmS.dur : wrTmS.dur - wrTmLeft(), end = full && wrTmS.end ? wrTmS.end : Date.now();
   if (ms >= 60000) {
     S.sessions.push({ id: uid(), taskId: '', start: end - ms, end, ms: Math.round(ms), mode: 'write', label: `${wrTmS.what || 'الكتابة'}${wrTmS.label ? `: «${wrTmS.label}»` : ''}` });

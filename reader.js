@@ -288,6 +288,7 @@ function rdDialog() {
     <div class="rd-penbar" id="rdPenBar" hidden></div>
     <button type="button" class="rd-erfab" id="rdErFab" hidden aria-pressed="false" aria-label="امسح مرة بالقلم">🧽</button>
     <div class="rd-bubble" id="rdBubble" hidden></div>
+    <div class="rd-during" id="rdDuring" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
     </div>
@@ -354,6 +355,8 @@ async function rdOpen(id) {
     if (typeof Sync !== 'undefined' && Sync.connected()) rdSync(true);
     // once on this device: how to highlight now that one finger scrolls (v228)
     if (!rdKeep('mahami-rdhold')) { rdKeep('mahami-rdhold', '1'); rdMsg('للتظليل: اضغط على الكلمة لحظة ثم اسحب. وللتمرير: اسحب كالمعتاد.', true); }
+    { const s = rdSess(); if (s && s.id === id && s.end) setTimeout(() => { if (rdState && rdState.id === id) rdPostPop(); }, 400); } // (v236) a session ended while away
+    rdDuringShow();
   } catch (e) {
     if (!rdState || rdState.id !== id) return;
     $('rdPages').innerHTML = `<p class="rd-wait rd-err">تعذّر فتح الملف${e && e.name === 'PasswordException' ? ': الملف مقفل بكلمة سر' : ''}. ${e && /import|fetch|module/i.test(String(e.message || e)) ? 'افتح التطبيق مرة وأنت متصل بالإنترنت ليحفظ أداة القراءة.' : 'تأكد أنه ملف PDF سليم.'}</p>`;
@@ -366,6 +369,7 @@ function rdClose(fromDialog) {
   rdSaveAt(true);
   rdProgress();
   rdMenu(false); rdPenBar(false); rdErFab(true);
+  if ($('rdDuring')) $('rdDuring').hidden = true;
   if (st.focus) rdFocus(false);
   if (st.io) st.io.disconnect();
   if (st.ro) st.ro.disconnect();
@@ -617,6 +621,9 @@ function rdAction(a, el, e) {
   if (a === 'askopen') { st.ask.open = el.dataset.v; rdAskShow(); return; }
   if (a === 'themes') { rdBubbleHide(); rdThemePop(); return; }
   if (a === 'rem') { rdBubbleHide(); $('rdTmPop').hidden = true; rdRemPop(); return; }
+  if (a === 'presave') { rdPreSave(); return; }
+  if (a === 'postsave') { rdPostSave(); return; }
+  if (a === 'postx') { rdSess(null); rdPopHide(); return; }
   if (a === 'idea') { rdBubbleHide(); $('rdTmPop').hidden = true; rdIdeaPop(); return; }
   if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
   if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
@@ -1689,8 +1696,80 @@ function rdTmPop() {
 function rdTm(v) {
   const b = rdBook();
   if (v === 'own') { const m = Math.round(num(($('rdTmMin') || {}).value || '')); if (!(m >= 1 && m <= 600)) { toast('اكتب الدقائق، مثل: ٢٥'); return; } v = String(m); }
+  const fresh = !wrTmS && /^\d+$/.test(v);
   wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
   $('rdTmPop').hidden = true;
+  if (fresh && wrTmS && b) { // (v236) a session begins: «قبل القراءة»
+    rdSess({ id: b.id, from: rdBookPage(b, rdState.cur), pre: ['', ''], t: Date.now() });
+    rdPrePop();
+  }
+  rdDuringShow();
+}
+
+// ---------- the reading session's questions on the reader's timer (v236): his words «ما قبل القراءة تظهر أثناء تفعيل
+// المؤقت، وما بعدها تظهر بعد الانتهاء، وإنجاز جلسة القراءة بطاقته كما هي», and his choice «مؤقت القارئ». When its timer
+// starts: «قبل القراءة» (١ and ٢ of the card at the top of «اليوم»); while it runs: «أثناء القراءة» (٣ to ٥) a small line;
+// when it ends (or is ended): «بعد الجلسة» (٦ and ٧) with the pages from where it started to where he is. All of it one
+// entry in the book's tab «بعد الجلسة»; the card after crossing the reading task does not ask ٦ and ٧ again that day.
+// The session waits in this device (mahami-rdsess) if the app closes: its questions come when this book's reader opens.
+const rdSess = (v) => { if (v === undefined) { try { return JSON.parse(rdKeep('mahami-rdsess') || 'null'); } catch { return null; } } if (v) rdKeep('mahami-rdsess', JSON.stringify(v)); else { try { localStorage.removeItem('mahami-rdsess'); } catch {} } return v; };
+const rdQLabel = (n, q, x) => `${n}- ${esc(q)}${x ? ` <small>– ${esc(x)}</small>` : ''}`;
+function rdPrePop() {
+  const s = rdSess(), pop = $('rdPop');
+  if (!s || !pop) return;
+  pop.className = 'rd-pop rd-rem';
+  pop.innerHTML = `<b class="rd-ex-h">قبل القراءة</b>
+    <div class="rd-remf">${rdPre().map(([q, x], i) => `<label class="field"><span>${rdQLabel('١٢'[i], q, x)}</span><textarea id="rdPre${i}" rows="2" dir="rtl">${esc(s.pre[i] || '')}</textarea></label>`).join('')}</div>
+    <div class="btn-row"><button type="button" class="primary" data-rd="presave">ابدأ القراءة</button><button type="button" class="ghost" data-rd="popx">تخطَّ</button></div>`;
+  pop.hidden = false;
+  setTimeout(() => { const x = $('rdPre0'); if (x) x.focus(); }, 50);
+}
+function rdPreSave() {
+  const s = rdSess();
+  if (s) { s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : '')); rdSess(s); }
+  rdPopHide();
+}
+// «أثناء القراءة» while the timer of this book's session runs
+function rdDuringShow() {
+  const el = $('rdDuring'), s = rdSess();
+  if (!el) return;
+  const on = !!(rdState && s && s.id === rdState.id && !s.end && wrTmS && wrTmS.what === 'القراءة');
+  el.hidden = !on;
+  if (on && !el.textContent) el.innerHTML = `<b>أثناء القراءة:</b> ${RM_SECS[1][1].map(([q]) => esc(q)).join(' | ')}`;
+}
+// the timer ended (wrTmDone in writing.js): «بعد الجلسة» now if this book is open, or when it opens
+function rdTmEnded(was) {
+  const s = rdSess();
+  if (!s || !was || was.what !== 'القراءة') return;
+  if (Date.now() - s.t < 60000) { rdSess(null); rdDuringShow(); return; } // started and ended at once: no session
+  s.end = Date.now(); rdSess(s);
+  rdDuringShow();
+  if (rdState && rdState.id === s.id) rdPostPop();
+}
+function rdPostPop() {
+  const s = rdSess(), b = rdBook(), pop = $('rdPop');
+  if (!s || !b || s.id !== b.id || !pop) return;
+  const to = rdBookPage(b, rdState.cur);
+  const pg = (id, k, v) => `<label class="field"><span>${k}</span><input type="text" inputmode="numeric" id="${id}" class="num-in" value="${v === '' ? '' : digitsOut(String(v))}" data-novoice autocomplete="off"></label>`;
+  pop.className = 'rd-pop rd-rem';
+  pop.innerHTML = `<b class="rd-ex-h">بعد الجلسة</b>
+    <div class="rd-remf"><div class="rn-pgs">${pg('rdPostFrom', 'من صفحة', s.from)}${pg('rdPostTo', 'إلى صفحة', to)}</div>
+    ${RN_QS.map(([q, x], i) => `<label class="field"><span>${rdQLabel('٦٧'[i], q, x)}</span><textarea id="rdPost${i}" rows="3" dir="rtl"></textarea></label>`).join('')}</div>
+    <p class="note-text explain">تُحفظ في تبويب «بعد الجلسة» في صفحة الكتاب، مع جوابيك «قبل القراءة».</p>
+    <div class="btn-row"><button type="button" class="primary" data-rd="postsave">احفظ</button><button type="button" class="ghost" data-rd="postx">تخطَّ</button></div>`;
+  pop.hidden = false;
+}
+function rdPostSave() {
+  const s = rdSess(), b = rdBook();
+  if (!s || !b) { rdPopHide(); return; }
+  const pg = (id) => { const x = ($(id).value || '').match(/[0-9٠-٩۰-۹]+/); return x ? Math.round(num(x[0])) : ''; };
+  const a = [0, 1].map((i) => $(`rdPost${i}`).value.trim());
+  if (a.some(Boolean) || s.pre.some(Boolean)) {
+    b.after.push(normalizeAfter({ id: uid(), d: today(), from: pg('rdPostFrom'), to: pg('rdPostTo'), a, pre: s.pre, rd: true }));
+    save();
+    rdMsg(`حُفظت الجلسة في «بعد الجلسة» من «${b.title}» ✓`);
+  }
+  rdSess(null); rdPopHide();
 }
 
 // ---------- «🔔 تذكير» (v230): his words «القدرة على كتابة تذكير إذا طرأ علي ما يستدعي العمل ولكن ملتزم بوقت القراءة».

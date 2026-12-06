@@ -218,11 +218,15 @@ function readingSession(t, d) {
 // after a reading session, one sheet: the pages actually read (they move the book), how long it took,
 // and (v192) his «بعد الجلسة» questions; each optional. The planned pages are a hope, not what was read.
 // (v192) «بعد الجلسة» from his reading card, asked here after the session (his choice: a box for each)
+// (v236) «قبل القراءة» of the card at the top of «اليوم» (RM_SECS in app.js, read when used: loaded after this file)
+const rdPre = () => RM_SECS[0][1];
 const RN_QS = [['ماذا بقي في ذهني؟', 'أجيب والكتاب مغلق.'], ['هل أوافقه؟ ولماذا؟', '']];
 // the two boxes, here and (v193) under «كم استغرقت؟» for a linked book's own task in «خطِّط»
 // (v194) pages: for a linked book's task in «خطِّط» (no page asked there, decision 141), his choice «أ: خانتا
 // الصفحات»: «من صفحة» and «إلى صفحة» for «بعد الجلسة» only; the book's page does not move
 const rnQsHTML = (bare, pages) => `<div class="rs-after">${bare ? '' : '<b>بعد الجلسة</b>'}${pages ? `<div class="rn-pgs"><label class="field"><span>من صفحة</span><input type="text" inputmode="numeric" id="rnFrom" class="num-in" placeholder="${pages.page ? digitsOut(String(pages.page)) : 'مثل: ٢٠'}" data-novoice autocomplete="off"></label><label class="field"><span>إلى صفحة</span><input type="text" inputmode="numeric" id="rnTo" class="num-in" placeholder="مثل: ${digitsOut(String((pages.page || 0) + 20))}" data-novoice autocomplete="off"></label></div>` : ''}${RN_QS.map(([q, x], i) => `<label class="field"><span>${'٦٧'[i]}- ${q}${x ? ` – ${x}` : ''}</span><textarea id="rnQ${i}" rows="3"></textarea></label>`).join('')}</div>`;
+// (v236) «بعد الجلسة» was answered today in the reader, when its timer ended: the card does not ask it again
+const rnRdToday = (b) => !!b && b.after.some((e) => e.rd && e.d === today());
 // (v194) the answers: one entry in the book's own tab «بعد الجلسة» (no longer a benefit), from page to page,
 // each answer under its question (none = nothing saved)
 function rnQsSave(b, from, to, d) {
@@ -261,6 +265,7 @@ function openAfter(bookId, id) {
   $('libForm').innerHTML = `${sheetHead('تعديل الجلسة')}
     <p class="note-text">«${esc(b.title)}» | ${esc(fmtDate(e.d, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
     <div class="rs-after"><div class="rn-pgs">${pgIn('from', e.from, 'مثل: ٢٠')}${pgIn('to', e.to, 'مثل: ٣٥')}</div>
+    ${e.pre.some(Boolean) ? rdPre().map(([q, x], i) => `<label class="field"><span>${'١٢'[i]}- ${q}${x ? ` – ${x}` : ''}</span><textarea id="afP${i}" rows="3">${esc(e.pre[i])}</textarea></label>`).join('') : ''}
     ${RN_QS.map(([q, x], i) => `<label class="field"><span>${'٦٧'[i]}- ${q}${x ? ` – ${x}` : ''}</span><textarea id="afQ${i}" rows="4">${esc(e.a[i])}</textarea></label>`).join('')}</div>
     <div class="sheet-actions"><button type="submit" class="primary">احفظ</button><button type="button" class="danger" data-action="lib-delete">حذف</button></div>`;
   showLib();
@@ -271,15 +276,16 @@ function saveAfter() {
   if (!e) return true;
   const pg = (id) => { const x = $(id).value.match(/[0-9٠-٩۰-۹]+/); return x ? Math.round(num(x[0])) : ''; };
   const a = [0, 1].map((i) => $(`afQ${i}`).value.trim());
-  if (!a[0] && !a[1]) { toast('اكتب جواباً واحداً على الأقل، أو احذف الجلسة.'); return false; }
-  Object.assign(e, normalizeAfter({ ...e, from: pg('afFrom'), to: pg('afTo'), a }));
+  const pre = [0, 1].map((i) => ($(`afP${i}`) ? $(`afP${i}`).value.trim() : e.pre[i]));
+  if (!a[0] && !a[1] && !pre.some(Boolean)) { toast('اكتب جواباً واحداً على الأقل، أو احذف الجلسة.'); return false; }
+  Object.assign(e, normalizeAfter({ ...e, from: pg('afFrom'), to: pg('afTo'), a, pre }));
   save();
   return true;
 }
 function afterHTML(b) {
   const n = b.after.length;
   return `<p class="note-text">${n ? `${n} ${n === 1 ? 'جلسة' : n === 2 ? 'جلستان' : 'جلسات'} من هذا الكتاب` : 'لا شيء بعد: يُكتب هنا ما تجيب به عن سؤالي «بعد الجلسة»'}</p>
-    ${n ? `<div class="bk-bens">${afterSorted(b).map((e) => `<div class="bk-ben bk-after" role="button" tabindex="0" data-action="lib-after-open" data-v="${esc(e.id)}"><div class="after-band">${esc(afterHead(e))}</div>${RN_QS.map(([q], i) => (e.a[i] ? `<div class="${i ? 'ben-lesson' : 'ben-text'}"><b class="ben-lbl">${esc(q)}</b>${esc(e.a[i])}</div>` : '')).join('')}</div>`).join('')}</div>` : ''}`;
+    ${n ? `<div class="bk-bens">${afterSorted(b).map((e) => `<div class="bk-ben bk-after" role="button" tabindex="0" data-action="lib-after-open" data-v="${esc(e.id)}"><div class="after-band">${esc(afterHead(e))}</div>${rdPre().map(([q], i) => (e.pre[i] ? `<div class="ben-text after-pre"><b class="ben-lbl">${esc(q)}</b>${esc(e.pre[i])}</div>` : '')).join('')}${RN_QS.map(([q], i) => (e.a[i] ? `<div class="${i ? 'ben-lesson' : 'ben-text'}"><b class="ben-lbl">${esc(q)}</b>${esc(e.a[i])}</div>` : '')).join('')}</div>`).join('')}</div>` : ''}`;
 }
 // (v193) the book a task of «خطِّط» belongs to: one of the tasks he wrote under a linked book's year goal
 const bookOfPlanTask = (t) => (t && !t.bookId && !t.sciId ? S.books.find((b) => bookGoal(b) && khGoalTasks(bookGoal(b)).some((x) => x.id === t.id)) || null : null);
@@ -298,7 +304,7 @@ function askReadingNote(b, t, day) {
       ${askTime ? `<div class="field"><span>كم استغرقت؟</span>
         <div class="chips wrap dur-chips">${[5, 10, 15, 20, 30, 45, 60, 90].map((m) => `<button type="button" class="chip" data-action="dur-pick" data-v="${m}">${m < 60 ? `${m} د` : m === 60 ? 'ساعة' : 'ساعة ونصف'}</button>`).join('')}</div>
         <input type="text" inputmode="numeric" id="durMin" class="num-in" placeholder="أو اكتب الدقائق، مثل: ٢٥" data-novoice autocomplete="off"></div>` : ''}
-      ${rnQsHTML()}
+      ${!past && rnRdToday(b) ? '<p class="note-text">«بعد الجلسة»: أجبت عنهما اليوم في «القارئ» ✓</p>' : rnQsHTML()}
       <div class="sheet-actions"><button type="submit" class="primary">احفظ</button><button type="button" class="ghost" data-action="lib-close">تخطَّ</button></div>`;
     showLib();
     setTimeout(() => { const x = $(past ? 'rnRead' : 'rnPage'); if (x) x.focus(); }, 60);
