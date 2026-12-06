@@ -2824,6 +2824,13 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-ink path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .rd-penbar { position: absolute; z-index: 5; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 22px; background: var(--card); color: var(--fg); box-shadow: 0 6px 20px rgba(0,0,0,.22); white-space: nowrap; }
 .rd-penbar[hidden] { display: none; }
+.rd-ink path.ik-h { stroke-linecap: butt; opacity: .38; mix-blend-mode: multiply; }
+.rd-ink path.ik-c { opacity: .9; filter: url(#rdGrain); }
+.rd-ink path.ik-f { stroke: none; }
+.rd-ink .ik-er { fill: rgba(0,0,0,.05); stroke: #6b7280; stroke-width: 14; stroke-dasharray: 30 20; }
+.rd-penbar .rd-pk { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: .82rem; padding: 4px 7px; border-radius: 10px; }
+.rd-penbar .rd-pk i { font-style: normal; }
+.rd-penbar .rd-pk.on { background: var(--accent-soft); font-weight: 700; }
 .rd-penbar .sep { width: 1px; height: 26px; background: var(--line); }
 .rd-penbar .rd-pc { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
 .rd-penbar .rd-pc.on { box-shadow: 0 0 0 3px var(--accent); }
@@ -2929,7 +2936,7 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view[data-th="n"] .rd-pn { color: #6b7280; }
 /* «تركيز»: the pages alone */
 .rd-fbar { display: none; }
-.rd-view.rd-focus .rd-head, .rd-view.rd-focus .rd-tools, .rd-view.rd-focus .rd-panel, .rd-view.rd-focus .rd-ask, .rd-view.rd-focus .rd-bubble { display: none !important; }
+.rd-view.rd-focus .rd-head, .rd-view.rd-focus .rd-tools, .rd-view.rd-focus .rd-panel, .rd-view.rd-focus .rd-ask { display: none !important; }
 .rd-view.rd-focus .rd-fbar { display: flex; gap: 6px; position: absolute; z-index: 6; inset-inline-end: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); opacity: .92; }
 .rd-view.rd-focus .rd-fbar .wr-tm { box-shadow: 0 2px 8px rgba(0,0,0,.18); padding: 6px 12px; }
 .rd-view.rd-focus .rd-pages { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }

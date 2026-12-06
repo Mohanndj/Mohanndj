@@ -46,11 +46,18 @@ function normalizeHl(h) {
 }
 // (v231) the pen's writing on a tablet, kept as he wrote it (no reading into text): one stroke on one page, its points
 // flat [x, y, x, y…] in ten-thousandths of the page's width (so a stroke keeps its shape and thickness at any zoom)
-const RD_INK = [['r', '#b91c1c', 'أحمر'], ['b', '#1d4ed8', 'أزرق'], ['k', '#111111', 'أسود'], ['g', '#15803d', 'أخضر']];
+const RD_INK = [['r', '#b91c1c', 'أحمر'], ['b', '#1d4ed8', 'أزرق'], ['k', '#111111', 'أسود'], ['g', '#15803d', 'أخضر'], ['y', '#facc15', 'أصفر']];
 const RD_INKW = [18, 32, 56];
+// (v232, his words «بودي أن تضيف أكثر من نوع قلم»): the kinds of pen; «p» the pen of v231
+const RD_PENS = [['p', '🖊️', 'قلم'], ['f', '✒️', 'ريشة'], ['c', '✏️', 'رصاص'], ['h', '🖍️', 'تظليل']];
 function normalizeInk(s) {
   const pts = (Array.isArray(s.pts) ? s.pts : []).map((n) => Math.round(Number(n) || 0)).filter((n) => n >= -100 && n <= 30000);
-  return { id: String(s.id), p: Math.max(1, Math.round(Number(s.p) || 1)), c: RD_INK.some(([k]) => k === s.c) ? s.c : 'r', w: Math.min(120, Math.max(6, Math.round(Number(s.w) || 32))), pts: pts.length % 2 ? pts.slice(0, -1) : pts, at: Number(s.at) || Date.now() };
+  const P = pts.length % 2 ? pts.slice(0, -1) : pts;
+  const o = { id: String(s.id), p: Math.max(1, Math.round(Number(s.p) || 1)), c: RD_INK.some(([k]) => k === s.c) ? s.c : 'r', w: Math.min(120, Math.max(6, Math.round(Number(s.w) || 32))), pts: P, at: Number(s.at) || Date.now() };
+  if (RD_PENS.some(([k]) => k === s.t) && s.t !== 'p') o.t = s.t;
+  // the pressure at each point (0–100), for «ريشة» whose line grows with it
+  if (o.t === 'f' && Array.isArray(s.pr) && s.pr.length === P.length / 2) o.pr = s.pr.map((n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0))));
+  return o;
 }
 // «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
@@ -286,6 +293,7 @@ function rdDialog() {
     <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
     <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
     <div class="rd-pop" id="rdPop" hidden></div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rdGrain" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.35"/><feComposite in="SourceGraphic" operator="in"/></filter></svg>
     <div class="rd-msg" id="rdMsg" role="status" hidden></div>
   </div>`;
   document.body.append(d);
@@ -1761,8 +1769,41 @@ const rdInkColor = (k) => (RD_INK.find(([x]) => x === k) || RD_INK[0])[1];
 function rdPenPref() {
   let o = {};
   try { o = JSON.parse(rdKeep('mahami-rdpen') || '{}') || {}; } catch {}
-  return { c: RD_INK.some(([k]) => k === o.c) ? o.c : 'r', w: RD_INKW.includes(o.w) ? o.w : RD_INKW[1] };
+  return { t: RD_PENS.some(([k]) => k === o.t) ? o.t : 'p', c0: RD_INK.some(([k]) => k === o.c0) ? o.c0 : '', c: RD_INK.some(([k]) => k === o.c) ? o.c : 'r', w: RD_INKW.includes(o.w) ? o.w : RD_INKW[1] };
 }
+// how each kind draws: its width beside the chosen one, and how it shows
+const rdPenW = (t, w) => (t === 'h' ? w * 6 : t === 'c' ? w * 0.6 : w);
+function rdInkAttrs(t, c, w) {
+  const col = rdInkColor(c);
+  if (t === 'h') return `stroke="${col}" stroke-width="${rdPenW(t, w)}" class="ik-h"`;
+  if (t === 'c') return `stroke="${col}" stroke-width="${rdPenW(t, w)}" class="ik-c"`;
+  return `stroke="${col}" stroke-width="${w}"`;
+}
+// «ريشة»: an outline around the line, wide where he pressed and thin where he lightened (or went fast, without pressure)
+function rdInkNib(P, pr, w) {
+  const n = P.length / 2;
+  if (n < 2) return `M${P[0] - w / 2} ${P[1]}a${w / 2} ${w / 2} 0 1 0 ${w} 0a${w / 2} ${w / 2} 0 1 0 ${-w} 0`;
+  const W = [];
+  for (let i = 0; i < n; i++) {
+    let q = pr ? pr[i] / 100 : 0.5;
+    W.push(w * (0.2 + 1.5 * q));
+  }
+  for (let k = 0; k < 2; k++) for (let i = 1; i < n - 1; i++) W[i] = (W[i - 1] + 2 * W[i] + W[i + 1]) / 4; // no jumps
+  W[0] *= 0.6; W[n - 1] *= 0.6;
+  const L = [], R = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    let dx = P[2 * b] - P[2 * a], dy = P[2 * b + 1] - P[2 * a + 1];
+    const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+    const h = W[i] / 2, x = P[2 * i], y = P[2 * i + 1];
+    L.push([x - dy * h, y + dx * h]); R.push([x + dy * h, y - dx * h]);
+  }
+  const f = (v) => Math.round(v);
+  const side = (A) => A.map(([x, y], i) => `${i ? 'L' : ''}${f(x)} ${f(y)}`).join('');
+  const e = R[n - 1], st = L[0];
+  return `M${side(L)}A${f(W[n - 1] / 2)} ${f(W[n - 1] / 2)} 0 0 1 ${f(e[0])} ${f(e[1])}L${side(R.slice().reverse()).replace(/^M?/, '')}A${f(W[0] / 2)} ${f(W[0] / 2)} 0 0 1 ${f(st[0])} ${f(st[1])}Z`;
+}
+const rdInkSvg = (k) => k.t === 'f' ? `<path class="ik-f" d="${rdInkNib(k.pts, k.pr, k.w)}" style="fill:${rdInkColor(k.c)}"/>` : `<path d="${rdInkPath(k.pts)}" ${rdInkAttrs(k.t, k.c, k.w)}/>`;
 const rdInkPt = (e, r) => { const k = 10000 / r.width; return [Math.round((e.clientX - r.left) * k), Math.round((e.clientY - r.top) * k)]; };
 // a smooth line through the points (curves from the middle of one step to the middle of the next)
 function rdInkPath(P) {
@@ -1777,7 +1818,9 @@ function rdPaintInk(p) {
   if (!st || !pg || !b) return;
   const svg = pg.querySelector('.rd-ink');
   svg.setAttribute('viewBox', `0 0 10000 ${Math.round(10000 * (st.sizes[p] || st.ratio))}`);
-  svg.innerHTML = (b.ink || []).filter((k) => k.p === p).map((k) => `<path d="${rdInkPath(k.pts)}" stroke="${rdInkColor(k.c)}" stroke-width="${k.w}"/>`).join('');
+  const ks = (b.ink || []).filter((k) => k.p === p);
+  // the highlighter under the rest, as on paper
+  svg.innerHTML = [...ks.filter((k) => k.t === 'h'), ...ks.filter((k) => k.t !== 'h')].map(rdInkSvg).join('');
 }
 function rdInkDown(e, pg) {
   const st = rdState;
@@ -1789,12 +1832,22 @@ function rdInkDown(e, pg) {
   st.inkAt = Date.now();
   const pen = st.pen || (st.pen = rdPenPref());
   rdPenBar(true);
-  st.ink = { id: e.pointerId, pg, p: Number(pg.dataset.p), er: !!st.penEr || (e.buttons & 32) === 32, pts: [], el: null, raf: 0 };
+  st.ink = { id: e.pointerId, pg, p: Number(pg.dataset.p), er: !!st.penEr || rdBtnEr(e), pts: [], el: null, raf: 0 };
   if (st.ink.er) { rdInkErase(e); return; }
+  rdInkStart(e);
+}
+// (v232, his words «إذا ضغطت زر القلم وعلقت يمسح كما هو في سامسونج نوتز»): the pen's side button held erases
+// (the browser tells it as the pen's second button, 2; the eraser end as 32)
+const rdBtnEr = (e) => (e.buttons & 34) !== 0;
+function rdInkStart(e) {
+  const st = rdState, s = st.ink, pen = st.pen;
   const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  el.setAttribute('stroke', rdInkColor(pen.c)); el.setAttribute('stroke-width', pen.w);
-  pg.querySelector('.rd-ink').append(el);
-  st.ink.el = el;
+  s.t = pen.t; s.c = pen.c; s.w = pen.w; s.pr = pen.t === 'f' ? [] : null;
+  if (pen.t === 'f') { el.style.fill = rdInkColor(pen.c); el.setAttribute('class', 'ik-f'); }
+  else { el.setAttribute('stroke', rdInkColor(pen.c)); el.setAttribute('stroke-width', rdPenW(pen.t, pen.w)); if (pen.t !== 'p') el.setAttribute('class', `ik-${pen.t}`); }
+  const svg = s.pg.querySelector('.rd-ink');
+  if (pen.t === 'h') svg.prepend(el); else svg.append(el);
+  s.el = el;
   rdInkAdd(e);
 }
 function rdInkAdd(e) {
@@ -1804,23 +1857,41 @@ function rdInkAdd(e) {
     const [x, y] = rdInkPt(ev, r), n = s.pts.length;
     if (n && Math.abs(x - s.pts[n - 2]) + Math.abs(y - s.pts[n - 1]) < 4) continue;
     s.pts.push(x, y);
+    if (s.pr) {
+      // the pressure the pen gives; a pen without it (a mouse gives 0.5) goes by speed: fast is thin
+      let q = ev.pressure;
+      if (!(q > 0) || q === 0.5) q = n ? Math.max(0.15, Math.min(0.85, 0.85 - Math.hypot(x - s.pts[n - 2], y - s.pts[n - 1]) / 400)) : 0.5;
+      s.pr.push(Math.round(q * 100));
+    }
   }
-  if (!s.raf) s.raf = requestAnimationFrame(() => { s.raf = 0; if (s.el && s.pts.length) s.el.setAttribute('d', rdInkPath(s.pts)); });
+  if (!s.raf) s.raf = requestAnimationFrame(() => { s.raf = 0; if (s.el && s.pts.length) s.el.setAttribute('d', s.t === 'f' ? rdInkNib(s.pts, s.pr, s.w) : rdInkPath(s.pts)); });
 }
 function rdInkMove(e) {
-  const st = rdState;
+  const st = rdState, s = st.ink;
   st.inkAt = Date.now();
-  if (st.ink.er) rdInkErase(e); else rdInkAdd(e);
+  // the side button pressed or let go while the pen is on the page: from here it erases, or writes again
+  const er = !!st.penEr || rdBtnEr(e);
+  if (er !== s.er) {
+    rdInkEnd(s);
+    st.ink = { id: s.id, pg: s.pg, p: s.p, er, pts: [], el: null, raf: 0 };
+    if (er) rdInkErase(e); else rdInkStart(e);
+    return;
+  }
+  if (s.er) rdInkErase(e); else rdInkAdd(e);
 }
 function rdInkUp() {
   const st = rdState, s = st.ink;
   st.ink = null; st.inkAt = Date.now();
-  if (s.raf) cancelAnimationFrame(s.raf);
   rdPenBar(true);
+  rdInkEnd(s);
+}
+// a stroke ends (the pen lifted, or its button changed what it does): what it wrote or erased is kept
+function rdInkEnd(s) {
+  if (s.raf) cancelAnimationFrame(s.raf);
   const b = rdBook();
-  if (s.er) { if (s.gone && s.gone.length) { rdInkUndoPush({ del: s.gone }); save(); } return; }
+  if (s.er) { if (s.cur) s.cur.remove(); if (s.gone && s.gone.length) { rdInkUndoPush({ del: s.gone }); save(); } return; }
   if (!b || !s.pts.length) { if (s.el) s.el.remove(); return; }
-  const k = normalizeInk({ id: uid(), p: s.p, c: st.pen.c, w: st.pen.w, pts: s.pts, at: Date.now() });
+  const k = normalizeInk({ id: uid(), p: s.p, t: s.t, c: s.c, w: s.w, pts: s.pts, pr: s.pr, at: Date.now() });
   if (!Array.isArray(b.ink)) b.ink = [];
   b.ink.push(k);
   rdInkUndoPush({ add: k.id });
@@ -1840,8 +1911,14 @@ function rdInkNear(k, x, y, t) {
 }
 function rdInkErase(e) {
   const s = rdState.ink, b = rdBook();
-  if (!b || !b.ink || !b.ink.length) return;
   const r = s.pg.getBoundingClientRect(), [x, y] = rdInkPt(e, r), tol = (12 * 10000) / r.width;
+  if (!s.cur || !s.cur.isConnected) { // the eraser shows where it is, as in Samsung Notes
+    s.cur = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    s.cur.setAttribute('class', 'ik-er'); s.cur.setAttribute('r', tol);
+    s.pg.querySelector('.rd-ink').append(s.cur);
+  }
+  s.cur.setAttribute('cx', x); s.cur.setAttribute('cy', y);
+  if (!b || !b.ink || !b.ink.length) return;
   // the way from where the eraser was to where it is now, in steps: a fast eraser takes what it passed over too
   const [lx, ly] = s.last || [x, y], n = Math.max(1, Math.ceil(Math.hypot(x - lx, y - ly) / tol));
   s.last = [x, y];
@@ -1850,6 +1927,7 @@ function rdInkErase(e) {
   b.ink = b.ink.filter((k) => !hit.includes(k));
   (s.gone = s.gone || []).push(...hit);
   rdPaintInk(s.p);
+  s.pg.querySelector('.rd-ink').append(s.cur); // the painting took the eraser's circle away
 }
 function rdInkUndo() {
   const st = rdState, b = rdBook(), u = st.inkUndo && st.inkUndo.pop();
@@ -1867,7 +1945,7 @@ function rdPenBar(on) {
   clearTimeout(rdPenBar.t);
   if (!on || !st) { bar.hidden = true; return; }
   const pen = st.pen || (st.pen = rdPenPref()), er = !!st.penEr;
-  bar.innerHTML = `<b class="rd-pb-t">✒️</b><span class="sep"></span>${RD_INK.map(([k, c, n]) => `<button type="button" class="rd-pc${!er && k === pen.c ? ' on' : ''}" data-rd="pen" data-k="c" data-v="${k}" style="background:${c}" aria-label="${n}"></button>`).join('')}<span class="sep"></span>${RD_INKW.map((w, i) => `<button type="button" class="rd-pw${!er && w === pen.w ? ' on' : ''}" data-rd="pen" data-k="w" data-v="${w}" aria-label="${['رفيع', 'متوسط', 'عريض'][i]}"><b style="height:${2 + i * 2.5}px;background:${rdInkColor(pen.c)}"></b></button>`).join('')}<span class="sep"></span><button type="button" class="rd-pt${er ? ' on' : ''}" data-rd="pen" data-k="e" aria-pressed="${er}">🧽 ممحاة</button><button type="button" class="rd-pt" data-rd="pen" data-k="u">↶ تراجع</button><button type="button" class="rd-pt" data-rd="pen" data-k="x" aria-label="أخفِ شريط القلم">✕</button>`;
+  bar.innerHTML = `${RD_PENS.map(([k, i, n]) => `<button type="button" class="rd-pk${!er && k === pen.t ? ' on' : ''}" data-rd="pen" data-k="t" data-v="${k}" aria-pressed="${!er && k === pen.t}"><i>${i}</i>${n}</button>`).join('')}<span class="sep"></span>${RD_INK.map(([k, c, n]) => `<button type="button" class="rd-pc${!er && k === pen.c ? ' on' : ''}" data-rd="pen" data-k="c" data-v="${k}" style="background:${c}" aria-label="${n}"></button>`).join('')}<span class="sep"></span>${RD_INKW.map((w, i) => `<button type="button" class="rd-pw${!er && w === pen.w ? ' on' : ''}" data-rd="pen" data-k="w" data-v="${w}" aria-label="${['رفيع', 'متوسط', 'عريض'][i]}"><b style="height:${pen.t === 'h' ? 6 + i * 4 : Math.max(1.5, rdPenW(pen.t, 2 + i * 2.5))}px;background:${rdInkColor(pen.c)};opacity:${pen.t === 'h' ? 0.45 : 1}"></b></button>`).join('')}<span class="sep"></span><button type="button" class="rd-pt${er ? ' on' : ''}" data-rd="pen" data-k="e" aria-pressed="${er}">🧽 ممحاة</button><button type="button" class="rd-pt" data-rd="pen" data-k="u">↶ تراجع</button><button type="button" class="rd-pt" data-rd="pen" data-k="x" aria-label="أخفِ شريط القلم">✕</button>`;
   bar.hidden = false;
   rdPenBar.t = setTimeout(() => { if (rdState && rdState.ink) rdPenBar(true); else bar.hidden = true; }, 6000);
 }
@@ -1876,6 +1954,11 @@ function rdPenSet(k, v) {
   if (k === 'x') { rdPenBar(false); return; }
   if (k === 'u') { rdInkUndo(); rdPenBar(true); return; }
   if (k === 'e') { st.penEr = !st.penEr; rdPenBar(true); return; }
+  if (k === 't' && RD_PENS.some(([x]) => x === v)) {
+    if (v === 'h' && pen.t !== 'h') { pen.c0 = pen.c; pen.c = 'y'; } // the highlighter begins yellow, and the pen gets its colour back
+    else if (pen.t === 'h' && v !== 'h') { pen.c = pen.c0 && pen.c0 !== 'y' ? pen.c0 : 'r'; }
+    pen.t = v;
+  }
   if (k === 'c' && RD_INK.some(([x]) => x === v)) pen.c = v;
   if (k === 'w' && RD_INKW.includes(Number(v))) pen.w = Number(v);
   st.penEr = false;
