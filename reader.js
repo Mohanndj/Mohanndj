@@ -317,6 +317,7 @@ function rdDialog() {
   sc.addEventListener('contextmenu', (e) => e.preventDefault());
   sc.addEventListener('touchcancel', rdPinchEnd);
   d.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'rdBoxIn') { e.preventDefault(); rdBoxAdd(); } });
+  d.addEventListener('input', (e) => { if (e.target && e.target.id === 'rdBoxIn') rdBoxFit(); });
   d.addEventListener('close', () => { if (rdState) rdClose(true); });
   d.addEventListener('cancel', (e) => { if (rdPopsClose()) e.preventDefault(); });
   return d;
@@ -1772,9 +1773,17 @@ function rdDuringShow() {
   el.innerHTML = `<div class="rdb-h"><b>أثناء القراءة${pts.length ? ` (${pts.length})` : ''}</b><button type="button" data-rd="boxfold">${fold ? '▴ افتحه' : '▾ طيّه'}</button></div>
     ${fold ? '' : `<div class="rdb-qs">${RM_SECS[1][1].map(([q]) => esc(q)).join(' | ')}</div>
     <ul class="rdb-l">${pts.length ? pts.map((x, i) => `<li data-rd="boxpt" data-v="${i}" class="${rdState.boxEd === i ? 'on' : ''}">${esc(x.t)}${x.p !== '' ? ` <small>ص ${x.p}</small>` : ''}</li>`).join('') : '<li class="rdb-none">اكتب الفكرة أو الدليل أو ما لم تفهمه، ثم اضغط زر الصفحة.</li>'}</ul>
-    <div class="rdb-in"><input type="text" id="rdBoxIn" placeholder="${rdState.boxEd !== undefined ? 'عدّل النقطة، أو امسحها لتحذفها' : 'اكتب نقطة…'}" dir="rtl" autocomplete="off" value="${rdState.boxEd !== undefined && pts[rdState.boxEd] ? esc(pts[rdState.boxEd].t) : ''}"><button type="button" data-rd="boxadd" id="rdBoxAdd"></button></div>`}`;
+    <div class="rdb-in"><textarea id="rdBoxIn" rows="1" placeholder="${rdState.boxEd !== undefined ? 'عدّل النقطة، أو امسحها لتحذفها' : 'اكتب نقطة…'}" dir="rtl" autocomplete="off">${rdState.boxEd !== undefined && pts[rdState.boxEd] ? esc(pts[rdState.boxEd].t) : ''}</textarea><button type="button" data-rd="boxadd" id="rdBoxAdd"></button></div>`}`;
   rdBoxPage();
+  rdBoxFit();
   const l = el.querySelector('.rdb-l'); if (l) l.scrollTop = l.scrollHeight;
+}
+// the point being written shows whole: the field grows with its lines (up to 5), then scrolls
+function rdBoxFit() {
+  const x = $('rdBoxIn');
+  if (!x) return;
+  x.style.height = 'auto';
+  x.style.height = Math.min(x.scrollHeight + 2, parseFloat(getComputedStyle(x).lineHeight) * 5 + 18) + 'px';
 }
 function rdBoxPage() {
   const btn = $('rdBoxAdd'), b = rdBook();
