@@ -337,6 +337,7 @@ async function rdOpen(id) {
   $('rdPanel').innerHTML = '';
   rdModeShow();
   rdThemeSet(rdKeep('mahami-rdtheme') || 'w');
+  rdWarmSet(rdKeep('mahami-rdwarm') || '0');
   d.classList.remove('rd-focus', 'rd-ask-on');
   $('rdAsk').hidden = true; $('rdTmPop').hidden = true;
   rdMenu(false); rdPenBar(false);
@@ -635,6 +636,7 @@ function rdAction(a, el, e) {
   if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
   if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
   if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdThemePop(); return; }
+  if (a === 'warm') { rdKeep('mahami-rdwarm', el.dataset.v); rdWarmSet(el.dataset.v); rdThemePop(); return; }
   if (a === 'focus') { rdFocus(true); return; }
   if (a === 'focusx') { rdFocus(false); return; }
   if (a === 'tmpop') { rdTmPop(); return; }
@@ -1670,12 +1672,24 @@ function rdThemeSet(k) {
   d.dataset.th = t[0];
   d.style.setProperty('--rd-tint', t[2]);
 }
+// «الطبقة الدافئة» (v238, his choice «أ» with «لا تجعل اشتدادها تلقائيا وإنما أنا أفعل فتحفظ على ما فعلت»): an amber veil over
+// the whole reader that takes out some blue light; its strength is his choice alone, kept on this device; it never changes by itself
+const RD_WARM = [['0', 'بلا'], ['1', 'خفيفة'], ['2', 'متوسطة'], ['3', 'قوية']];
+function rdWarmSet(k) {
+  const d = $('rdView');
+  if (!d) return;
+  let w = $('rdWarm');
+  if (!w) { w = document.createElement('div'); w.id = 'rdWarm'; w.className = 'rd-warm'; w.setAttribute('aria-hidden', 'true'); d.append(w); }
+  d.dataset.warm = RD_WARM.some(([x]) => x === k) ? k : '0';
+}
 function rdThemePop() {
   const cur = rdKeep('mahami-rdtheme') || 'w', pop = $('rdPop');
   pop.className = 'rd-pop';
   pop.innerHTML = `<b class="rd-ex-h">🎨 لون الصفحات</b>
     <div class="rd-ths">${RD_THEMES.map(([k, n, c]) => `<button type="button" data-rd="theme" data-v="${k}" aria-pressed="${k === cur}"><i style="background:${c}"></i>${n}</button>`).join('')}</div>
-    <p class="note-text explain">يتذكّره هذا الجهاز، ولا يغيّر ملف الكتاب.</p>
+    <b class="rd-ex-h">🌅 الطبقة الدافئة</b>
+    <div class="chips rd-warms">${RD_WARM.map(([k, n]) => `<button type="button" class="chip" data-rd="warm" data-v="${k}" aria-pressed="${k === (rdKeep('mahami-rdwarm') || '0')}">${n}</button>`).join('')}</div>
+    <p class="note-text explain">تخفّف الضوء الأزرق. يتذكّر هذا الجهاز اللون والطبقة، ولا يغيّران ملف الكتاب.</p>
     <button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
   pop.hidden = false;
 }
