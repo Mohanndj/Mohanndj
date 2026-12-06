@@ -1665,7 +1665,7 @@ async function rdAskRange(k, el) {
 
 // ---------- «🎨 الألوان» (v229): his words «ألوان لصفحات pdf أكثر هدوءًا». The colour lies over the page (the text darker
 // with it, as on paper); «ليلي هادئ» turns the page dark and its text light. For this device, as the writing pages' colours
-const RD_THEMES = [['w', 'أبيض', '#ffffff'], ['i', 'عاجي', '#fbf6e9'], ['c', 'كريمي', '#f6ecd4'], ['s', 'رملي', '#efe3c8'], ['g', 'أخضر ورقي', '#e6efdd'], ['b', 'رمادي مزرق', '#e4e9ee'], ['n', 'ليلي هادئ', '#2b2b2b']];
+const RD_THEMES = [['w', 'أبيض', '#ffffff'], ['i', 'عاجي', '#fbf6e9'], ['c', 'كريمي', '#f6ecd4'], ['s', 'رملي', '#efe3c8'], ['g', 'أخضر ورقي', '#e6efdd'], ['b', 'رمادي مزرق', '#e4e9ee'], ['n', 'ليلي هادئ', '#2b2b2b'], ['k', 'أسود', '#000000']];
 function rdThemeSet(k) {
   const d = $('rdView'), t = RD_THEMES.find(([x]) => x === k) || RD_THEMES[0];
   if (!d) return;

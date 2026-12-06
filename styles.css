@@ -2947,13 +2947,18 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-ths button[aria-pressed="true"] i { border: 3px solid var(--accent); }
 .rd-ths button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
 /* the colour over the page: the text takes it as ink on tinted paper; highlights keep theirs */
-.rd-view:not([data-th="w"]):not([data-th="n"]) .rd-pg { background: var(--rd-tint); }
-.rd-view:not([data-th="w"]):not([data-th="n"]) .rd-pg::after { content: ''; position: absolute; inset: 0; background: var(--rd-tint); mix-blend-mode: multiply; pointer-events: none; }
+.rd-view:not([data-th="w"]):not([data-th="n"]):not([data-th="k"]) .rd-pg { background: var(--rd-tint); }
+.rd-view:not([data-th="w"]):not([data-th="n"]):not([data-th="k"]) .rd-pg::after { content: ''; position: absolute; inset: 0; background: var(--rd-tint); mix-blend-mode: multiply; pointer-events: none; }
 .rd-view[data-th="n"] .rd-scroll { background: #161616; }
 .rd-view[data-th="n"] .rd-pg { background: #2b2b2b; box-shadow: none; }
 .rd-view[data-th="n"] .rd-pg canvas { filter: invert(.88) hue-rotate(180deg) sepia(.15); }
 .rd-view[data-th="n"] .rd-hl, .rd-view[data-th="n"] .rd-live { mix-blend-mode: normal; opacity: .38; }
 .rd-view[data-th="n"] .rd-pn { color: #6b7280; }
+.rd-view[data-th="k"] .rd-scroll { background: #000; }
+.rd-view[data-th="k"] .rd-pg { background: #000; box-shadow: none; }
+.rd-view[data-th="k"] .rd-pg canvas { filter: invert(1) hue-rotate(180deg) brightness(.72); }
+.rd-view[data-th="k"] .rd-hl, .rd-view[data-th="k"] .rd-live { mix-blend-mode: normal; opacity: .3; }
+.rd-view[data-th="k"] .rd-pn { color: #4b5563; }
 /* «الطبقة الدافئة» (v238): over the whole reader, never catching a touch */
 .rd-warm { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; background: #ffa94d; mix-blend-mode: multiply; opacity: 0; }
 .rd-view[data-warm="1"] .rd-warm { opacity: .14; }
