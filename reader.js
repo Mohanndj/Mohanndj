@@ -985,6 +985,16 @@ function rdLineInk(cv, y, h) {
   const bh = body[body.length - 1] - body[0] + 1;
   const ink = new Uint8Array(W);
   for (let c = 0; c < W; c++) for (const r of body) if (dark((r * W + c) * 4)) { ink[c] = 1; break; }
+  // (v242, his words «شوف الكلمة لوحدها لم يظللها» on «من»: a letter whose bowl hangs below the body, as the final «ن»,
+  // leaves its two sides apart in the body, a gap as wide as a space between two words, and the word was cut in two.)
+  // A gap the ink under the body runs under from one side to the other is inside one word.
+  const low = new Uint8Array(W);
+  for (let c = 0; c < W; c++) for (let r = body[body.length - 1] + 1; r < rows; r++) if (dark((r * W + c) * 4)) { low[c] = 1; break; }
+  for (let c = 0, g0 = -1; c < W; c++) {
+    if (!ink[c]) { if (g0 < 0) g0 = c; continue; }
+    if (g0 > 0) { let q = g0; while (q < c && low[q]) q++; if (q === c && low[g0 - 1]) ink.fill(1, g0, c); }
+    g0 = -1;
+  }
   const gaps = [], at = [];
   let first = -1, last = -1;
   for (let c = 0; c < W; c++) if (ink[c]) { if (first < 0) first = c; last = c; }
