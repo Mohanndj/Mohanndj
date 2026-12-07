@@ -42,7 +42,7 @@ const RdFiles = (() => {
 const rdNum = (v, d = 4) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : 0; };
 function normalizeHl(h) {
   const r = (Array.isArray(h.r) ? h.r : []).filter((x) => Array.isArray(x) && x.length === 4).map((x) => x.map((n) => Math.min(1, Math.max(0, rdNum(n))))).filter((x) => x[2] > 0 && x[3] > 0);
-  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), g: String(h.g || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })) };
+  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), g: String(h.g || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })), ...(h.tt ? { tt: String(h.tt) } : {}), ...(h.gt ? { gt: String(h.gt) } : {}) };
 }
 // (v231) the pen's writing on a tablet, kept as he wrote it (no reading into text): one stroke on one page, its points
 // flat [x, y, x, y…] in ten-thousandths of the page's width (so a stroke keeps its shape and thickness at any zoom)
@@ -1331,15 +1331,18 @@ async function rdRead(h, el, say = rdBusy) {
     const res = await AI.ask({
       system: 'You transcribe printed Arabic book text from images, exactly as printed.',
       effort: 'low', maxTokens: 4000,
-      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', description: 'the text, exactly as printed' } } },
+      schema: { type: 'object', additionalProperties: false, required: ['text', 'title'], properties: { text: { type: 'string', description: 'the text, exactly as printed' }, title: { type: 'string', description: 'a short Arabic title (2 to 7 words) naming the idea of the text, for a reader\'s note; empty if there is no text' } } },
       prompt: [
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
-        { type: 'text', text: 'These are lines cut from a page of a book (white areas are not part of them). Write their text exactly as printed, in reading order (right to left, top to bottom), the lines joined into one paragraph. Keep every word, diacritic, bracket and punctuation mark as printed; do not add, explain, summarise or correct anything. If a word is cut at an edge, write only what is visible of it. If there is no readable text, return an empty string.' },
+        { type: 'text', text: 'These are lines cut from a page of a book (white areas are not part of them). Write their text exactly as printed, in reading order (right to left, top to bottom), the lines joined into one paragraph. Keep every word, diacritic, bracket and punctuation mark as printed; do not add, explain, summarise or correct anything. If a word is cut at an edge, write only what is visible of it. If there is no readable text, return an empty string. Also give a short Arabic title (2 to 7 words) that names the main idea of these lines, as a reader would title a note of a benefit; no quotation marks, no ending punctuation.' },
       ],
     });
     const text = String((res && res.text) || '').trim();
     if (!text) { say('لم يجد الذكاء الاصطناعي نصاً مقروءاً فيما ظلّلته.', true); return null; }
-    h.t = text; // kept even if he closed the reader while Claude read: the next time it is not paid for again
+    h.t = text;
+    const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim();
+    if (tt) h.tt = tt.slice(0, 120); // (v243) its title, asked in the same reading
+    // kept even if he closed the reader while Claude read: the next time it is not paid for again
     save();
     if (rdState !== st) return null;
     say('');
@@ -1517,15 +1520,40 @@ async function rdToBenefit(id, el, lesson) {
   // without Claude: an empty benefit at its page, his to write
   const text = AI.on() ? await rdReadAll(h, el) : '';
   if (AI.on() && !text) return;
+  const title = AI.on() ? await rdBenTitle(h, text, el) : '';
   if (rdState !== st) return;
   rdBubbleHide(true);
   openLib('benefit', null, { bookId: b.id });
   ldraft.rdHl = { book: b.id, h: h.id };
   if ($('lText')) $('lText').value = text;
+  if (title && $('lTitle') && !$('lTitle').value.trim()) $('lTitle').value = title;
   const bp = rdBookPage(b, h.p);
   if ($('lPage')) $('lPage').value = bp;
   if (lesson && $('lText')) $('lText').value = `${text}\n\nالشرح:\n${lesson}`; // his choice «ب: الشرح تحت النص»
   if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
+}
+// (v243, his words «هل تقدر تخلي الذكاء الاصطناعي يعنون الفوائد من نفسه إذا ضغطت اجعله فائدة» and «ب: نعم، وانشره مباشرة»):
+// the benefit's title. A highlight read alone has it from its reading; a paragraph across pages, or a text read before
+// v243, asks Claude once for it from the text (no picture), and keeps it so it is not paid for again.
+async function rdBenTitle(h, text, el) {
+  const g = rdGroup(h);
+  if (g.length === 1 && h.tt) return h.tt;
+  if (g.length > 1 && h.gt) return h.gt;
+  if (el) el.disabled = true;
+  rdBusy('يكتب الذكاء الاصطناعي عنواناً للفائدة…');
+  try {
+    const res = await AI.ask({
+      system: 'You title notes of benefits a reader takes from Arabic books.',
+      effort: 'low', maxTokens: 300,
+      schema: { type: 'object', additionalProperties: false, required: ['title'], properties: { title: { type: 'string' } } },
+      prompt: `Give a short Arabic title (2 to 7 words) that names the main idea of this text, as a reader would title a note of a benefit he took from it; no quotation marks, no ending punctuation.\n\n${text.slice(0, 6000)}`,
+    });
+    const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim().slice(0, 120);
+    if (tt) { if (g.length > 1) h.gt = tt; else h.tt = tt; save(); }
+    rdBusy('');
+    return tt;
+  } catch { rdBusy(''); return ''; } // no title: the benefit opens as before, his to title
+  finally { if (el) el.disabled = false; }
 }
 // called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines
 function rdLinked(link, benId) {
