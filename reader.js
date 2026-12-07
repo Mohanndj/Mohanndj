@@ -632,6 +632,7 @@ function rdAction(a, el, e) {
   if (a === 'presave') { rdPreSave(); return; }
   if (a === 'prenot') { rdSess(null); rdPopHide(true); rdMsg('لم يبدأ المؤقت.'); return; }
   if (a === 'postsave') { rdPostSave(); return; }
+  if (a === 'ext') { rdExtend(el.dataset.v); return; }
   if (a === 'idea') { rdBubbleHide(); $('rdTmPop').hidden = true; rdIdeaPop(); return; }
   if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
   if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
@@ -763,7 +764,14 @@ function rdStrokeAt(pg, cx, cy) {
   const [x, y] = rdAt({ clientX: cx, clientY: cy }, pg);
   // the line is the one the finger lands on, and the stroke keeps to it; the words of that line are read once: as the
   // finger moves, only arithmetic (v227: it lagged reading the picture each move)
-  const cv = pg.querySelector('canvas'), band = rdBand(cv, y, x);
+  const cv = pg.querySelector('canvas');
+  let band = rdBand(cv, y, x);
+  // (v242: on a line of one short word, as «إلخ.», the full lines beside it outweighed it and the line found was not
+  // the one under the finger; then it is looked for again in a narrow strip around the finger)
+  if (!band || y < band[0] || y > band[0] + band[1]) {
+    const nb = rdBand(cv, y, x, 0.05);
+    if (nb && y >= nb[0] && y <= nb[0] + nb[1]) band = nb;
+  }
   st.stroke = { pg, cv, x0: x, y0: y, x1: x, y1: y, lives: [], band, L: band && rdLineInk(cv, band[0], band[1]) };
   rdLive(st.stroke);
 }
@@ -819,12 +827,33 @@ function rdStrokeLines(s) {
       const c = rdBand(s.cv, fy, 0.8);
       if (c && (d > 0 ? c[0] >= ly + lh * 0.6 : c[0] + c[1] <= ly + lh * 0.4)) nb = c;
     }
+    // (v242, his words «أقصد إلخ»: a paragraph's last line of one short word, «إلخ.», is faint beside the full lines
+    // around it, and the line after it was found, the stroke going past it.) Where a line's height or more lies between
+    // this line and the one found and it has ink, the line there is one line below (or above) this one.
+    if (nb) {
+      const g0 = d > 0 ? ly + lh : nb[0] + nb[1], g1 = d > 0 ? nb[0] : ly;
+      if (g1 - g0 >= lh * 0.95 && rdInkIn(s.cv, g0, g1)) nb = [d > 0 ? ly + lh : ly - lh, lh];
+    }
     if (!nb) break;
     list.push({ band: nb, L: rdLineInk(s.cv, nb[0], nb[1]) });
   }
   const out = [];
   for (const ln of list) { out.push(ln); if (past(ln)) break; }
   return out;
+}
+// is there writing between two heights of the page (fractions)? a third of its rows with ink across the page's width
+function rdInkIn(cv, y0, y1) {
+  const W = cv.width, H = cv.height, top = Math.max(0, Math.round(y0 * H)), rows = Math.min(H, Math.round(y1 * H)) - top;
+  if (!W || rows < 2) return false;
+  let data;
+  try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, top, W, rows).data; } catch { return false; }
+  let n = 0;
+  for (let r = 0; r < rows; r++) {
+    let k = 0;
+    for (let c = Math.floor(W * 0.04); c < W * 0.96; c += 2) { const i = (r * W + c) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) k++; }
+    if (k >= 2) n++;
+  }
+  return n >= Math.max(2, rows * 0.3);
 }
 // the rectangles of a stroke, top to bottom: on one line, from where it starts to where the finger is; on several, the
 // first line from where it starts to the line's end, the lines between whole, and the last from its start to the finger
@@ -905,7 +934,7 @@ function rdEraseAt(e) {
 // the finger, where a short last line is as dark as a full one; across the whole width it was too faint to count,
 // and the line under it was taken. How far apart lines are is read over a wider stretch of the page, so a paragraph's
 // short line or the space between paragraphs does not make it two lines.)
-function rdBand(cv, fy, fx = 0.5) {
+function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
   const W = cv.width, H = cv.height;
   if (!W || !H) return null;
   const x0 = Math.floor(W * 0.04), x1 = Math.ceil(W * 0.96);
@@ -915,7 +944,7 @@ function rdBand(cv, fy, fx = 0.5) {
   let data;
   try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, top, x1 - x0, bot - top).data; } catch { return null; }
   const w = x1 - x0, rows = bot - top;
-  const l0 = Math.max(0, Math.round(fx * W - W * 0.15) - x0), l1 = Math.min(w, Math.round(fx * W + W * 0.15) - x0);
+  const l0 = Math.max(0, Math.round((fx - fw) * W) - x0), l1 = Math.min(w, Math.round((fx + fw) * W) - x0);
   const ink = new Array(rows).fill(0), near = new Array(rows).fill(0);
   for (let r = 0; r < rows; r++) for (let q = 0; q < w; q += 2) {
     const i = (r * w + q) * 4;
@@ -987,12 +1016,12 @@ function rdLineInk(cv, y, h) {
   for (let c = 0; c < W; c++) for (const r of body) if (dark((r * W + c) * 4)) { ink[c] = 1; break; }
   // (v242, his words «شوف الكلمة لوحدها لم يظللها» on «من»: a letter whose bowl hangs below the body, as the final «ن»,
   // leaves its two sides apart in the body, a gap as wide as a space between two words, and the word was cut in two.)
-  // A gap the ink under the body runs under from one side to the other is inside one word.
+  // A gap (no wider than a letter’s bowl) the ink under the body runs under from one side to the other is inside one word.
   const low = new Uint8Array(W);
   for (let c = 0; c < W; c++) for (let r = body[body.length - 1] + 1; r < rows; r++) if (dark((r * W + c) * 4)) { low[c] = 1; break; }
   for (let c = 0, g0 = -1; c < W; c++) {
     if (!ink[c]) { if (g0 < 0) g0 = c; continue; }
-    if (g0 > 0) { let q = g0; while (q < c && low[q]) q++; if (q === c && low[g0 - 1]) ink.fill(1, g0, c); }
+    if (g0 > 0 && c - g0 <= bh * 2) { let q = g0; while (q < c && low[q]) q++; if (q === c && low[g0 - 1]) ink.fill(1, g0, c); }
     g0 = -1;
   }
   const gaps = [], at = [];
@@ -1856,11 +1885,11 @@ function rdBoxAdd() {
   setTimeout(() => { const x = $('rdBoxIn'); if (x) x.focus(); }, 30);
 }
 // the timer ended (wrTmDone in writing.js): «بعد الجلسة» now if this book is open, or when it opens
-function rdTmEnded(was) {
+function rdTmEnded(was, full) {
   const s = rdSess();
   if (!s || !was || was.what !== 'القراءة') return;
   if (Date.now() - s.t < 60000) { rdSess(null); rdDuringShow(); return; } // started and ended at once: no session
-  s.end = Date.now(); rdSess(s);
+  s.end = Date.now(); s.full = !!full; rdSess(s);
   rdDuringShow();
   if (rdState && rdState.id === s.id) rdPostPop();
 }
@@ -1872,12 +1901,28 @@ function rdPostPop() {
   pop.className = 'rd-pop rd-rem';
   pop.innerHTML = `<b class="rd-ex-h">بعد الجلسة</b>
     <div class="rd-remf"><div class="rn-pgs">${pg('rdPostFrom', 'من صفحة', s.from)}${pg('rdPostTo', 'إلى صفحة', to)}</div>
-    ${RN_QS.map(([q, x], i) => `<label class="field"><span>${rdQLabel('٦٧'[i], q, x)}</span><textarea id="rdPost${i}" rows="3" dir="rtl"></textarea></label>`).join('')}</div>
+    ${RN_QS.map(([q, x], i) => `<label class="field"><span>${rdQLabel('٦٧'[i], q, x)}</span><textarea id="rdPost${i}" rows="3" dir="rtl">${esc((s.ans || [])[i] || '')}</textarea></label>`).join('')}</div>
     ${(s.pts || []).length ? `<p class="note-text">ومعها نقاطك أثناء القراءة: ${(s.pts || []).length}</p>` : ''}
     <p class="note-text explain">تُحفظ في تبويب «بعد الجلسة» في صفحة الكتاب، مع جوابيك «قبل القراءة».</p>
+    ${s.full && Date.now() - s.end < 1800000 ? `<div class="rd-ext"><span>أو مدّد الجلسة:</span>${RD_EXT.map((m) => `<button type="button" class="chip" data-rd="ext" data-v="${m}">${wrNum(m)} د</button>`).join('')}</div>` : ''}
     <div class="btn-row"><button type="button" class="primary" data-rd="postsave">احفظ</button></div>
     <p class="note-text rd-req" id="rdReqMsg" hidden>أجب عن السؤالين لتحفظ الجلسة.</p>`;
   pop.dataset.req = '1'; pop.hidden = false;
+}
+// (v242, his words «إذا انتهى وقت القراءة المقرر اجعل من ضمن الخيارات تمديد الجلسة»: when the time set ran out, not
+// when it was ended early) the same session goes on: the timer starts again for the minutes picked, its points and
+// «قبل القراءة» stay, and «بعد الجلسة» comes when it ends. (Offered while the time has just run out: not for a timer
+// that ended while the app was closed long ago.) Each run of the timer is its own time in «وقت التركيز».
+const RD_EXT = [5, 10, 15, 25];
+function rdExtend(v) {
+  const s = rdSess(), b = rdBook(), m = Number(v);
+  if (!s || !b || s.id !== b.id || wrTmS || !(m >= 1)) return;
+  s.ans = [0, 1].map((i) => ($(`rdPost${i}`) ? $(`rdPost${i}`).value : '')); // (what was written waits for its end)
+  delete s.end; delete s.full; rdSess(s);
+  rdPopHide(true);
+  wrTm(String(m), { what: 'القراءة', label: b.title });
+  rdDuringShow();
+  rdMsg(`مُدّدت الجلسة ${wrNum(m)} د.`);
 }
 function rdPostSave() {
   const s = rdSess(), b = rdBook();

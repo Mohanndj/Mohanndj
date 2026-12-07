@@ -2984,3 +2984,5 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-pop .rd-miss { border-color: #b91c1c; box-shadow: 0 0 0 2px rgba(185,28,28,.2); }
 .rd-pop .rd-req { color: #b91c1c; margin: 6px 0 0; }
 .rd-pop .rd-req[hidden] { display: none; }
+.rd-ext { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; } /* «مدّد الجلسة» (v242) */
+.rd-ext > span { color: var(--muted); font-size: .92em; }
