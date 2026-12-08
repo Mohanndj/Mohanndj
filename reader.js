@@ -42,7 +42,7 @@ const RdFiles = (() => {
 const rdNum = (v, d = 4) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : 0; };
 function normalizeHl(h) {
   const r = (Array.isArray(h.r) ? h.r : []).filter((x) => Array.isArray(x) && x.length === 4).map((x) => x.map((n) => Math.min(1, Math.max(0, rdNum(n))))).filter((x) => x[2] > 0 && x[3] > 0);
-  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), g: String(h.g || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })), ...(h.tt ? { tt: String(h.tt) } : {}), ...(h.gt ? { gt: String(h.gt) } : {}) };
+  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), g: String(h.g || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })), ...(h.tt ? { tt: String(h.tt) } : {}), ...(h.gt ? { gt: String(h.gt) } : {}), ...(h.bi ? { bi: String(h.bi) } : {}), ...(h.ng ? { ng: 1 } : {}) };
 }
 // (v231) the pen's writing on a tablet, kept as he wrote it (no reading into text): one stroke on one page, its points
 // flat [x, y, x, y…] in ten-thousandths of the page's width (so a stroke keeps its shape and thickness at any zoom)
@@ -617,7 +617,8 @@ function rdAction(a, el, e) {
   if (a === 'exben') { st.undo = null; const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; rdPopHide(); rdToBenefit(h.id, null, t); } return; }
   if (a === 'del') { rdDelLast(st.sel); return; }
   if (a === 'recolor') { st.undo = null; const h = rdHl(st.sel); if (h) { for (const m of rdGroup(h)) { m.c = el.dataset.v; rdPaintHl(m.p); } save(); rdBubble(h.id); } return; }
-  if (a === 'openben') { rdBubbleHide(); openLib('benefit', el.dataset.v); return; }
+  if (a === 'openben') { rdBubbleHide(); rdOpenBen(el.dataset.v); return; }
+  if (a === 'split') { rdSplit(st.sel); return; }
   if (a === 'msgx') { $('rdMsg').hidden = true; return; }
   if (a === 'ask') { rdAskToggle(); return; }
   if (a === 'askx') { rdAskToggle(false); return; }
@@ -1164,6 +1165,7 @@ function rdAddLine(s) {
   }
   rdLinkPages(hl);
   save();
+  if (hl && hl.g && hl.ben) rdBenGrow(hl); // (v247) a part linked to a benefit: its text joins the benefit
   // no bubble after a stroke (v228, his words «ألا تظهر القائمة بعدها إلا بالضغط مرة أخرى على التحديد»)
   rdBubbleHide();
   for (const q of ps) rdPaintHl(q);
@@ -1247,7 +1249,7 @@ function rdLinkPages(h) {
   const b = rdBook();
   const end = (p, last) => b.hl.filter((x) => x.p === p).reduce((m, x) => (!m || (last ? rdBot(x) > rdBot(m) : rdTop(x) < rdTop(m)) ? x : m), null);
   const tie = (u, d) => {
-    if (!u || !d || u.c !== d.c || rdBot(u) < 0.75 || rdTop(d) > 0.25 || (u.g && u.g === d.g)) return;
+    if (!u || !d || u.ng || d.ng || u.c !== d.c || rdBot(u) < 0.75 || rdTop(d) > 0.25 || (u.g && u.g === d.g)) return;
     const all = [...rdGroup(u), ...rdGroup(d)], bens = [...new Set(all.map((x) => x.ben).filter(Boolean))];
     if (bens.length > 1) return;
     const g = u.g || u.id;
@@ -1314,6 +1316,7 @@ function rdBubble(id) {
     <button type="button" data-rd="copy"><i>📋</i>انسخ نصه</button>
     <button type="button" data-rd="explain"><i>🤔</i>اشرح لي</button>
     ${f ? `<button type="button" class="go" data-rd="openben" data-v="${f.id}"><i>💡</i>افتح فائدته</button>` : '<button type="button" class="go" data-rd="ben"><i>💡</i>انقله فائدة</button>'}
+    ${rdGroup(h).length > 1 ? '<button type="button" data-rd="split"><i>✂️</i>افصله</button>' : ''}
     <button type="button" data-rd="del"><i>🗑</i>احذف</button>
     <div class="rd-busy" id="rdBusy" hidden></div>`;
   bb.hidden = false;
@@ -1590,13 +1593,58 @@ async function rdBenTitle(h, text, el) {
   } catch { rdBusy(''); return ''; } // no title: the benefit opens as before, his to title
   finally { if (el) el.disabled = false; }
 }
+// (v247, his words «مرتبطان ولكن لا أجد نصهما في الفائدة نفسها ولا اقدر على إضافة الثانية مستقلة» and «ج: الاثنان معاً»):
+// a part of a paragraph across pages that was linked after its benefit was made: Claude reads it and its text goes into
+// the benefit, before the text there if it comes before it, after it if after. «bi» marks a part whose text is in it.
+async function rdBenGrow(h) {
+  const b = rdBook(), g = rdGroup(h, b), f = g.length > 1 && getBenefit(g[0].ben);
+  if (!f) return;
+  const isIn = (m) => m.bi === f.id || (m.t && f.text.includes(m.t));
+  for (const m of g) if (m.bi !== f.id && isIn(m)) m.bi = f.id;
+  const miss = g.filter((m) => !isIn(m));
+  if (!miss.length) return;
+  if (!AI.on()) { rdMsg('ارتبط التظليل بفائدة ما قبله. أضف نصه إليها بيدك من «افتح فائدته».', true); return; }
+  for (const m of miss) {
+    const t = await rdRead(m, null, (x, err) => { if (x) rdMsg(err ? x : 'يقرأ الذكاء الاصطناعي الجزء المرتبط ليضيفه إلى فائدته…', !!err); });
+    if (!t) return;
+    const first = g.findIndex((x) => x !== m && isIn(x)), before = g.indexOf(m) < first;
+    const cur = f.text.trim();
+    f.text = !cur ? t : before ? `${t} ${cur}` : `${cur} ${t}`;
+    m.bi = f.id;
+  }
+  save();
+  rdMsg(`أُضيف نص ${miss.length > 1 ? 'الأجزاء المرتبطة' : 'الجزء المرتبط'} إلى فائدته.`);
+}
+// the 💡 or «افتح فائدته»: a benefit of a paragraph across pages takes in the text of a part linked after it, then opens
+async function rdOpenBen(id) {
+  const b = rdBook(), h = b && b.hl.find((x) => x.ben === id && x.g);
+  if (h) await rdBenGrow(h);
+  openLib('benefit', id);
+}
+// «✂️ افصله»: a part linked to the paragraph before or after it stands alone: its text leaves the benefit (if there as it
+// was read), it has no benefit, and it is not linked again by itself (ng); what is left of the paragraph stays linked
+function rdSplit(id) {
+  const b = rdBook(), h = rdHl(id), g = rdGroup(h, b);
+  if (!h || g.length < 2) return;
+  const f = h.ben && getBenefit(h.ben);
+  if (f && h.t && f.text.includes(h.t)) f.text = f.text.replace(h.t, '').replace(/[ \t]{2,}/g, ' ').trim();
+  const rest = g.filter((m) => m !== h);
+  h.g = ''; h.ben = ''; h.x = {}; h.ng = 1; delete h.bi; delete h.gt;
+  if (rest.length === 1) { rest[0].g = ''; delete rest[0].gt; }
+  else delete rest[0].gt;
+  save();
+  for (const p of new Set(g.map((m) => m.p))) rdPaintHl(p);
+  rdHeadShow(); rdPanelShow();
+  rdBubble(h.id);
+  rdMsg('فُصل: صار تظليلاً مستقلاً، وتجعله فائدة من «انقله فائدة».');
+}
 // called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines
 function rdLinked(link, benId) {
   const b = getBook(link.book);
   const h = b && b.hl.find((x) => x.id === link.h);
   if (!h || !getBenefit(benId)) return;
   const g = rdGroup(h, b);
-  for (const m of g) m.ben = benId;
+  for (const m of g) { m.ben = benId; m.bi = benId; } // their text went into it
   save();
   if (rdState && rdState.id === b.id) { rdState.sel = ''; for (const m of g) rdPaintHl(m.p); rdHeadShow(); rdPanelShow(); }
 }
