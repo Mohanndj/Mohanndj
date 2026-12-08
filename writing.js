@@ -906,7 +906,7 @@ function wrDialog() {
       <div class="wr-notes" id="wrNotes"></div>
       <span class="wr-bmk" id="wrBmk" aria-hidden="true" hidden>🔖</span>
     </div>
-    <div class="me-foot wr-foot"><small id="wrStatus"></small><button type="button" class="wr-tm wr-zoom" id="wrZoomBtn" data-wr="zoom">🔍 كبّر الورقة</button><button type="button" class="wr-tm" id="wrTmBtn" data-wr="tm" aria-label="مؤقت التركيز">⏱ مؤقت</button></div>
+    <div class="me-foot wr-foot"><small id="wrStatus"></small><span class="wr-tm wr-zoom" id="wrZoom"><button type="button" id="wrZoomOut" data-wr="zout" aria-label="صغّر الورقة">−</button><button type="button" id="wrZoomPct" data-wr="zfit" aria-label="الورقة كاملة">100٪</button><button type="button" id="wrZoomIn" data-wr="zin" aria-label="كبّر الورقة">+</button></span><button type="button" class="wr-tm" id="wrTmBtn" data-wr="tm" aria-label="مؤقت التركيز">⏱ مؤقت</button></div>
   </div>
   <div class="wr-bubble" id="wrBubble" role="toolbar" aria-label="أدوات النص المحدد" hidden>${WR_BUBBLE.map((c) => wrToolBtn(wrTool(c))).join('')}</div>
   <button type="button" class="wr-fab" id="wrFab" data-wr="fab" aria-label="الأدوات">✎</button>
@@ -919,6 +919,7 @@ function wrDialog() {
 `;
   document.body.append(d);
   let pgT = 0; // (v210) «صفحة X من N» follows the page on the screen
+  { const sc = $('wrScroll'); sc.addEventListener('touchstart', wrPinchStart, { passive: true }); sc.addEventListener('touchmove', wrPinchMove, { passive: false }); sc.addEventListener('touchend', wrPinchEnd); sc.addEventListener('touchcancel', wrPinchEnd); }
   $('wrScroll').addEventListener('scroll', () => { if (pgT) return; pgT = setTimeout(() => { pgT = 0; if (wrState && wrState.lay) wrStatusPg(); }, 250); }, { passive: true });
   d.addEventListener('close', () => { if (wrState) wrClose(true); });
   d.addEventListener('cancel', (e) => { if (wrPopsClose() || (typeof wrIdeasClose === 'function' && wrIdeasClose())) e.preventDefault(); }); // (Escape closes a palette first)
@@ -1946,7 +1947,8 @@ document.addEventListener('click', (e) => {
   else if (a === 'fab') { const m = $('wrFabMenu'), show = m.hidden; wrPopsClose(); m.hidden = !show; }
   else if (a === 'tm') { const p = $('wrTmPop'), show = p.hidden; wrPopsClose(); if (show) { p.innerHTML = wrTmPopHTML(); p.hidden = false; } }
   else if (a === 'paper') { $('wrFabMenu').hidden = true; wrPaperSet(!wrPaperIs()); toast(wrPaperIs() ? 'تكتب الآن في أوراق كالوورد' : 'رجعت إلى المحرر المعتاد'); }
-  else if (a === 'zoom') wrZoomToggle();
+  else if (a === 'zin' || a === 'zout') wrZoomTo(wrZoomK() * (a === 'zin' ? WRZ_STEP : 1 / WRZ_STEP));
+  else if (a === 'zfit') wrZoomTo(1);
   else if (a === 'fndel') wrNoteDel(t);
   else if (a === 'fngo') wrToMark(t.dataset.fn);
   else if (a === 'find') { $('wrFabMenu').hidden = true; const f = $('wrFind'); f.hidden = !f.hidden; if (!f.hidden) { if ($('wrEditor').classList.contains('wr-focus')) wrSetFocus(false, true); /* (this time only: focus stays his choice) */ const s = getSelection().toString(); if (s && s.length < 80) $('wrQ').value = s; $('wrQ').focus(); } }
@@ -2800,7 +2802,6 @@ document.addEventListener('click', (e) => {
 const WRP = { G: 32 }; // (the grey between two sheets)
 let wrPaperRO = null;
 const wrPaperOn = () => { try { return localStorage.getItem('mahami-wrpaper') === '1'; } catch { return false; } };
-const wrZoomBig = () => { try { return localStorage.getItem('mahami-wrzoom') === 'big'; } catch { return false; } };
 function wrPaperIs() { return !!$('wrPaper'); }
 function wrPaperSet(on, keep) {
   if (!wrState) return;
@@ -2818,12 +2819,11 @@ function wrPaperSet(on, keep) {
     pp.remove();
     wrState.fnSheet = null; wrFnRelabel(); // (v210) the footnotes in the text's order again
     for (const n of notes.querySelectorAll('.wr-note')) { n.style.top = ''; n.style.clipPath = ''; n.classList.remove('wrp-cut'); }
-    d.classList.remove('wr-paper', 'wr-zbig');
+    d.classList.remove('wr-paper');
     sc.style.removeProperty('--wp-lh'); sc.style.removeProperty('--wp-l1');
     wrBmkPaint(); wrAycPaint(); wrFnhPaint(); // (v198) moving the text and footnotes empties what was painted over them
     return;
   }
-  d.classList.toggle('wr-zbig', wrZoomBig());
   const pst = wrGeo(wrState.book), PF = wrPstFont(pst);
   if (wrPaperIs()) { wrPaperLay(); return; }
   const pp = document.createElement('div');
@@ -2859,44 +2859,78 @@ function wrPaperSet(on, keep) {
     wrState.pgFrom = n; wrPaperLay(true);
   })();
 }
-// the sheets on the screen's width («الورقة كاملة»), or larger: (v254, his «أكبر الصفحة فتختفي الهوامش دون أن يتأثر النص
-// في نفسه») the sheet's text on the screen's width, its side margins out of it; its lines as they are, the sheet's own
-function wrPaperZoom() {
-  const sc = $('wrScroll'); if (!sc) return 1;
-  const fit = Math.min(1, (sc.clientWidth - 16) / WP.W);
-  const big = Math.min(3, (sc.clientWidth - 8) / (WP.W - 2 * WP.M));
-  return Math.round((wrZoomBig() ? Math.max(fit, big) : fit) * 1000) / 1000;
+// (v255, his «اجعل لي مرونة في التكبير والتصغير») the zoom of the sheets: a multiple of the whole sheet on the screen's
+// width (1 = «الورقة كاملة»), up to three times the sheet's own size; by «−»/«+» under it, or by two fingers on it. The
+// sheet only grows or shrinks: its lines stay as they are (the text's width on the sheet does not change)
+const WRZ_MAX = 3, WRZ_STEP = 1.25;
+function wrZoomFit() { const sc = $('wrScroll'); return sc ? Math.min(1, (sc.clientWidth - 16) / WP.W) : 1; }
+function wrZoomK() {
+  let v = null; try { v = localStorage.getItem('mahami-wrzoom'); } catch {}
+  const fit = wrZoomFit(), top = Math.max(1, WRZ_MAX / fit);
+  // (v254's «كبّر الورقة»: the sheet's text on the screen's width)
+  const k = v === 'big' ? (($('wrScroll') || { clientWidth: 0 }).clientWidth - 8) / (WP.W - 2 * WP.M) / fit : Number(v);
+  return k > 1 ? Math.min(top, k) : 1;
 }
+function wrPaperZoom() { return Math.round(wrZoomFit() * wrZoomK() * 1000) / 1000; }
 function wrPaperZoomSet() {
   const pp = $('wrPaper'); if (!pp) return;
-  const z = wrPaperZoom();
-  pp.style.zoom = String(z);
-  pp.style.marginInline = wrZoomBig() ? `${Math.round((4 / z - WP.M) * 100) / 100}px` : '';
-  const b = $('wrZoomBtn'); if (b) b.textContent = wrZoomBig() ? '🔍 الورقة كاملة' : '🔍 كبّر الورقة';
+  pp.style.zoom = String(wrPaperZoom());
+  const k = wrZoomK(), top = Math.max(1, WRZ_MAX / wrZoomFit());
+  const pc = $('wrZoomPct'); if (pc) pc.textContent = `${Math.round(k * 100)}٪`;
+  const o = $('wrZoomOut'), i = $('wrZoomIn');
+  if (o) o.disabled = k <= 1;
+  if (i) i.disabled = k >= top - 0.001;
 }
-function wrZoomToggle() {
-  try { localStorage.setItem('mahami-wrzoom', wrZoomBig() ? 'fit' : 'big'); } catch {}
-  $('wrEditor').classList.toggle('wr-zbig', wrZoomBig());
+// to the zoom k, the point (x, y) of the screen staying where it is: the cursor's line if on the screen, or its middle
+function wrZoomTo(k, x, y) {
   const sc = $('wrScroll'), pp = $('wrPaper');
-  if (!pp) return;
-  // (v196: the line he writes in stays before him: the cursor's, or the first line on the screen; the middle of the
-  // screen kept before was often an empty part of the sheet, so the zoom looked as if it did nothing)
-  const top = sc.getBoundingClientRect().top, body = $('wrBody'), sel = getSelection();
-  let at = null;
-  const rr = sel.rangeCount && body.contains(sel.anchorNode) ? sel.getRangeAt(0) : null, rc = rr && rr.getClientRects()[0];
-  if (rc && rc.top >= top && rc.bottom <= top + sc.clientHeight) {
-    let n = rr.startContainer; if (n.nodeType !== 1) n = n.parentNode;
-    at = { el: n, dy: rc ? rc.top - n.getBoundingClientRect().top : 0, y: sc.clientHeight / 3 };
-  } else {
-    const blk = [...body.children].find((b) => b.getBoundingClientRect().bottom > top + 4);
-    if (blk) { const bt = blk.getBoundingClientRect().top; at = { el: blk, dy: Math.max(0, top - bt), y: Math.max(0, bt - top) }; }
+  if (!sc || !pp) return;
+  const fit = wrZoomFit(), top = Math.max(1, WRZ_MAX / fit);
+  k = Math.max(1, Math.min(top, k));
+  if (Math.abs(k - 1) < 0.04) k = 1;
+  const sr = sc.getBoundingClientRect();
+  if (x == null) {
+    x = sr.left + sr.width / 2; y = sr.top + sr.height / 3;
+    const sel = getSelection(), body = $('wrBody');
+    const rr = sel.rangeCount && body.contains(sel.anchorNode) ? sel.getRangeAt(0) : null, rc = rr && rr.getClientRects()[0];
+    if (rc && rc.top >= sr.top && rc.bottom <= sr.bottom) { x = Math.max(sr.left, Math.min(sr.right, rc.left)); y = rc.top; }
   }
-  const k0 = at ? at.dy / (at.el.getBoundingClientRect().height || 1) : 0;
+  const r0 = pp.getBoundingClientRect(), fx = (x - r0.left) / (r0.width || 1), fy = (y - r0.top) / (r0.height || 1);
+  try { localStorage.setItem('mahami-wrzoom', String(Math.round(k * 1000) / 1000)); } catch {}
   wrHold.until = 0; // (v214: its own move, not held)
   wrPaperZoomSet();
-  if (at) { const r1 = at.el.getBoundingClientRect(); sc.scrollTop += r1.top + k0 * r1.height - top - at.y; }
-  sc.scrollLeft = 0;
+  const r1 = pp.getBoundingClientRect();
+  sc.scrollTop += r1.top + fy * r1.height - y;
+  sc.scrollLeft += r1.left + fx * r1.width - x;
   wrPaperLay(true);
+}
+// two fingers on the sheets: they grow or shrink under them (a picture of them while the fingers move, then their size)
+const wrGap = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+function wrPinchStart(e) {
+  const pp = $('wrPaper');
+  if (!wrState || !pp || e.touches.length !== 2) return;
+  const t = e.touches, mx = (t[0].clientX + t[1].clientX) / 2, my = (t[0].clientY + t[1].clientY) / 2, r = pp.getBoundingClientRect();
+  const fit = wrZoomFit(), k0 = wrZoomK();
+  wrState.pinch = { d0: wrGap(t) || 1, k0, s: 1, lo: 1 / k0, hi: Math.max(1, WRZ_MAX / fit) / k0, mx, my };
+  pp.style.transformOrigin = `${((mx - r.left) / (r.width || 1)) * 100}% ${((my - r.top) / (r.height || 1)) * 100}%`;
+  pp.style.willChange = 'transform';
+}
+function wrPinchMove(e) {
+  const z = wrState && wrState.pinch;
+  if (!z || e.touches.length < 2) return;
+  if (e.cancelable) e.preventDefault(); // (the phone's own zoom of the whole app does not come)
+  z.s = Math.max(z.lo, Math.min(z.hi, wrGap(e.touches) / z.d0));
+  if (!z.raf) z.raf = requestAnimationFrame(() => { z.raf = 0; const pp = $('wrPaper'); if (pp && wrState && wrState.pinch === z) pp.style.transform = `scale(${z.s})`; });
+}
+function wrPinchEnd(e) {
+  const z = wrState && wrState.pinch;
+  if (!z || (e && e.touches && e.touches.length >= 2)) return;
+  wrState.pinch = null;
+  if (z.raf) cancelAnimationFrame(z.raf);
+  const pp = $('wrPaper');
+  if (!pp) return;
+  pp.style.transform = ''; pp.style.transformOrigin = ''; pp.style.willChange = '';
+  if (Math.abs(z.s - 1) > 0.02) wrZoomTo(z.k0 * z.s, z.mx, z.my);
 }
 let wrPaperT = 0;
 // a touch on a sheet out of the text (its margins, below its last line): the cursor in the text, at its end if below it
