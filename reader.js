@@ -301,7 +301,7 @@ function rdDialog() {
   </div>`;
   document.body.append(d);
   const sc = d.querySelector('#rdScroll');
-  sc.addEventListener('scroll', () => { rdBubbleHide(); if (rdState && !rdState.scT) rdState.scT = setTimeout(() => { if (rdState) { rdState.scT = 0; rdCurrent(); } }, 150); }, { passive: true });
+  sc.addEventListener('scroll', () => { rdBubbleHide(); if (rdState && rdState.hand && !rdState.stroke) rdHandOff(); if (rdState && !rdState.scT) rdState.scT = setTimeout(() => { if (rdState) { rdState.scT = 0; rdCurrent(); } }, 150); }, { passive: true });
   sc.addEventListener('pointerdown', rdDown);
   sc.addEventListener('pointermove', rdMove);
   sc.addEventListener('pointerup', rdUp);
@@ -381,6 +381,7 @@ function rdClose(fromDialog) {
   if (st.doc) st.doc.destroy().catch(() => {});
   rdState = null;
   $('rdPages').innerHTML = '';
+  rdLoupeOff();
   rdBubbleHide();
   rdPopHide(true);
   const d = $('rdView');
@@ -731,24 +732,28 @@ function rdDown(e) {
   st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (st.ptrs.size > 1) { // a second finger: the page moves under two fingers, the stroke is left
     rdHoldOff();
-    if (st.stroke) { rdLiveOff(st.stroke); st.stroke = null; }
+    if (st.stroke) { rdLiveOff(st.stroke); if (st.stroke.hand) rdHandBack(st.stroke.hand); st.stroke = null; }
     st.pan = { y: rdMidY(), top: $('rdScroll').scrollTop };
     return;
   }
+  // (v245) a handle at an end of the last stroke: dragging it moves that end, letter by letter
+  const hd = e.target.closest('.rd-hand');
+  if (hd && st.hand) { rdGrab(e); rdHandDrag(hd, e); return; }
+  rdHandOff();
   if (e.target.closest('.rd-mark')) return;
   st.tap = { x: e.clientX, y: e.clientY, t: Date.now(), pg };
   if (!pg) return;
   if (st.mode === 'erase') { rdGrab(e); rdEraseAt(e); st.stroke = { erase: true, pg }; return; }
   // (v228, his words «التنقل باصبعين غير سلس والمراوحة بين ظلل ومرر متعبة»: no modes to switch) a finger scrolls as
   // the phone does; held still for a moment, it highlights from there. A mouse highlights as it drags.
-  if (e.pointerType === 'mouse' || e.pointerType === 'pen') { rdGrab(e); rdStrokeAt(pg, e.clientX, e.clientY); return; }
+  if (e.pointerType === 'mouse' || e.pointerType === 'pen') { rdGrab(e); rdStrokeAt(pg, e.clientX, e.clientY, e.pointerType === 'pen'); return; }
   const at = { x: e.clientX, y: e.clientY };
   st.hold = { id: e.pointerId, at, t: setTimeout(() => {
     if (!st.hold || st.hold.at !== at || st.ptrs.size !== 1) return;
     st.hold = null;
     try { $('rdScroll').setPointerCapture(e.pointerId); } catch {}
     if (typeof haptic === 'function') haptic();
-    rdStrokeAt(pg, at.x, at.y);
+    rdStrokeAt(pg, at.x, at.y, true);
   }, RD_HOLD) };
 }
 const RD_HOLD = 380; // ms a finger is held still before it highlights
@@ -758,7 +763,7 @@ function rdGrab(e) {
   try { $('rdScroll').setPointerCapture(e.pointerId); } catch {}
   rdBubbleHide(true);
 }
-function rdStrokeAt(pg, cx, cy) {
+function rdStrokeAt(pg, cx, cy, lp) {
   const st = rdState;
   rdBubbleHide(true);
   const [x, y] = rdAt({ clientX: cx, clientY: cy }, pg);
@@ -772,7 +777,8 @@ function rdStrokeAt(pg, cx, cy) {
     const nb = rdBand(cv, y, x, 0.05);
     if (nb && y >= nb[0] && y <= nb[0] + nb[1]) band = nb;
   }
-  st.stroke = { pg, cv, x0: x, y0: y, x1: x, y1: y, lives: [], band, L: band && rdLineInk(cv, band[0], band[1]) };
+  // lp: a finger (or the pen) covers the stroke's end, so the lens shows it above (v245)
+  st.stroke = { pg, cv, x0: x, y0: y, x1: x, y1: y, cx, cy, lp, lives: [], band, L: band && rdLineInk(cv, band[0], band[1]) };
   rdLive(st.stroke);
 }
 const rdMidY = () => { const ys = [...rdState.ptrs.values()].map((q) => q.y); return ys.reduce((a, c) => a + c, 0) / ys.length; };
@@ -786,8 +792,8 @@ function rdMove(e) {
   const s = st.stroke;
   if (!s) return;
   if (s.erase) { rdEraseAt(e); return; }
-  const [x, y] = rdAt(e, s.pg);
-  s.x1 = x; s.y1 = y;
+  const [x, y] = rdAt(e, s.pg), off = s.off || [0, 0];
+  s.x1 = x + off[0]; s.y1 = y + off[1]; s.cx = e.clientX; s.cy = e.clientY;
   if (!s.raf) s.raf = requestAnimationFrame(() => { s.raf = 0; if (rdState && rdState.stroke === s) rdLive(s); });
 }
 // what the stroke will be, under the finger as it moves: on its lines, from word to the word the finger is on
@@ -805,8 +811,103 @@ function rdLive(s) {
     el.hidden = !r;
     if (r) Object.assign(el.style, { right: `${(1 - r[0] - r[2]) * 100}%`, width: `${r[2] * 100}%`, top: `${r[1] * 100}%`, height: `${r[3] * 100}%` });
   });
+  if (s.lp) rdLoupe(s, rs);
 }
-const rdLiveOff = (s) => s.lives.forEach((el) => el.remove());
+const rdLiveOff = (s) => { s.lives.forEach((el) => el.remove()); rdLoupeOff(); };
+// (v245, his words «اصبعي يغطي طرف التحديد من أدنى فلا أدري أن يقف بدقة») as a finger highlights, a lens above it shows
+// the line under it twice as big, the stroke on it, and a red line where the stroke stops if the finger leaves now
+const RD_LP = 140, RD_LPZ = 2;
+function rdLoupe(s, rs) {
+  let lp = $('rdLoupe');
+  if (!lp) { lp = document.createElement('canvas'); lp.id = 'rdLoupe'; lp.className = 'rd-loupe'; lp.setAttribute('aria-hidden', 'true'); $('rdView').append(lp); }
+  const cv = s.cv, pr = s.pg.getBoundingClientRect();
+  if (!cv.width || !pr.width) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1), n = Math.round(RD_LP * dpr);
+  if (lp.width !== n) lp.width = lp.height = n;
+  let row = null; // the line the finger is on
+  const mid = (r) => Math.abs(r[1] + r[3] / 2 - s.y1);
+  for (const r of rs) if (r && (!row || mid(r) < mid(row))) row = r;
+  const side = (RD_LP / RD_LPZ) * (cv.width / pr.width), f = n / side; // page pixels in the lens, and their scale
+  const sx = s.x1 * cv.width - side / 2, sy = (row ? row[1] + row[3] / 2 : s.y1) * cv.height - side / 2;
+  const c = lp.getContext('2d');
+  c.filter = getComputedStyle(cv).filter || 'none'; // the page's colours (the night's)
+  c.fillStyle = '#fff';
+  c.fillRect(0, 0, n, n);
+  c.drawImage(cv, sx, sy, side, side, 0, 0, n, n);
+  const dark = c.filter !== 'none'; // (on a dark page a highlight is laid over, as on the page itself)
+  c.filter = 'none';
+  c.globalCompositeOperation = dark ? 'source-over' : 'multiply';
+  c.globalAlpha = dark ? 0.38 : 0.55;
+  c.fillStyle = rdColor(rdState.color);
+  for (const r of rs) if (r) c.fillRect((r[0] * cv.width - sx) * f, (r[1] * cv.height - sy) * f, r[2] * cv.width * f, r[3] * cv.height * f);
+  c.globalCompositeOperation = 'source-over';
+  c.globalAlpha = 1;
+  if (row) {
+    const ex = Math.abs(row[0] - s.x1) < Math.abs(row[0] + row[2] - s.x1) ? row[0] : row[0] + row[2];
+    c.fillStyle = '#dc2626';
+    c.fillRect((ex * cv.width - sx) * f - dpr, (row[1] * cv.height - sy) * f - 4 * dpr, 2 * dpr, row[3] * cv.height * f + 8 * dpr);
+  }
+  // above the finger; near the top of the screen, beside it
+  const W = window.innerWidth, gap = 64;
+  let L = s.cx - RD_LP / 2, T = s.cy - RD_LP - gap;
+  if (T < 6) { T = Math.max(6, s.cy - RD_LP / 2); L = s.cx > W / 2 ? s.cx - RD_LP - gap : s.cx + gap; }
+  L = Math.max(6, Math.min(W - RD_LP - 6, L));
+  Object.assign(lp.style, { left: `${L}px`, top: `${T}px` });
+  lp.hidden = false;
+}
+function rdLoupeOff() { const lp = $('rdLoupe'); if (lp) lp.hidden = true; }
+// (v245) after a stroke, a handle at each of its ends (its right end on its first line, its left end on its last): a
+// handle dragged moves its end to the letter under it, the other end staying where it is, until the page is touched
+// elsewhere or scrolled
+function rdHandShow(s, rects, hl, ps) {
+  const b = rdBook();
+  if (!rects.length || !hl || !b) { rdHandOff(); return; }
+  const t = rects[0], z = rects[rects.length - 1];
+  rdHandPut({ pg: s.pg, id: hl.id, ps, r: [t[0] + t[2], t[1], t[3]], l: [z[0], z[1], z[3]], after: JSON.parse(JSON.stringify(b.hl.filter((h) => ps.includes(h.p)))) });
+}
+function rdHandPut(h) {
+  rdHandOff();
+  rdState.hand = h;
+  for (const e of ['r', 'l']) {
+    const [x, y, ht] = h[e], el = document.createElement('b');
+    el.className = 'rd-hand';
+    el.dataset.e = e;
+    el.setAttribute('aria-hidden', 'true');
+    Object.assign(el.style, { left: `${x * 100}%`, top: `${y * 100}%`, height: `calc(${ht * 100}% + 26px)` });
+    h.pg.append(el);
+  }
+}
+function rdHandOff() {
+  if (rdState) rdState.hand = null;
+  document.querySelectorAll('.rd-hand').forEach((el) => el.remove());
+}
+// a handle pressed: the page goes back to what it was before the stroke, and the stroke is drawn again from its other
+// end (on its letter) to the finger, as the finger moves
+function rdHandDrag(hd, e) {
+  const st = rdState, h = st.hand, b = rdBook(), u = st.undo;
+  rdHandOff();
+  if (!h || !b || !u || u.id !== h.id) return;
+  const right = hd.dataset.e === 'r', [ax, ay, ah] = right ? h.l : h.r, [fx, fy, fh] = right ? h.r : h.l;
+  b.hl = b.hl.filter((x) => !u.ps.includes(x.p)).concat(u.before.map(normalizeHl));
+  for (const q of u.ps) rdPaintHl(q);
+  const pr = h.pg.getBoundingClientRect();
+  rdStrokeAt(h.pg, pr.left + ax * pr.width, pr.top + (ay + ah / 2) * pr.height, e.pointerType !== 'mouse');
+  const s = st.stroke;
+  if (!s) { rdHandBack(h); return; }
+  const [px, py] = rdAt(e, h.pg);
+  Object.assign(s, { ex0: true, hand: h, off: [fx - px, fy + fh / 2 - py], x1: fx, y1: fy + fh / 2, cx: e.clientX, cy: e.clientY });
+  rdLive(s);
+}
+// the stroke as it was, its handles too (a handle let go with nothing between its ends, or a second finger)
+function rdHandBack(h) {
+  const b = rdBook();
+  if (!b) return;
+  b.hl = b.hl.filter((x) => !h.ps.includes(x.p)).concat(h.after.map(normalizeHl));
+  save();
+  for (const q of h.ps) rdPaintHl(q);
+  rdHeadShow(); rdPanelShow();
+  rdHandPut(h);
+}
 // the lines a stroke takes (v228, his words «إمكانية تحديد فقرة بكاملها مرة واحدة»): its own line, and when the finger
 // goes down (or up) past it, every line from there to the one under the finger, found one after another and kept, so
 // moving on the same lines reads nothing again. Lines are looked for on the right of the page, where every line of a
@@ -868,11 +969,13 @@ function rdStrokeRects(s, live) {
   const rows = down ? lines : [...lines].reverse(), n = rows.length;
   return rows.map((ln, i) => {
     const [y, h] = ln.band;
-    let from = 1, to = 0, fin = true; // (Arabic: a line runs from the right to the left)
-    if (n === 1) { from = s.x0; to = s.x1; fin = !live; }
-    else if (i === 0) from = down ? s.x0 : s.x1;
-    else if (i === n - 1) { to = down ? s.x1 : s.x0; fin = !down || !live; }
-    const [x, w] = ln.L ? rdSnap(ln.L, from, to, fin) : [Math.min(from, to), Math.abs(to - from)];
+    // (Arabic: a line runs from the right to the left.) The finger's end stops on its letter; where the stroke began
+    // keeps to its word (or its letter, when a handle moved it); a line's own ends to its words
+    let from = 1, to = 0, exF = false, exT = false;
+    if (n === 1) { from = s.x0; to = s.x1; exF = !!s.ex0; exT = true; }
+    else if (i === 0) { from = down ? s.x0 : s.x1; exF = down ? !!s.ex0 : true; }
+    else if (i === n - 1) { to = down ? s.x1 : s.x0; exT = down ? true : !!s.ex0; }
+    const [x, w] = ln.L ? rdSnap(ln.L, from, to, exF, exT) : [Math.min(from, to), Math.abs(to - from)];
     return [x, Math.max(0, y), w, Math.min(h, 1 - Math.max(0, y))];
   }).filter((r) => r[2] > 0.002);
 }
@@ -883,6 +986,7 @@ function rdCancel(e) {
   st.ptrs.delete(e.pointerId);
   rdHoldOff();
   if (st.stroke && st.stroke.lives) rdLiveOff(st.stroke);
+  if (st.stroke && st.stroke.hand) rdHandBack(st.stroke.hand);
   st.stroke = null;
   if (st.ptrs.size < 2) st.pan = null;
 }
@@ -898,6 +1002,7 @@ function rdUp(e) {
   const tap = st.tap && Math.hypot(e.clientX - st.tap.x, e.clientY - st.tap.y) < 10 && Date.now() - st.tap.t < 600;
   if (s && s.erase) return;
   if (s) rdLiveOff(s);
+  if (s && s.hand) { if (rdStrokeRects(s).length) rdAddLine(s); else rdHandBack(s.hand); return; }
   if (s && (Math.abs(s.x1 - s.x0) * s.pg.clientWidth >= 14 || rdStrokeLines(s).length > 1)) { rdAddLine(s); return; }
   // a tap (in any mode): on a highlight, its bubble; elsewhere, the bubble goes. «احذف» then takes the line tapped, or
   // the last stroke when the line tapped is of it
@@ -1104,15 +1209,17 @@ function rdLineInk(cv, y, h) {
   }
   return { ink, W, thr, tAt, mk, pad: Math.round(bh * 0.2) };
 }
-// a stroke from x0 to x1 (fractions of the page) on that line: it begins at the edge of the word it starts in, and its
-// other end follows the finger (as it moves) or reaches the end of the word it stops in (when the finger leaves).
-// (v228, his words «أحيانا يزيد على كلمة وقفتُ عندها»: a finger in the space between two words belongs to neither; at
-// the end the stroke goes back to the word it passed, never on to the next one, and at the start on to the word ahead)
-function rdSnap(L, x0, x1, fin) {
+// a stroke from x0 to x1 (fractions of the page) on that line. Each end either keeps to the word it is in (to its
+// outer edge) or, «exact», stops on the letter there (v245, his words «اتركه يقف على أي حرف أريده أن يقف عليها»): the
+// end the finger leaves, and the end a handle is dragged to. An end in the space between two words, or on a mark beside
+// a word (a quote mark, a bracket, a comma, a full stop, v244), goes back to the word toward the other end.
+// (v228, his words «أحيانا يزيد على كلمة وقفتُ عندها»: never on to the next word)
+function rdSnap(L, x0, x1, ex0, ex1) {
   const { ink, W, thr, pad } = L, tAt = L.tAt || null, t = (c) => (tAt ? tAt[c] : thr), mk = L.mk || [];
   const a = Math.max(0, Math.min(W - 1, Math.round(x0 * W))), b = Math.max(0, Math.min(W - 1, Math.round(x1 * W)));
   const dir = b < a ? -1 : 1; // (Arabic: mostly to the left)
-  // the word a column is in: on ink, or in a gap narrower than a space between two words
+  const inMk = (c) => mk.find((m) => m[0] <= c && c <= m[1]);
+  // the word a column is in: on ink, or in a gap narrower than a space between two words; its edges leave out the marks
   const word = (c) => {
     let l = c, r = c;
     while (l >= 0 && !ink[l]) l--;
@@ -1120,22 +1227,26 @@ function rdSnap(L, x0, x1, fin) {
     if (!ink[c] && (l < 0 || r >= W || r - l - 1 > t(c))) return null;
     for (let q = l - 1, g = 0; q >= 0; q--) { if (ink[q]) { l = q; g = 0; } else if (++g > t(q)) break; }
     for (let q = r + 1, g = 0; q < W; q++) { if (ink[q]) { r = q; g = 0; } else if (++g > t(q)) break; }
-    // (v244) a word's edge stops before the marks beside it (a quote mark, a bracket, a comma, a full stop)
-    const inMk = (c) => mk.find((m) => m[0] <= c && c <= m[1]);
     for (let m; l < r && (m = inMk(r)); ) { let q = m[0] - 1; while (q > l && !ink[q]) q--; if (q < l || !ink[q]) break; r = q; }
     for (let m; l < r && (m = inMk(l)); ) { let q = m[1] + 1; while (q < r && !ink[q]) q++; if (q > r || !ink[q]) break; l = q; }
     return [l, r];
   };
   const inkFrom = (c, d, stop) => { while (c !== stop && c >= 0 && c < W && !ink[c]) c += d; return c; };
-  const onInk = (c) => (c >= 0 && c < W && ink[c] ? word(c) : null);
-  // (in a space, the word ahead; and as a word ends, the passed one: both by the word, so a mark beside it is left out)
-  const ws = word(a) || onInk(inkFrom(a, dir, b));
-  const s0 = ws ? (dir < 0 ? ws[1] + pad : ws[0] - pad) : inkFrom(a, dir, b) - dir * pad;
-  let e0 = b;
-  if (fin) {
-    const we = word(b);
-    if (we && (dir < 0 ? we[1] <= s0 : we[0] >= s0)) e0 = dir < 0 ? we[0] - pad : we[1] + pad;
-    else { const c = inkFrom(b, -dir, a), wb = onInk(c); e0 = wb && (dir < 0 ? wb[0] <= s0 : wb[1] >= s0) ? (dir < 0 ? wb[0] - pad : wb[1] + pad) : c + dir * pad; }
+  // one end at column c; d points away from the other end
+  const end = (c, d, other, ex) => {
+    const out = (w) => (d > 0 ? w[1] + pad : w[0] - pad);
+    const back = (f) => { const q = inkFrom(f, -d, other), w = q >= 0 && q < W && ink[q] ? word(q) : null; return w ? out(w) : q + d * pad; };
+    const w = word(c);
+    if (!w) return back(c);
+    if (c >= w[0] && c <= w[1]) return ex ? c : out(w);
+    if (d > 0 ? c > w[1] : c < w[0]) return out(w); // a mark past the word: the word, not the mark
+    const m = inMk(c); // a mark before the word: the word is not reached yet
+    return back(m ? (d > 0 ? m[0] - 1 : m[1] + 1) : c - d);
+  };
+  const s0 = end(a, -dir, b, ex0), e0 = end(b, dir, a, ex1);
+  if ((e0 - s0) * dir <= 0) { // no word between its ends: no ink there at all, the finger's span as it is
+    const q = inkFrom(a, dir, b);
+    return q === b && !ink[b] ? [Math.min(a, b) / W, Math.abs(b - a) / W] : [Math.max(0, Math.min(W, s0)) / W, 0];
   }
   const lo = Math.max(0, Math.min(s0, e0)), hi = Math.min(W, Math.max(s0, e0));
   return [lo / W, Math.max(0, hi - lo) / W];
@@ -1173,6 +1284,7 @@ function rdAddLine(s) {
   for (const q of ps) rdPaintHl(q);
   rdHeadShow(); rdPanelShow();
   st.undo = Object.assign(undo, { id: hl.id });
+  rdHandShow(s, rects, hl, ps);
 }
 // on the same line as a new stroke (most of their height shared): the highlights of its colour it meets take it in
 // (the first one, which the rest then join), and the other colours lose the part it covers
@@ -1262,6 +1374,7 @@ function rdLinkPages(h) {
 // «احذف» (v227, his words «يمسح آخر تحديد قمت به فقط لا الجميع»): right after a stroke, that stroke alone goes (the page
 // as it was before it); on a highlight he tapped, the line he tapped; a highlight of one line goes whole
 function rdDelLast(id) {
+  rdHandOff();
   const st = rdState, b = rdBook(), h = rdHl(id);
   if (!h) return;
   const u = st.undo;

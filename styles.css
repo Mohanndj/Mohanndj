@@ -2806,6 +2806,11 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-hl, .rd-live { position: absolute; display: block; mix-blend-mode: multiply; opacity: .72; border-radius: 3px 2px 4px 2px; }
 .rd-hl.on { outline: 2px solid #0f766e; outline-offset: 1px; opacity: .85; }
 .rd-live { opacity: .55; pointer-events: none; }
+/* v245: the lens above the finger as it highlights, and the handles at a stroke's ends */
+.rd-loupe { position: fixed; z-index: 30; width: 140px; height: 140px; border-radius: 50%; border: 3px solid #0f766e; background: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
+.rd-hand { position: absolute; z-index: 4; width: 30px; margin-left: -15px; touch-action: none; cursor: ew-resize; }
+.rd-hand::before { content: ''; position: absolute; left: 14px; top: 0; bottom: 26px; width: 2px; background: #0f766e; }
+.rd-hand::after { content: ''; position: absolute; left: 4px; bottom: 2px; width: 18px; height: 18px; border-radius: 50%; background: #0f766e; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
 .rd-pn { position: absolute; bottom: 4px; left: 6px; font-size: .7rem; color: #9ca3af; pointer-events: none; }
 .rd-mark { position: absolute; left: 2px; transform: translateY(-50%); width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid #e9d77c; background: #fff7cc; font-size: .95rem; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.15); z-index: 1; }
 /* v231: the tools are a menu under «☰ الأدوات», shown when he asks for it */
