@@ -2806,6 +2806,19 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-hl, .rd-live { position: absolute; display: block; mix-blend-mode: multiply; opacity: .72; border-radius: 3px 2px 4px 2px; }
 .rd-hl.on { outline: 2px solid #0f766e; outline-offset: 1px; opacity: .85; }
 .rd-live { opacity: .55; pointer-events: none; }
+/* v253 «اجمع»: the highlights picked, numbered in the order of the book, and the bar of what to do with them */
+.rd-hl.gat { outline: 2px dashed #0f766e; outline-offset: 1px; opacity: .85; }
+.rd-gnum { position: absolute; z-index: 2; transform: translateY(-35%); min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: #0f766e; color: #fff; font-size: .8rem; line-height: 22px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.3); pointer-events: none; box-sizing: border-box; }
+.rd-gbar { position: absolute; z-index: 6; inset-inline: 0; margin-inline: auto; top: 8px; width: max-content; max-width: calc(100% - 16px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 6px 8px; border-radius: 16px; background: #1f2937; color: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+.rd-gbar[hidden] { display: none; }
+.rd-gbar .rd-gn { display: grid; padding: 0 8px; font-size: .9rem; }
+.rd-gbar .rd-gn small { color: #cbd5e1; font-size: .78rem; }
+.rd-gbar > button { display: grid; justify-items: center; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; color: #fff; font: inherit; font-size: .85rem; }
+.rd-gbar > button i { font-style: normal; }
+.rd-gbar > button.go { background: #0f766e; }
+.rd-pgbtn[data-rd="gather"][aria-pressed="true"], .rd-fpanel > button[data-rd="gather"][aria-pressed="true"] { outline: 2px solid var(--accent); background: #fff; color: #0f766e; }
+.rd-gbar > button:disabled { opacity: .45; }
+.rd-gbar .rd-busy.rd-err { color: #fecaca; }
 /* v245: the lens above the finger as it highlights, and the handles at a stroke's ends */
 .rd-loupe { position: fixed; z-index: 30; width: 140px; height: 140px; border-radius: 50%; border: 3px solid #0f766e; background: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.35); pointer-events: none; }
 .rd-hand { position: absolute; z-index: 4; width: 30px; margin-left: -15px; touch-action: none; cursor: ew-resize; }

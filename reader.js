@@ -273,6 +273,7 @@ function rdDialog() {
       <b class="rd-title" id="rdTitle"></b>
       <button type="button" class="rd-pgbtn" data-rd="sync" id="rdSyncBtn" aria-label="زامن">⟳<span class="rd-sumtx"> زامن</span></button>
       <button type="button" class="rd-pgbtn" data-rd="sumpop" aria-label="مختصر">📝<span class="rd-sumtx"> مختصر</span></button>
+      <button type="button" class="rd-pgbtn" data-rd="gather" aria-pressed="false" aria-label="اجمع">📎<span class="rd-sumtx"> اجمع</span></button>
       <button type="button" class="rd-pgbtn" data-rd="pgpop" id="rdPgBtn"></button>
       <button type="button" class="rd-benbtn" data-rd="panel" id="rdBenBtn" aria-label="فوائد هذه الصفحة"></button>
       <span class="rd-hd2">${rdToolBtns('rd-pgbtn')}<button type="button" class="rd-pgbtn" data-rd="focus"><i>🎯</i> تركيز</button><button type="button" class="rd-pgbtn" data-rd="menu" id="rdMenuBtn" aria-label="الأدوات" aria-expanded="false">☰</button></span>
@@ -288,10 +289,11 @@ function rdDialog() {
     <div class="rd-penbar" id="rdPenBar" hidden></div>
     <button type="button" class="rd-erfab" id="rdErFab" hidden aria-pressed="false" aria-label="امسح مرة بالقلم">🧽</button>
     <div class="rd-bubble" id="rdBubble" hidden></div>
+    <div class="rd-gbar" id="rdGBar" hidden></div>
     <div class="rd-during" id="rdDuring" hidden></div>
     <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm rd-fonly" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm rd-fonly" data-rd="idea">💡 فكرة</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm rd-fonly" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
     <button type="button" class="rd-ffab" id="rdFFab" data-rd="fpanel" aria-expanded="false" aria-label="أدوات التركيز"><b>☰</b><small id="rdFTm" hidden></small></button>
-    <div class="rd-fpanel" id="rdFPanel" hidden>${rdToolBtns('', true)}<button type="button" data-rd="tmpop"><i>⏱</i>مؤقت<small id="rdFTm2"></small></button><button type="button" data-rd="rem"><i>🔔</i>تذكير</button><button type="button" data-rd="idea"><i>💡</i>فكرة</button><button type="button" data-rd="focusx"><i>✕</i>اخرج</button></div>
+    <div class="rd-fpanel" id="rdFPanel" hidden>${rdToolBtns('', true)}<button type="button" data-rd="gather" aria-pressed="false"><i>📎</i>اجمع</button><button type="button" data-rd="tmpop"><i>⏱</i>مؤقت<small id="rdFTm2"></small></button><button type="button" data-rd="rem"><i>🔔</i>تذكير</button><button type="button" data-rd="idea"><i>💡</i>فكرة</button><button type="button" data-rd="focusx"><i>✕</i>اخرج</button></div>
     <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
@@ -609,6 +611,9 @@ function rdAction(a, el, e) {
   if (a === 'pgset') { rdPgSet(); return; }
   if (a === 'pggo') { rdPgGo(); return; }
   if (a === 'popx') { rdPopHide(); rdBubbleHide(); return; }
+  if (a === 'gather') { rdGather(!st.gather); return; }
+  if (a === 'gcopy') { rdGatherCopy(el); return; }
+  if (a === 'gben') { rdGatherBen(el); return; }
   if (a === 'ben') { st.undo = null; rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
   if (a === 'explain') { rdExplain(st.sel, 's', el); return; }
@@ -705,12 +710,14 @@ function rdPaintHl(p) {
   if (!pg || !b) return;
   const box = pg.querySelector('.rd-hls');
   const pct = (n) => `${rdNum(n * 100, 3)}%`;
-  const sel = rdState && rdState.sel ? rdHl(rdState.sel) : null;
+  const st = rdState, sel = st && st.sel ? rdHl(st.sel) : null;
   let html = '';
   for (const h of b.hl) {
     if (h.p !== p) continue;
-    const c = rdColor(h.c), on = sel === h ? ' on' : '';
+    const g = st && st.gather ? rdGatherOrd().indexOf(h.id) + 1 : 0;
+    const c = rdColor(h.c), on = sel === h ? ' on' : g ? ' gat' : '';
     rdRowsMeet(h.r).forEach((r, i) => { html += `<i class="rd-hl${on}" data-h="${h.id}" data-i="${i}" style="right:${pct(1 - r[0] - r[2])};top:${pct(r[1])};width:${pct(r[2])};height:${pct(r[3])};background:${c}"></i>`; });
+    if (g) { const r0 = h.r.reduce((a, r) => (r[1] < a[1] ? r : a)); html += `<b class="rd-gnum" style="right:${pct(Math.max(0, 1 - r0[0] - r0[2] - 0.035))};top:${pct(r0[1])}">${g}</b>`; }
     const f = h.ben && getBenefit(h.ben);
     if (f) html += `<button type="button" class="rd-mark" data-rd="openben" data-v="${f.id}" style="top:${pct(h.r[0][1] + h.r[0][3] / 2)}" aria-label="فائدة: ${esc(f.title || 'فائدة')}">💡</button>`;
   }
@@ -1026,6 +1033,7 @@ function rdUp(e) {
   // the last stroke when the line tapped is of it
   if (tap) {
     const hit = rdHitAt(e.clientX, e.clientY);
+    if (st.gather) { if (hit) rdGatherTap(hit.dataset.h); return; } // (v253) «اجمع»: a tap picks or drops a highlight
     if (!hit) { rdBubbleHide(); return; }
     const th = rdHl(hit.dataset.h), tr = th && th.r[Number(hit.dataset.i)], u = st.undo;
     st.selR = tr ? tr.join() : '';
@@ -1515,7 +1523,7 @@ async function rdToBenefit(id, el, lesson) {
 // the benefit's title. A highlight has it from its reading; a text read before v243 asks Claude once for it from the
 // text (no picture), and keeps it so it is not paid for again.
 async function rdBenTitle(h, text, el) {
-  if (h.tt) return h.tt;
+  if (h && h.tt) return h.tt;
   if (el) el.disabled = true;
   rdBusy('يكتب الذكاء الاصطناعي عنواناً للفائدة…');
   try {
@@ -1526,20 +1534,107 @@ async function rdBenTitle(h, text, el) {
       prompt: `Give a short Arabic title (2 to 7 words) that names the main idea of this text, as a reader would title a note of a benefit he took from it; no quotation marks, no ending punctuation.\n\n${text.slice(0, 6000)}`,
     });
     const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim().slice(0, 120);
-    if (tt) { h.tt = tt; save(); }
+    if (tt && h) { h.tt = tt; save(); }
     rdBusy('');
     return tt;
   } catch { rdBusy(''); return ''; } // no title: the benefit opens as before, his to title
   finally { if (el) el.disabled = false; }
 }
+// (v253, his words «هل يسهل وضع زر إذا فعلته ثم ضغطت على نصوص محددة اجتمعت كلها وفق ترتيبها في صفحاتها وقرأهما الذكاء فإذا
+// طلبته نسخها أو إضافتها كفائدة كان للكل؟» and «ب: نعم، نفذ وانشر مباشرة»): «📎 اجمع» — while it is on, a tap on a highlight
+// picks it (numbered in the order of the book: its page, then top to bottom) or drops it, over any pages; «انسخ نصها» and
+// «انقلها فائدة» take them all, Claude reading those not read yet. Nothing ties them after (v250: each stroke stays its own),
+// except the one benefit they are all marked with.
+function rdGather(on) {
+  const st = rdState;
+  if (!st) return;
+  const was = st.gather || [];
+  st.gather = on ? [] : null;
+  rdBubbleHide(); $('rdBubble').innerHTML = ''; // its busy line is not left to take the messages
+  if (!$('rdFPanel').hidden) rdFPanel(false);
+  for (const btn of document.querySelectorAll('#rdView [data-rd="gather"]')) btn.setAttribute('aria-pressed', String(!!on));
+  new Set(was.map((id) => rdHl(id)).filter(Boolean).map((h) => h.p)).forEach(rdPaintHl);
+  rdGatherBar();
+}
+const rdGatherOrd = () => {
+  const st = rdState;
+  if (!st || !st.gather) return [];
+  return st.gather.map(rdHl).filter(Boolean).sort((a, b) => a.p - b.p || Math.min(...a.r.map((r) => r[1])) - Math.min(...b.r.map((r) => r[1]))).map((h) => h.id);
+};
+function rdGatherTap(id) {
+  const st = rdState, h = rdHl(id);
+  if (!h) return;
+  const i = st.gather.indexOf(id);
+  if (i >= 0) st.gather.splice(i, 1); else st.gather.push(id);
+  // the numbers of the pages it changes
+  new Set([h.p, ...st.gather.map((x) => rdHl(x)).filter(Boolean).map((x) => x.p)]).forEach(rdPaintHl);
+  rdGatherBar();
+}
+function rdGatherBar(busy, err) {
+  const st = rdState, bar = $('rdGBar');
+  if (!bar) return;
+  if (!st || !st.gather) { bar.hidden = true; bar.innerHTML = ''; return; }
+  const n = st.gather.length, b = rdBook();
+  const hs = rdGatherOrd().map(rdHl);
+  const pages = hs.length ? [...new Set(hs.map((h) => rdPageLabel(b, h.p)))] : [];
+  bar.hidden = false;
+  bar.innerHTML = `<span class="rd-gn"><b>📎 المختار: ${n || 'لا شيء بعد'}</b>${n ? '' : '<small>اضغط على التظليلات التي تريد جمعها</small>'}${pages.length ? `<small>${esc(pages.length > 1 ? `${pages[0]} إلى ${pages[pages.length - 1]}` : pages[0])}</small>` : ''}</span>
+    <button type="button" data-rd="gcopy"${n ? '' : ' disabled'}><i>📋</i>انسخ نصها</button>
+    <button type="button" class="go" data-rd="gben"${n ? '' : ' disabled'}><i>💡</i>انقلها فائدة</button>
+    <button type="button" data-rd="gather" aria-label="أنهِ الجمع"><i>✕</i>أنهِ</button>
+    ${busy ? `<div class="rd-busy${err ? ' rd-err' : ''}">${err ? '' : '<span class="spin"></span>'}${esc(busy)}</div>` : ''}`;
+}
+// the texts, in the order of the book; Claude reads, one after another, those not read yet
+async function rdGatherText(el) {
+  const st = rdState, ids = rdGatherOrd(), out = [];
+  if (!ids.length) return null;
+  const say = (t, err) => { if (rdState === st) rdGatherBar(t, err); };
+  for (let k = 0; k < ids.length; k++) {
+    const h = rdHl(ids[k]);
+    if (!h) continue;
+    const t = h.t || await rdRead(h, el, (x, err) => say(x && !err && ids.length > 1 ? `${x} (${k + 1} من ${ids.length})` : x, err));
+    if (!t) return null;
+    out.push(t);
+  }
+  return out.join('\n\n');
+}
+async function rdGatherCopy(el) {
+  const st = rdState;
+  const text = await rdGatherText(el);
+  if (!text || rdState !== st) return;
+  try { await navigator.clipboard.writeText(text); rdGather(false); rdMsg('نُسخ نصها كلها بترتيبها في الكتاب'); }
+  catch { rdGatherBar('تعذّر النسخ. انقلها فائدة وانسخها منها.', true); }
+}
+async function rdGatherBen(el) {
+  const st = rdState, b = rdBook(), ids = rdGatherOrd();
+  if (!b || !ids.length) return;
+  const hs = ids.map(rdHl);
+  const text = AI.on() ? await rdGatherText(el) : '';
+  if (AI.on() && !text) return;
+  if (rdState !== st) return;
+  let title = '';
+  if (AI.on()) {
+    if (hs.length === 1) title = hs[0].tt || '';
+    if (!title) { rdGatherBar('يكتب الذكاء الاصطناعي عنواناً للفائدة…'); title = await rdBenTitle(hs.length === 1 ? hs[0] : null, text, el); }
+  }
+  if (rdState !== st) return;
+  rdGather(false);
+  openLib('benefit', null, { bookId: b.id });
+  ldraft.rdHl = { book: b.id, h: ids };
+  if ($('lText')) $('lText').value = text;
+  if (title && $('lTitle') && !$('lTitle').value.trim()) $('lTitle').value = title;
+  const bp = rdBookPage(b, hs[0].p);
+  if ($('lPage')) $('lPage').value = bp;
+  if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
+}
 // called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines
 function rdLinked(link, benId) {
   const b = getBook(link.book);
-  const h = b && b.hl.find((x) => x.id === link.h);
-  if (!h || !getBenefit(benId)) return;
-  h.ben = benId;
+  const hs = b ? [].concat(link.h).map((id) => b.hl.find((x) => x.id === id)).filter(Boolean) : []; // (v253) «اجمع» links all it gathered
+  if (!hs.length || !getBenefit(benId)) return;
+  for (const h of hs) h.ben = benId;
   save();
-  if (rdState && rdState.id === b.id) { rdState.sel = ''; rdPaintHl(h.p); rdHeadShow(); rdPanelShow(); }
+  if (rdState && rdState.id === b.id) { rdState.sel = ''; new Set(hs.map((h) => h.p)).forEach(rdPaintHl); rdHeadShow(); rdPanelShow(); }
 }
 
 // ---------- the benefits of the page on the screen (beside it on a tablet or an open Fold, over it on a phone) ----------
