@@ -895,7 +895,7 @@ function rdHandDrag(hd, e) {
   const s = st.stroke;
   if (!s) { rdHandBack(h); return; }
   const [px, py] = rdAt(e, h.pg);
-  Object.assign(s, { ex0: true, hand: h, off: [fx - px, fy + fh / 2 - py], x1: fx, y1: fy + fh / 2, cx: e.clientX, cy: e.clientY });
+  Object.assign(s, { hand: h, off: [fx - px, fy + fh / 2 - py], x1: fx, y1: fy + fh / 2, cx: e.clientX, cy: e.clientY });
   rdLive(s);
 }
 // the stroke as it was, its handles too (a handle let go with nothing between its ends, or a second finger)
@@ -969,12 +969,12 @@ function rdStrokeRects(s, live) {
   const rows = down ? lines : [...lines].reverse(), n = rows.length;
   return rows.map((ln, i) => {
     const [y, h] = ln.band;
-    // (Arabic: a line runs from the right to the left.) The finger's end stops on its letter; where the stroke began
-    // keeps to its word (or its letter, when a handle moved it); a line's own ends to its words
+    // (Arabic: a line runs from the right to the left.) Both ends of the stroke stop where the finger was; a line's own
+    // ends are its edges
     let from = 1, to = 0, exF = false, exT = false;
-    if (n === 1) { from = s.x0; to = s.x1; exF = !!s.ex0; exT = true; }
-    else if (i === 0) { from = down ? s.x0 : s.x1; exF = down ? !!s.ex0 : true; }
-    else if (i === n - 1) { to = down ? s.x1 : s.x0; exT = down ? true : !!s.ex0; }
+    if (n === 1) { from = s.x0; to = s.x1; exF = true; exT = true; }
+    else if (i === 0) { from = down ? s.x0 : s.x1; exF = true; }
+    else if (i === n - 1) { to = down ? s.x1 : s.x0; exT = true; }
     const [x, w] = ln.L ? rdSnap(ln.L, from, to, exF, exT) : [Math.min(from, to), Math.abs(to - from)];
     return [x, Math.max(0, y), w, Math.min(h, 1 - Math.max(0, y))];
   }).filter((r) => r[2] > 0.002);
@@ -1098,10 +1098,8 @@ function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
   if (h < 0.006 || h > 0.08) return null;
   return [(top + a) / H, h];
 }
-// the words of one line (v227, his words «قد يبدأ في أي مكان لم اخترها»): which columns of the line have ink, read from
-// its body only (the rows where most of its letters are, not the marks above and below, which reach over the spaces and
-// into the next line), and how wide a space between two words is on this line: the gaps between its letters fall in
-// two kinds, the narrow ones inside a word and the wide ones between words, and the line is cut where they part
+// where one line's text starts and ends: its body (the rows where most of its letters are) gives its words, and the
+// ink beside them as near as a space between two letters (a mark, a quote, a bracket, a number) is taken in too
 function rdLineInk(cv, y, h) {
   const W = cv.width, H = cv.height;
   if (!W || !H) return null;
@@ -1117,139 +1115,26 @@ function rdLineInk(cv, y, h) {
   const body = [];
   for (let r = 0; r < rows; r++) if (rowInk[r] >= mx * 0.3) body.push(r);
   const bh = body[body.length - 1] - body[0] + 1;
-  const ink = new Uint8Array(W);
-  for (let c = 0; c < W; c++) for (const r of body) if (dark((r * W + c) * 4)) { ink[c] = 1; break; }
-  // (v242, his words «شوف الكلمة لوحدها لم يظللها» on «من»: a letter whose bowl hangs below the body, as the final «ن»,
-  // leaves its two sides apart in the body, a gap as wide as a space between two words, and the word was cut in two.)
-  // A gap (no wider than a letter’s bowl) the ink under the body runs under from one side to the other is inside one word.
-  const low = new Uint8Array(W);
-  for (let c = 0; c < W; c++) for (let r = body[body.length - 1] + 1; r < rows; r++) if (dark((r * W + c) * 4)) { low[c] = 1; break; }
-  for (let c = 0, g0 = -1; c < W; c++) {
-    if (!ink[c]) { if (g0 < 0) g0 = c; continue; }
-    if (g0 > 0 && c - g0 <= bh * 2) { let q = g0; while (q < c && low[q]) q++; if (q === c && low[g0 - 1]) ink.fill(1, g0, c); }
-    g0 = -1;
-  }
-  const gaps = [], at = [];
-  let first = -1, last = -1;
-  for (let c = 0; c < W; c++) if (ink[c]) { if (first < 0) first = c; last = c; }
-  for (let c = first, g = 0; c <= last; c++) { if (!ink[c]) g++; else { if (g) { gaps.push(g); at.push(c - g); } g = 0; } }
-  // the cut between narrow and wide gaps: the one that keeps each kind closest together (Otsu)
-  const otsu = (list, t0) => {
-    if (list.length < 4) return t0;
-    const gs = [...list].sort((a, b) => a - b), n = gs.length, tot = gs.reduce((t, g) => t + g, 0);
-    let best = -1, sum = 0, t = t0;
-    for (let i = 0; i < n - 1; i++) {
-      sum += gs[i];
-      if (gs[i + 1] === gs[i]) continue;
-      const w0 = (i + 1) / n, m0 = sum / (i + 1), m1 = (tot - sum) / (n - i - 1);
-      const v = w0 * (1 - w0) * (m0 - m1) * (m0 - m1);
-      if (v > best) { best = v; t = (gs[i] + gs[i + 1]) / 2; }
-    }
-    return t;
-  };
-  // (v241, his words «بدأت وانتهيت عند كلمة "لا يمكن" وفي كلا المحاولتين يضم معها "ولذلك"»: one or two spaces far wider
-  // than the rest (two spaces after «الله», a stretched line) made the cut fall between them and all the others, so every
-  // space between two words counted as inside a word; the spaces between words are many, one before each word, so a
-  // wide kind of one or two is set aside and the cut is found again among the rest)
-  const cut = (list, t0) => {
-    let l = list, t = otsu(l, t0);
-    for (let k = 0; k < 3; k++) {
-      const wide = l.filter((g) => g > t).length;
-      if (wide >= Math.max(3, l.length * 0.12) || l.length - wide < 4) break;
-      l = l.filter((g) => g <= t); t = otsu(l, t);
-    }
-    return t;
-  };
-  let thr = Math.max(2, bh * 0.4);
-  if (gaps.length >= 4) thr = Math.max(2, Math.min(cut(gaps, thr), bh * 1.2));
-  // (v240, his words «إذا حددت على الرغبات ذهبت لتأخذ اسم السورة»: a line that starts with a verse in a large font and
-  // goes on in a small one has wide spaces in the first and narrow ones in the second; one cut for the whole line took
-  // a space between the small words for a gap inside a word.) Each gap is also measured against the gaps near it: where
-  // the words around it are cut much narrower than the line's, that cut is the one there.
-  const tAt = new Float32Array(W).fill(thr), R = Math.round(W * 0.2);
-  for (let i = 0; i < gaps.length; i++) {
-    const near = [];
-    for (let j = 0; j < gaps.length; j++) if (Math.abs(at[j] - at[i]) <= R) near.push(gaps[j]);
-    if (near.length < 6) continue;
-    const tl = otsu(near, thr), up = near.filter((g) => g > tl);
-    // only where the spaces between words there are themselves narrower than the line's cut (a smaller font), not
-    // where the same words are merely set closer
-    if (tl < thr * 0.7 && up.length && Math.max(...near) < thr && up.reduce((t, g) => t + g, 0) / up.length < thr * 0.75) for (let c = at[i]; c < at[i] + gaps[i]; c++) tAt[c] = Math.max(2, tl);
-  }
-  // (v244, his words «يبقى يأخذ قوسا صغيرا ونحو ذلك / أريد التحديد دقيقا جدا»: a quote mark «», a bracket, a comma or a
-  // full stop beside a word stands as near it as one letter to the next, so it was taken in as one of its letters.)
-  // Each piece of ink with empty columns on both sides is measured against the line (its letters' height above the
-  // baseline, where it stands, and the breaks in it), and the marks among them are known from the letters.
-  const B = rowInk.indexOf(mx), runs = [];
-  for (let c = 0, s = -1; c <= W; c++) {
-    let any = false;
-    if (c < W) for (let r = 0; r < rows; r++) if (dark((r * W + c) * 4)) { any = true; break; }
-    if (any) { if (s < 0) s = c; continue; }
-    if (s < 0) continue;
-    const on = [];
-    for (let r = 0; r < rows; r++) { let f = false; for (let q = s; q < c && !f; q++) f = dark((r * W + q) * 4); if (f) on.push(r); }
-    const pcs = [];
-    for (const r of on) { const p = pcs[pcs.length - 1]; if (p && r === p[1] + 1) p[1] = r; else pcs.push([r, r]); }
-    runs.push({ x0: s, x1: c - 1, w: c - s, top: on[0] - B, bot: on[on.length - 1] - B, pcs: pcs.map((p) => [p[0] - B, p[1] - B]) });
-    s = -1;
-  }
-  const asc = runs.filter((q) => q.w >= bh * 2).map((q) => -q.top).sort((a, b) => a - b);
-  const mk = [];
-  if (asc.length >= 3) {
-    const u = asc[asc.length >> 1];
-    for (const q of runs) {
-      const h = q.bot - q.top + 1, lo = q.pcs[q.pcs.length - 1], loH = lo[1] - lo[0] + 1, one = q.pcs.length === 1;
-      const bracket = one && q.w <= u * 0.4 && q.top <= -u * 0.85 && q.bot >= u * 0.3; // ( ) [ ]
-      const quote = q.w <= u * 0.6 && q.top >= -u * 0.85 && q.bot <= u * 0.05 && h >= u * 0.4; // « » " '
-      const comma = one && q.w <= u * 0.4 && h >= u * 0.3 && h <= u * 0.65 && q.top >= -u * 0.6 && q.bot <= u * 0.25 && q.w < h * 0.75; // ، ,
-      const dots = q.w <= u * 0.4 && q.top >= -u * 0.8 && q.bot <= u * 0.25 && loH <= u * 0.3 && (!one || h <= u * 0.3); // . : ؛
-      const bang = !one && q.w <= u * 0.35 && q.top <= -u * 0.75 && loH <= u * 0.3 && lo[1] <= u * 0.25 && q.pcs[0][1] - q.pcs[0][0] + 1 >= u * 0.45; // ! ؟
-      if (bracket || quote || comma || dots || bang) mk.push([q.x0, q.x1]);
-    }
-  }
-  return { ink, W, thr, tAt, mk, pad: Math.round(bh * 0.2) };
+  const col = (c, rs) => { for (const r of rs) if (dark((r * W + c) * 4)) return true; return false; };
+  let lo = 0, hi = W - 1;
+  while (lo < W && !col(lo, body)) lo++;
+  while (hi >= 0 && !col(hi, body)) hi--;
+  if (lo > hi) return null;
+  const all = [...Array(rows).keys()], gap = Math.max(3, Math.round(bh * 0.8));
+  for (let c = lo - 1, g = 0; c >= 0 && g <= gap; c--) { if (col(c, all)) { lo = c; g = 0; } else g++; }
+  for (let c = hi + 1, g = 0; c < W && g <= gap; c++) { if (col(c, all)) { hi = c; g = 0; } else g++; }
+  return { lo, hi, W, pad: Math.round(bh * 0.2) };
 }
-// a stroke from x0 to x1 (fractions of the page) on that line. Each end either keeps to the word it is in (to its
-// outer edge) or, «exact», stops on the letter there (v245, his words «اتركه يقف على أي حرف أريده أن يقف عليها»): the
-// end the finger leaves, and the end a handle is dragged to. An end in the space between two words, or on a mark beside
-// a word (a quote mark, a bracket, a comma, a full stop, v244), goes back to the word toward the other end.
-// (v228, his words «أحيانا يزيد على كلمة وقفتُ عندها»: never on to the next word)
+// a stroke from x0 to x1 (fractions of the page) on that line (v246, his words «أريده أن التظليل يأتمر بأصبعي ويقف حيث
+// وقف ولو في حرف من كلمة»): an end the finger (or a handle) made stops on the very column it left, inside a word too;
+// an end it did not make (a line inside a paragraph) is the line's own edge, its marks too
 function rdSnap(L, x0, x1, ex0, ex1) {
-  const { ink, W, thr, pad } = L, tAt = L.tAt || null, t = (c) => (tAt ? tAt[c] : thr), mk = L.mk || [];
-  const a = Math.max(0, Math.min(W - 1, Math.round(x0 * W))), b = Math.max(0, Math.min(W - 1, Math.round(x1 * W)));
-  const dir = b < a ? -1 : 1; // (Arabic: mostly to the left)
-  const inMk = (c) => mk.find((m) => m[0] <= c && c <= m[1]);
-  // the word a column is in: on ink, or in a gap narrower than a space between two words; its edges leave out the marks
-  const word = (c) => {
-    let l = c, r = c;
-    while (l >= 0 && !ink[l]) l--;
-    while (r < W && !ink[r]) r++;
-    if (!ink[c] && (l < 0 || r >= W || r - l - 1 > t(c))) return null;
-    for (let q = l - 1, g = 0; q >= 0; q--) { if (ink[q]) { l = q; g = 0; } else if (++g > t(q)) break; }
-    for (let q = r + 1, g = 0; q < W; q++) { if (ink[q]) { r = q; g = 0; } else if (++g > t(q)) break; }
-    for (let m; l < r && (m = inMk(r)); ) { let q = m[0] - 1; while (q > l && !ink[q]) q--; if (q < l || !ink[q]) break; r = q; }
-    for (let m; l < r && (m = inMk(l)); ) { let q = m[1] + 1; while (q < r && !ink[q]) q++; if (q > r || !ink[q]) break; l = q; }
-    return [l, r];
-  };
-  const inkFrom = (c, d, stop) => { while (c !== stop && c >= 0 && c < W && !ink[c]) c += d; return c; };
-  // one end at column c; d points away from the other end
-  const end = (c, d, other, ex) => {
-    const out = (w) => (d > 0 ? w[1] + pad : w[0] - pad);
-    const back = (f) => { const q = inkFrom(f, -d, other), w = q >= 0 && q < W && ink[q] ? word(q) : null; return w ? out(w) : q + d * pad; };
-    const w = word(c);
-    if (!w) return back(c);
-    if (c >= w[0] && c <= w[1]) return ex ? c : out(w);
-    if (d > 0 ? c > w[1] : c < w[0]) return out(w); // a mark past the word: the word, not the mark
-    const m = inMk(c); // a mark before the word: the word is not reached yet
-    return back(m ? (d > 0 ? m[0] - 1 : m[1] + 1) : c - d);
-  };
-  const s0 = end(a, -dir, b, ex0), e0 = end(b, dir, a, ex1);
-  if ((e0 - s0) * dir <= 0) { // no word between its ends: no ink there at all, the finger's span as it is
-    const q = inkFrom(a, dir, b);
-    return q === b && !ink[b] ? [Math.min(a, b) / W, Math.abs(b - a) / W] : [Math.max(0, Math.min(W, s0)) / W, 0];
-  }
-  const lo = Math.max(0, Math.min(s0, e0)), hi = Math.min(W, Math.max(s0, e0));
-  return [lo / W, Math.max(0, hi - lo) / W];
+  const { W, pad } = L, L0 = Math.max(0, L.lo - pad), H0 = Math.min(W, L.hi + pad);
+  const a = Math.round(x0 * W), b = Math.round(x1 * W), dir = b < a ? -1 : 1; // (Arabic: mostly to the left)
+  if (Math.max(a, b) < L.lo || Math.min(a, b) > L.hi) return [Math.min(x0, x1), Math.abs(x1 - x0)]; // no text here that the line knows
+  const end = (c, d, ex) => (ex ? Math.max(L0, Math.min(H0, c)) : d > 0 ? H0 : L0);
+  const s0 = end(a, -dir, ex0), e0 = end(b, dir, ex1), l = Math.min(s0, e0), r = Math.max(s0, e0);
+  return [l / W, Math.max(0, r - l) / W];
 }
 function rdAddLine(s) {
   const st = rdState, b = rdBook();
