@@ -1071,14 +1071,45 @@ function rdLineInk(cv, y, h) {
     // where the same words are merely set closer
     if (tl < thr * 0.7 && up.length && Math.max(...near) < thr && up.reduce((t, g) => t + g, 0) / up.length < thr * 0.75) for (let c = at[i]; c < at[i] + gaps[i]; c++) tAt[c] = Math.max(2, tl);
   }
-  return { ink, W, thr, tAt, pad: Math.round(bh * 0.2) };
+  // (v244, his words «يبقى يأخذ قوسا صغيرا ونحو ذلك / أريد التحديد دقيقا جدا»: a quote mark «», a bracket, a comma or a
+  // full stop beside a word stands as near it as one letter to the next, so it was taken in as one of its letters.)
+  // Each piece of ink with empty columns on both sides is measured against the line (its letters' height above the
+  // baseline, where it stands, and the breaks in it), and the marks among them are known from the letters.
+  const B = rowInk.indexOf(mx), runs = [];
+  for (let c = 0, s = -1; c <= W; c++) {
+    let any = false;
+    if (c < W) for (let r = 0; r < rows; r++) if (dark((r * W + c) * 4)) { any = true; break; }
+    if (any) { if (s < 0) s = c; continue; }
+    if (s < 0) continue;
+    const on = [];
+    for (let r = 0; r < rows; r++) { let f = false; for (let q = s; q < c && !f; q++) f = dark((r * W + q) * 4); if (f) on.push(r); }
+    const pcs = [];
+    for (const r of on) { const p = pcs[pcs.length - 1]; if (p && r === p[1] + 1) p[1] = r; else pcs.push([r, r]); }
+    runs.push({ x0: s, x1: c - 1, w: c - s, top: on[0] - B, bot: on[on.length - 1] - B, pcs: pcs.map((p) => [p[0] - B, p[1] - B]) });
+    s = -1;
+  }
+  const asc = runs.filter((q) => q.w >= bh * 2).map((q) => -q.top).sort((a, b) => a - b);
+  const mk = [];
+  if (asc.length >= 3) {
+    const u = asc[asc.length >> 1];
+    for (const q of runs) {
+      const h = q.bot - q.top + 1, lo = q.pcs[q.pcs.length - 1], loH = lo[1] - lo[0] + 1, one = q.pcs.length === 1;
+      const bracket = one && q.w <= u * 0.4 && q.top <= -u * 0.85 && q.bot >= u * 0.3; // ( ) [ ]
+      const quote = q.w <= u * 0.6 && q.top >= -u * 0.85 && q.bot <= u * 0.05 && h >= u * 0.4; // « » " '
+      const comma = one && q.w <= u * 0.4 && h >= u * 0.3 && h <= u * 0.65 && q.top >= -u * 0.6 && q.bot <= u * 0.25 && q.w < h * 0.75; // ، ,
+      const dots = q.w <= u * 0.4 && q.top >= -u * 0.8 && q.bot <= u * 0.25 && loH <= u * 0.3 && (!one || h <= u * 0.3); // . : ؛
+      const bang = !one && q.w <= u * 0.35 && q.top <= -u * 0.75 && loH <= u * 0.3 && lo[1] <= u * 0.25 && q.pcs[0][1] - q.pcs[0][0] + 1 >= u * 0.45; // ! ؟
+      if (bracket || quote || comma || dots || bang) mk.push([q.x0, q.x1]);
+    }
+  }
+  return { ink, W, thr, tAt, mk, pad: Math.round(bh * 0.2) };
 }
 // a stroke from x0 to x1 (fractions of the page) on that line: it begins at the edge of the word it starts in, and its
 // other end follows the finger (as it moves) or reaches the end of the word it stops in (when the finger leaves).
 // (v228, his words «أحيانا يزيد على كلمة وقفتُ عندها»: a finger in the space between two words belongs to neither; at
 // the end the stroke goes back to the word it passed, never on to the next one, and at the start on to the word ahead)
 function rdSnap(L, x0, x1, fin) {
-  const { ink, W, thr, pad } = L, tAt = L.tAt || null, t = (c) => (tAt ? tAt[c] : thr);
+  const { ink, W, thr, pad } = L, tAt = L.tAt || null, t = (c) => (tAt ? tAt[c] : thr), mk = L.mk || [];
   const a = Math.max(0, Math.min(W - 1, Math.round(x0 * W))), b = Math.max(0, Math.min(W - 1, Math.round(x1 * W)));
   const dir = b < a ? -1 : 1; // (Arabic: mostly to the left)
   // the word a column is in: on ink, or in a gap narrower than a space between two words
@@ -1089,16 +1120,22 @@ function rdSnap(L, x0, x1, fin) {
     if (!ink[c] && (l < 0 || r >= W || r - l - 1 > t(c))) return null;
     for (let q = l - 1, g = 0; q >= 0; q--) { if (ink[q]) { l = q; g = 0; } else if (++g > t(q)) break; }
     for (let q = r + 1, g = 0; q < W; q++) { if (ink[q]) { r = q; g = 0; } else if (++g > t(q)) break; }
+    // (v244) a word's edge stops before the marks beside it (a quote mark, a bracket, a comma, a full stop)
+    const inMk = (c) => mk.find((m) => m[0] <= c && c <= m[1]);
+    for (let m; l < r && (m = inMk(r)); ) { let q = m[0] - 1; while (q > l && !ink[q]) q--; if (q < l || !ink[q]) break; r = q; }
+    for (let m; l < r && (m = inMk(l)); ) { let q = m[1] + 1; while (q < r && !ink[q]) q++; if (q > r || !ink[q]) break; l = q; }
     return [l, r];
   };
   const inkFrom = (c, d, stop) => { while (c !== stop && c >= 0 && c < W && !ink[c]) c += d; return c; };
-  const ws = word(a);
+  const onInk = (c) => (c >= 0 && c < W && ink[c] ? word(c) : null);
+  // (in a space, the word ahead; and as a word ends, the passed one: both by the word, so a mark beside it is left out)
+  const ws = word(a) || onInk(inkFrom(a, dir, b));
   const s0 = ws ? (dir < 0 ? ws[1] + pad : ws[0] - pad) : inkFrom(a, dir, b) - dir * pad;
   let e0 = b;
   if (fin) {
     const we = word(b);
     if (we && (dir < 0 ? we[1] <= s0 : we[0] >= s0)) e0 = dir < 0 ? we[0] - pad : we[1] + pad;
-    else e0 = inkFrom(b, -dir, a) + dir * pad;
+    else { const c = inkFrom(b, -dir, a), wb = onInk(c); e0 = wb && (dir < 0 ? wb[0] <= s0 : wb[1] >= s0) ? (dir < 0 ? wb[0] - pad : wb[1] + pad) : c + dir * pad; }
   }
   const lo = Math.max(0, Math.min(s0, e0)), hi = Math.min(W, Math.max(s0, e0));
   return [lo / W, Math.max(0, hi - lo) / W];
