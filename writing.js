@@ -2859,15 +2859,19 @@ function wrPaperSet(on, keep) {
     wrState.pgFrom = n; wrPaperLay(true);
   })();
 }
-// the sheets on the screen's width («الورقة كاملة»), or larger, the line read at ease, the sheet moved sideways («مكبّرة»)
+// the sheets on the screen's width («الورقة كاملة»), or larger: (v254, his «أكبر الصفحة فتختفي الهوامش دون أن يتأثر النص
+// في نفسه») the sheet's text on the screen's width, its side margins out of it; its lines as they are, the sheet's own
 function wrPaperZoom() {
   const sc = $('wrScroll'); if (!sc) return 1;
   const fit = Math.min(1, (sc.clientWidth - 16) / WP.W);
-  return Math.round((wrZoomBig() ? Math.max(fit, Math.min(1, 0.8)) : fit) * 1000) / 1000;
+  const big = Math.min(3, (sc.clientWidth - 8) / (WP.W - 2 * WP.M));
+  return Math.round((wrZoomBig() ? Math.max(fit, big) : fit) * 1000) / 1000;
 }
 function wrPaperZoomSet() {
   const pp = $('wrPaper'); if (!pp) return;
-  pp.style.zoom = String(wrPaperZoom());
+  const z = wrPaperZoom();
+  pp.style.zoom = String(z);
+  pp.style.marginInline = wrZoomBig() ? `${Math.round((4 / z - WP.M) * 100) / 100}px` : '';
   const b = $('wrZoomBtn'); if (b) b.textContent = wrZoomBig() ? '🔍 الورقة كاملة' : '🔍 كبّر الورقة';
 }
 function wrZoomToggle() {
