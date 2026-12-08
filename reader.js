@@ -710,11 +710,26 @@ function rdPaintHl(p) {
   for (const h of b.hl) {
     if (h.p !== p) continue;
     const c = rdColor(h.c), on = sel === h ? ' on' : '';
-    h.r.forEach((r, i) => { html += `<i class="rd-hl${on}" data-h="${h.id}" data-i="${i}" style="right:${pct(1 - r[0] - r[2])};top:${pct(r[1])};width:${pct(r[2])};height:${pct(r[3])};background:${c}"></i>`; });
+    rdRowsMeet(h.r).forEach((r, i) => { html += `<i class="rd-hl${on}" data-h="${h.id}" data-i="${i}" style="right:${pct(1 - r[0] - r[2])};top:${pct(r[1])};width:${pct(r[2])};height:${pct(r[3])};background:${c}"></i>`; });
     const f = h.ben && getBenefit(h.ben);
     if (f) html += `<button type="button" class="rd-mark" data-rd="openben" data-v="${f.id}" style="top:${pct(h.r[0][1] + h.r[0][3] / 2)}" aria-label="فائدة: ${esc(f.title || 'فائدة')}">💡</button>`;
   }
   box.innerHTML = html;
+}
+
+// (v252, his words «كل تحديد موحد يعني مرتبط أسطره بعضها مع بعض… فلتشتبك»): in the painting only, the lines of one
+// highlight meet halfway across the white strip between them; what is stored and read stays each line's own ink
+function rdRowsMeet(rs) {
+  const out = rs.map((r) => r.slice());
+  const ord = out.map((r, i) => i).sort((a, b) => out[a][1] - out[b][1]);
+  for (let k = 0; k + 1 < ord.length; k++) {
+    const a = out[ord[k]], b = out[ord[k + 1]];
+    const gap = b[1] - (a[1] + a[3]);
+    if (gap <= 0 || gap > Math.max(a[3], b[3])) continue; // touching already, or not the next line
+    const mid = a[1] + a[3] + gap / 2;
+    a[3] = mid - a[1]; b[3] += b[1] - mid; b[1] = mid;
+  }
+  return out;
 }
 
 // a stroke: from where the finger goes down to where it leaves, made straight along the line under it
