@@ -906,7 +906,7 @@ function wrDialog() {
       <div class="wr-notes" id="wrNotes"></div>
       <span class="wr-bmk" id="wrBmk" aria-hidden="true" hidden>🔖</span>
     </div>
-    <div class="me-foot wr-foot"><small id="wrStatus"></small><span class="wr-tm wr-zoom" id="wrZoom"><button type="button" id="wrZoomOut" data-wr="zout" aria-label="صغّر الورقة">−</button><button type="button" id="wrZoomPct" data-wr="zfit" aria-label="الورقة كاملة">100٪</button><button type="button" id="wrZoomIn" data-wr="zin" aria-label="كبّر الورقة">+</button></span><button type="button" class="wr-tm" id="wrTmBtn" data-wr="tm" aria-label="مؤقت التركيز">⏱ مؤقت</button></div>
+    <div class="me-foot wr-foot"><small id="wrStatus"></small><button type="button" class="wr-tm" id="wrTmBtn" data-wr="tm" aria-label="مؤقت التركيز">⏱ مؤقت</button></div>
   </div>
   <div class="wr-bubble" id="wrBubble" role="toolbar" aria-label="أدوات النص المحدد" hidden>${WR_BUBBLE.map((c) => wrToolBtn(wrTool(c))).join('')}</div>
   <button type="button" class="wr-fab" id="wrFab" data-wr="fab" aria-label="الأدوات">✎</button>
@@ -1947,8 +1947,6 @@ document.addEventListener('click', (e) => {
   else if (a === 'fab') { const m = $('wrFabMenu'), show = m.hidden; wrPopsClose(); m.hidden = !show; }
   else if (a === 'tm') { const p = $('wrTmPop'), show = p.hidden; wrPopsClose(); if (show) { p.innerHTML = wrTmPopHTML(); p.hidden = false; } }
   else if (a === 'paper') { $('wrFabMenu').hidden = true; wrPaperSet(!wrPaperIs()); toast(wrPaperIs() ? 'تكتب الآن في أوراق كالوورد' : 'رجعت إلى المحرر المعتاد'); }
-  else if (a === 'zin' || a === 'zout') wrZoomTo(wrZoomK() * (a === 'zin' ? WRZ_STEP : 1 / WRZ_STEP));
-  else if (a === 'zfit') wrZoomTo(1);
   else if (a === 'fndel') wrNoteDel(t);
   else if (a === 'fngo') wrToMark(t.dataset.fn);
   else if (a === 'find') { $('wrFabMenu').hidden = true; const f = $('wrFind'); f.hidden = !f.hidden; if (!f.hidden) { if ($('wrEditor').classList.contains('wr-focus')) wrSetFocus(false, true); /* (this time only: focus stays his choice) */ const s = getSelection().toString(); if (s && s.length < 80) $('wrQ').value = s; $('wrQ').focus(); } }
@@ -2859,10 +2857,10 @@ function wrPaperSet(on, keep) {
     wrState.pgFrom = n; wrPaperLay(true);
   })();
 }
-// (v255, his «اجعل لي مرونة في التكبير والتصغير») the zoom of the sheets: a multiple of the whole sheet on the screen's
-// width (1 = «الورقة كاملة»), up to three times the sheet's own size; by «−»/«+» under it, or by two fingers on it. The
-// sheet only grows or shrinks: its lines stay as they are (the text's width on the sheet does not change)
-const WRZ_MAX = 3, WRZ_STEP = 1.25;
+// (v255, his «اجعل لي مرونة في التكبير والتصغير» and «أ: بإصبعين على الورقة») the zoom of the sheets, by two fingers on
+// them: a multiple of the whole sheet on the screen's width (1 = «الورقة كاملة»), up to three times the sheet's own size.
+// The sheet only grows or shrinks: its lines stay as they are (the text's width on the sheet does not change)
+const WRZ_MAX = 3;
 function wrZoomFit() { const sc = $('wrScroll'); return sc ? Math.min(1, (sc.clientWidth - 16) / WP.W) : 1; }
 function wrZoomK() {
   let v = null; try { v = localStorage.getItem('mahami-wrzoom'); } catch {}
@@ -2875,26 +2873,14 @@ function wrPaperZoom() { return Math.round(wrZoomFit() * wrZoomK() * 1000) / 100
 function wrPaperZoomSet() {
   const pp = $('wrPaper'); if (!pp) return;
   pp.style.zoom = String(wrPaperZoom());
-  const k = wrZoomK(), top = Math.max(1, WRZ_MAX / wrZoomFit());
-  const pc = $('wrZoomPct'); if (pc) pc.textContent = `${Math.round(k * 100)}٪`;
-  const o = $('wrZoomOut'), i = $('wrZoomIn');
-  if (o) o.disabled = k <= 1;
-  if (i) i.disabled = k >= top - 0.001;
 }
-// to the zoom k, the point (x, y) of the screen staying where it is: the cursor's line if on the screen, or its middle
+// to the zoom k, the point (x, y) of the screen (under the fingers) staying where it is
 function wrZoomTo(k, x, y) {
   const sc = $('wrScroll'), pp = $('wrPaper');
   if (!sc || !pp) return;
   const fit = wrZoomFit(), top = Math.max(1, WRZ_MAX / fit);
   k = Math.max(1, Math.min(top, k));
   if (Math.abs(k - 1) < 0.04) k = 1;
-  const sr = sc.getBoundingClientRect();
-  if (x == null) {
-    x = sr.left + sr.width / 2; y = sr.top + sr.height / 3;
-    const sel = getSelection(), body = $('wrBody');
-    const rr = sel.rangeCount && body.contains(sel.anchorNode) ? sel.getRangeAt(0) : null, rc = rr && rr.getClientRects()[0];
-    if (rc && rc.top >= sr.top && rc.bottom <= sr.bottom) { x = Math.max(sr.left, Math.min(sr.right, rc.left)); y = rc.top; }
-  }
   const r0 = pp.getBoundingClientRect(), fx = (x - r0.left) / (r0.width || 1), fy = (y - r0.top) / (r0.height || 1);
   try { localStorage.setItem('mahami-wrzoom', String(Math.round(k * 1000) / 1000)); } catch {}
   wrHold.until = 0; // (v214: its own move, not held)
