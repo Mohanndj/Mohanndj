@@ -38,11 +38,10 @@ const RdFiles = (() => {
 })();
 
 // a highlight: the lines he drew one after another, on one page of the file; each line a rectangle in fractions of the page;
-// g: the paragraph it is part of when it goes on to the next page (v228)
 const rdNum = (v, d = 4) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 10 ** d) / 10 ** d : 0; };
 function normalizeHl(h) {
   const r = (Array.isArray(h.r) ? h.r : []).filter((x) => Array.isArray(x) && x.length === 4).map((x) => x.map((n) => Math.min(1, Math.max(0, rdNum(n))))).filter((x) => x[2] > 0 && x[3] > 0);
-  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), g: String(h.g || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })), ...(h.tt ? { tt: String(h.tt) } : {}), ...(h.gt ? { gt: String(h.gt) } : {}), ...(h.bi ? { bi: String(h.bi) } : {}), ...(h.ng ? { ng: 1 } : {}) };
+  return { id: String(h.id), p: Math.max(1, Math.round(Number(h.p) || 1)), c: RD_COLORS.some(([k]) => k === h.c) ? h.c : 'y', r, t: String(h.t || ''), ben: String(h.ben || ''), at: Number(h.at) || Date.now(), x: rdExKeep(h.x), q: (Array.isArray(h.q) ? h.q : []).filter((m) => m && m.q && m.a).slice(-30).map((m) => ({ q: String(m.q), a: String(m.a), at: Number(m.at) || 0 })), ...(h.tt ? { tt: String(h.tt) } : {}) };
 }
 // (v231) the pen's writing on a tablet, kept as he wrote it (no reading into text): one stroke on one page, its points
 // flat [x, y, x, y…] in ten-thousandths of the page's width (so a stroke keeps its shape and thickness at any zoom)
@@ -616,9 +615,8 @@ function rdAction(a, el, e) {
   if (a === 'excopy') { const h = rdHl(st.ex); const t = h && h.x[st.exWay]; if (t) navigator.clipboard.writeText(t).then(() => rdMsg('نُسخ الشرح'), () => rdMsg('تعذّر النسخ', true)); return; }
   if (a === 'exben') { st.undo = null; const h = rdHl(st.ex); if (h) { const t = h.x[st.exWay] || ''; rdPopHide(); rdToBenefit(h.id, null, t); } return; }
   if (a === 'del') { rdDelLast(st.sel); return; }
-  if (a === 'recolor') { st.undo = null; const h = rdHl(st.sel); if (h) { for (const m of rdGroup(h)) { m.c = el.dataset.v; rdPaintHl(m.p); } save(); rdBubble(h.id); } return; }
-  if (a === 'openben') { rdBubbleHide(); rdOpenBen(el.dataset.v); return; }
-  if (a === 'split') { rdSplit(st.sel); return; }
+  if (a === 'recolor') { st.undo = null; const h = rdHl(st.sel); if (h) { h.c = el.dataset.v; rdPaintHl(h.p); save(); rdBubble(h.id); } return; }
+  if (a === 'openben') { rdBubbleHide(); openLib('benefit', el.dataset.v); return; }
   if (a === 'msgx') { $('rdMsg').hidden = true; return; }
   if (a === 'ask') { rdAskToggle(); return; }
   if (a === 'askx') { rdAskToggle(false); return; }
@@ -708,7 +706,7 @@ function rdPaintHl(p) {
   let html = '';
   for (const h of b.hl) {
     if (h.p !== p) continue;
-    const c = rdColor(h.c), on = sel && (sel === h || (sel.g && sel.g === h.g)) ? ' on' : '';
+    const c = rdColor(h.c), on = sel === h ? ' on' : '';
     h.r.forEach((r, i) => { html += `<i class="rd-hl${on}" data-h="${h.id}" data-i="${i}" style="right:${pct(1 - r[0] - r[2])};top:${pct(r[1])};width:${pct(r[2])};height:${pct(r[3])};background:${c}"></i>`; });
     const f = h.ben && getBenefit(h.ben);
     if (f) html += `<button type="button" class="rd-mark" data-rd="openben" data-v="${f.id}" style="top:${pct(h.r[0][1] + h.r[0][3] / 2)}" aria-label="فائدة: ${esc(f.title || 'فائدة')}">💡</button>`;
@@ -1157,15 +1155,14 @@ function rdAddLine(s) {
       if (r[1] < rect[1]) { const e = rect[1] + rect[3]; rect[1] = rdNum(r[1] + r[3]); rect[3] = rdNum(e - rect[1]); }
       else rect[3] = rdNum(r[1] - rect[1]);
     }
-    // on its own line, nothing is highlighted twice: one of its colour there grows to take it in, another colour gives
-    // way; a line right under or over a highlight of its colour joins it: one highlight, one benefit
-    let one = rdSameLine(b, p, rect, st.color);
-    if (!one) { one = normalizeHl({ id: uid(), p, c: st.color, r: [rect], at: Date.now() }); b.hl.push(one); }
-    hl = rdJoin(one);
+    // on its own line, nothing is highlighted twice: what was there before gives way to the new stroke. The lines of
+    // one stroke are one highlight; a new touch is a new highlight, never joined to another (v250, his words «ربط
+    // الأسطر بعضها ببعض يكون في الآن نفسه فإذا ضغطت على أي جهة في الشاشة كان التحديد/ التظليل بعدها مستقل عنها»)
+    rdSameLine(b, p, rect, hl);
+    if (!hl) { hl = normalizeHl({ id: uid(), p, c: st.color, r: [rect], at: Date.now() }); b.hl.push(hl); }
+    else hl.r = [...hl.r, rect].sort((x, y) => x[1] - y[1] || x[0] - y[0]);
   }
-  rdLinkPages(hl);
   save();
-  if (hl && hl.g && hl.ben) rdBenGrow(hl); // (v247) a part linked to a benefit: its text joins the benefit
   // no bubble after a stroke (v228, his words «ألا تظهر القائمة بعدها إلا بالضغط مرة أخرى على التحديد»)
   rdBubbleHide();
   for (const q of ps) rdPaintHl(q);
@@ -1173,90 +1170,29 @@ function rdAddLine(s) {
   st.undo = Object.assign(undo, { id: hl.id });
   rdHandShow(s, rects, hl, ps);
 }
-// on the same line as a new stroke (most of their height shared): the highlights of its colour it meets take it in
-// (the first one, which the rest then join), and the other colours lose the part it covers
-function rdSameLine(b, p, rect, color) {
+// on the same line as a new stroke (most of their height shared): the highlights it meets, of any colour, lose the
+// part it covers (all but the stroke's own highlight)
+function rdSameLine(b, p, rect, self) {
   const line = (r) => Math.min(r[1] + r[3], rect[1] + rect[3]) - Math.max(r[1], rect[1]) > Math.min(r[3], rect[3]) * 0.5;
-  const meets = (r, gap) => Math.min(r[0] + r[2], rect[0] + rect[2]) - Math.max(r[0], rect[0]) > -gap;
-  let into = null;
+  const meets = (r) => Math.min(r[0] + r[2], rect[0] + rect[2]) - Math.max(r[0], rect[0]) > 0;
   for (const h of [...b.hl]) {
-    if (h.p !== p) continue;
+    if (h.p !== p || h === self) continue;
     const before = JSON.stringify(h.r);
     const out = [];
     for (const r of h.r) {
-      if (!line(r)) { out.push(r); continue; }
-      if (h.c === color && meets(r, rect[3] * 0.5)) {
-        if (!into) { into = { h, r: [...r] }; out.push(into.r); }
-        const a = Math.min(into.r[0], r[0], rect[0]), z = Math.max(into.r[0] + into.r[2], r[0] + r[2], rect[0] + rect[2]);
-        into.r[0] = rdNum(a); into.r[2] = rdNum(z - a);
-        into.r[1] = rect[1]; into.r[3] = rect[3];
-        continue;
-      }
-      if (h.c !== color && meets(r, 0)) {
-        const l = r[0], e = r[0] + r[2];
-        if (rect[0] - l > 0.004) out.push([l, r[1], rdNum(rect[0] - l), r[3]]);
-        if (e - (rect[0] + rect[2]) > 0.004) out.push([rdNum(rect[0] + rect[2]), r[1], rdNum(e - rect[0] - rect[2]), r[3]]);
-        continue;
-      }
-      out.push(r);
+      if (!line(r) || !meets(r)) { out.push(r); continue; }
+      const l = r[0], e = r[0] + r[2];
+      if (rect[0] - l > 0.004) out.push([l, r[1], rdNum(rect[0] - l), r[3]]);
+      if (e - (rect[0] + rect[2]) > 0.004) out.push([rdNum(rect[0] + rect[2]), r[1], rdNum(e - rect[0] - rect[2]), r[3]]);
     }
     if (JSON.stringify(out) === before) continue;
     h.r = out.sort((x, y) => x[1] - y[1] || x[0] - y[0]);
     h.t = ''; // what Claude read was of the old lines
     if (!h.r.length) {
       b.hl = b.hl.filter((x) => x !== h);
-      if (h.ben && getBenefit(h.ben)) {
-        if (into && !into.h.ben) into.h.ben = h.ben;
-        else rdMsg('أُزيل التظليل، وبقيت فائدته في فوائد الكتاب.');
-      }
+      if (h.ben && getBenefit(h.ben)) rdMsg('أُزيل التظليل، وبقيت فائدته في فوائد الكتاب.');
     }
   }
-  return into && into.h;
-}
-// two lines touch: one right under the other, side by side on the page
-function rdTouch(a, r) {
-  const [u, d] = a[1] <= r[1] ? [a, r] : [r, a];
-  if (d[1] - u[1] < Math.min(u[3], d[3]) * 0.5) return false; // the same line
-  if (d[1] - (u[1] + u[3]) > Math.max(u[3], d[3]) * 1.6) return false;
-  return Math.min(a[0] + a[2], r[0] + r[2]) > Math.max(a[0], r[0]);
-}
-// the highlights of one colour that touch on a page become one (not two that each have their benefit already)
-function rdJoin(h) {
-  const b = rdBook();
-  if (!b) return h;
-  for (let o; (o = b.hl.find((x) => x !== h && x.p === h.p && x.c === h.c && !(x.ben && h.ben) && x.r.some((r) => h.r.some((q) => rdTouch(r, q))))); ) {
-    const keep = o.at <= h.at ? o : h, gone = keep === o ? h : o; // the older one keeps its id (its benefit points to it)
-    keep.r = [...keep.r, ...gone.r].sort((a, c) => a[1] - c[1]);
-    keep.ben = keep.ben || gone.ben;
-    keep.g = keep.g || gone.g;
-    keep.t = '';
-    keep.x = {}; // another paragraph now: its explanations no longer fit
-    b.hl = b.hl.filter((x) => x !== gone);
-    if (rdState && rdState.sel === gone.id) rdState.sel = keep.id;
-    h = keep;
-  }
-  return h;
-}
-// a paragraph that goes on to the next page (v228, his words «ربط الفائدة بتمامها إذا امتدت لصفحة أخرى»): the highlight
-// that ends a page (its lowest, in the last quarter) and one of its colour that begins the next (its highest, in the
-// first quarter) are one paragraph: read together, one benefit, one explanation. Not two that each have a benefit.
-const rdTop = (h) => Math.min(...h.r.map((r) => r[1])), rdBot = (h) => Math.max(...h.r.map((r) => r[1] + r[3]));
-function rdGroup(h, b = rdBook()) {
-  if (!h) return [];
-  return h.g && b ? b.hl.filter((x) => x.g === h.g).sort((x, y) => x.p - y.p || rdTop(x) - rdTop(y)) : [h];
-}
-function rdLinkPages(h) {
-  const b = rdBook();
-  const end = (p, last) => b.hl.filter((x) => x.p === p).reduce((m, x) => (!m || (last ? rdBot(x) > rdBot(m) : rdTop(x) < rdTop(m)) ? x : m), null);
-  const tie = (u, d) => {
-    if (!u || !d || u.ng || d.ng || u.c !== d.c || rdBot(u) < 0.75 || rdTop(d) > 0.25 || (u.g && u.g === d.g)) return;
-    const all = [...rdGroup(u), ...rdGroup(d)], bens = [...new Set(all.map((x) => x.ben).filter(Boolean))];
-    if (bens.length > 1) return;
-    const g = u.g || u.id;
-    for (const x of all) { x.g = g; x.ben = bens[0] || ''; x.x = {}; } // its explanations were of a part of it
-  };
-  if (end(h.p, true) === h) tie(h, end(h.p + 1, false));
-  if (end(h.p, false) === h) tie(end(h.p - 1, true), h);
 }
 // «احذف» (v227, his words «يمسح آخر تحديد قمت به فقط لا الجميع»): right after a stroke, that stroke alone goes (the page
 // as it was before it); on a highlight he tapped, the line he tapped; a highlight of one line goes whole
@@ -1303,20 +1239,16 @@ function rdBubble(id) {
   const st = rdState;
   let h = rdHl(id);
   if (!h) return;
-  const was = h.r.length;
-  h = rdJoin(h); // what he highlighted apart before, line touching line, is one paragraph
-  if (h.r.length !== was) save();
-  id = h.id;
-  const prev = rdGroup(rdHl(st.sel));
+  const prev = rdHl(st.sel);
   st.sel = id;
-  for (const p of new Set([...prev, ...rdGroup(h)].map((x) => x.p))) rdPaintHl(p);
+  if (prev && prev.p !== h.p) rdPaintHl(prev.p);
+  rdPaintHl(h.p);
   const f = h.ben && getBenefit(h.ben);
   const bb = $('rdBubble');
   bb.innerHTML = `<span class="rd-dots">${RD_COLORS.map(([k, c, n]) => `<u data-rd="recolor" data-v="${k}" style="background:${c}" class="${h.c === k ? 'on' : ''}" aria-label="${n}"></u>`).join('')}</span>
     <button type="button" data-rd="copy"><i>📋</i>انسخ نصه</button>
     <button type="button" data-rd="explain"><i>🤔</i>اشرح لي</button>
     ${f ? `<button type="button" class="go" data-rd="openben" data-v="${f.id}"><i>💡</i>افتح فائدته</button>` : '<button type="button" class="go" data-rd="ben"><i>💡</i>انقله فائدة</button>'}
-    ${rdGroup(h).length > 1 ? '<button type="button" data-rd="split"><i>✂️</i>افصله</button>' : ''}
     <button type="button" data-rd="del"><i>🗑</i>احذف</button>
     <div class="rd-busy" id="rdBusy" hidden></div>`;
   bb.hidden = false;
@@ -1334,7 +1266,7 @@ function rdBubblePlace() {
 function rdBubbleHide(keepSel) {
   const bb = $('rdBubble');
   if (bb) bb.hidden = true;
-  if (rdState && !keepSel && rdState.sel) { const g = rdGroup(rdHl(rdState.sel)); rdState.sel = ''; for (const p of new Set(g.map((x) => x.p))) rdPaintHl(p); }
+  if (rdState && !keepSel && rdState.sel) { const h = rdHl(rdState.sel); rdState.sel = ''; if (h) rdPaintHl(h.p); }
 }
 
 // ---------- Claude reads what he highlighted (only those lines, as a picture) ----------
@@ -1390,16 +1322,6 @@ async function rdRead(h, el, say = rdBusy) {
     return null;
   } finally { if (el && el.isConnected) el.disabled = false; }
 }
-// a paragraph across pages: each part read (and kept) on its own, joined
-async function rdReadAll(h, el, say = rdBusy) {
-  let out = '';
-  for (const m of rdGroup(h)) {
-    const t = await rdRead(m, el, say);
-    if (!t) return null;
-    out += (out ? ' ' : '') + t;
-  }
-  return out;
-}
 function rdBusy(text, err) {
   const b = $('rdBusy');
   if (!b) { if (text) rdMsg(text, !!err); return; }
@@ -1411,7 +1333,7 @@ function rdBusy(text, err) {
 async function rdCopy(id, el) {
   const h = rdHl(id);
   if (!h) return;
-  const text = await rdReadAll(h, el);
+  const text = await rdRead(h, el);
   if (!text) return;
   try { await navigator.clipboard.writeText(text); rdBusy(''); rdBubbleHide(); rdMsg('نُسخ النص'); }
   catch { rdBusy('تعذّر النسخ. افتحه فائدة وانسخه منها.', true); }
@@ -1440,7 +1362,7 @@ async function rdChatSend(el) {
       system: 'You are a patient teacher discussing a passage from an Arabic book (often Islamic and scholarly works) with its reader. Answer his question about the passage faithfully and briefly, in clear Modern Standard Arabic, plain text only (no markdown). When the passage does not settle a point, say so rather than invent; keep apart what the author says from what you add.',
       effort: 'low', maxTokens: 2000,
       schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
-      prompt: `Book: «${b.title}»${b.author ? ` by ${b.author}` : ''}.\nPassage:\n«${rdGroup(h).map((m) => m.t).join(' ')}»\n${h.x.s ? `\nYour earlier simple explanation:\n${h.x.s}\n` : ''}${prev ? `\nThe conversation so far:\n${prev}\n` : ''}\nReader's question: ${q}`,
+      prompt: `Book: «${b.title}»${b.author ? ` by ${b.author}` : ''}.\nPassage:\n«${h.t}»\n${h.x.s ? `\nYour earlier simple explanation:\n${h.x.s}\n` : ''}${prev ? `\nThe conversation so far:\n${prev}\n` : ''}\nReader's question: ${q}`,
     });
     const a = String((res && res.text) || '').trim();
     if (!a) throw new Error('empty');
@@ -1457,9 +1379,9 @@ async function rdChatSend(el) {
   }
 }
 async function rdExplain(id, way, el) {
-  const st = rdState, h = rdGroup(rdHl(id))[0], b = rdBook(); // a paragraph's explanations are kept on its first part
+  const st = rdState, h = rdHl(id), b = rdBook();
   if (!h || !b) return;
-  const text = await rdReadAll(h, el);
+  const text = await rdRead(h, el);
   if (!text || rdState !== st) return;
   if (st.ex !== h.id) st.chat = false;
   st.ex = h.id; st.exWay = way;
@@ -1553,10 +1475,10 @@ async function rdSumMake(el) {
   if (row) row.innerHTML = `<button type="button" class="primary" data-rd="sumshow" data-v="${sum.id}">افتحه في «مختصرات»</button><button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
 }
 async function rdToBenefit(id, el, lesson) {
-  const st = rdState, h = rdGroup(rdHl(id))[0], b = rdBook(); // a paragraph across pages: one benefit, at its first page
+  const st = rdState, h = rdHl(id), b = rdBook();
   if (!h || !b) return;
   // without Claude: an empty benefit at its page, his to write
-  const text = AI.on() ? await rdReadAll(h, el) : '';
+  const text = AI.on() ? await rdRead(h, el) : '';
   if (AI.on() && !text) return;
   const title = AI.on() ? await rdBenTitle(h, text, el) : '';
   if (rdState !== st) return;
@@ -1571,12 +1493,10 @@ async function rdToBenefit(id, el, lesson) {
   if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
 }
 // (v243, his words «هل تقدر تخلي الذكاء الاصطناعي يعنون الفوائد من نفسه إذا ضغطت اجعله فائدة» and «ب: نعم، وانشره مباشرة»):
-// the benefit's title. A highlight read alone has it from its reading; a paragraph across pages, or a text read before
-// v243, asks Claude once for it from the text (no picture), and keeps it so it is not paid for again.
+// the benefit's title. A highlight has it from its reading; a text read before v243 asks Claude once for it from the
+// text (no picture), and keeps it so it is not paid for again.
 async function rdBenTitle(h, text, el) {
-  const g = rdGroup(h);
-  if (g.length === 1 && h.tt) return h.tt;
-  if (g.length > 1 && h.gt) return h.gt;
+  if (h.tt) return h.tt;
   if (el) el.disabled = true;
   rdBusy('يكتب الذكاء الاصطناعي عنواناً للفائدة…');
   try {
@@ -1587,66 +1507,20 @@ async function rdBenTitle(h, text, el) {
       prompt: `Give a short Arabic title (2 to 7 words) that names the main idea of this text, as a reader would title a note of a benefit he took from it; no quotation marks, no ending punctuation.\n\n${text.slice(0, 6000)}`,
     });
     const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim().slice(0, 120);
-    if (tt) { if (g.length > 1) h.gt = tt; else h.tt = tt; save(); }
+    if (tt) { h.tt = tt; save(); }
     rdBusy('');
     return tt;
   } catch { rdBusy(''); return ''; } // no title: the benefit opens as before, his to title
   finally { if (el) el.disabled = false; }
-}
-// (v247, his words «مرتبطان ولكن لا أجد نصهما في الفائدة نفسها ولا اقدر على إضافة الثانية مستقلة» and «ج: الاثنان معاً»):
-// a part of a paragraph across pages that was linked after its benefit was made: Claude reads it and its text goes into
-// the benefit, before the text there if it comes before it, after it if after. «bi» marks a part whose text is in it.
-async function rdBenGrow(h) {
-  const b = rdBook(), g = rdGroup(h, b), f = g.length > 1 && getBenefit(g[0].ben);
-  if (!f) return;
-  const isIn = (m) => m.bi === f.id || (m.t && f.text.includes(m.t));
-  for (const m of g) if (m.bi !== f.id && isIn(m)) m.bi = f.id;
-  const miss = g.filter((m) => !isIn(m));
-  if (!miss.length) return;
-  if (!AI.on()) { rdMsg('ارتبط التظليل بفائدة ما قبله. أضف نصه إليها بيدك من «افتح فائدته».', true); return; }
-  for (const m of miss) {
-    const t = await rdRead(m, null, (x, err) => { if (x) rdMsg(err ? x : 'يقرأ الذكاء الاصطناعي الجزء المرتبط ليضيفه إلى فائدته…', !!err); });
-    if (!t) return;
-    const first = g.findIndex((x) => x !== m && isIn(x)), before = g.indexOf(m) < first;
-    const cur = f.text.trim();
-    f.text = !cur ? t : before ? `${t} ${cur}` : `${cur} ${t}`;
-    m.bi = f.id;
-  }
-  save();
-  rdMsg(`أُضيف نص ${miss.length > 1 ? 'الأجزاء المرتبطة' : 'الجزء المرتبط'} إلى فائدته.`);
-}
-// the 💡 or «افتح فائدته»: a benefit of a paragraph across pages takes in the text of a part linked after it, then opens
-async function rdOpenBen(id) {
-  const b = rdBook(), h = b && b.hl.find((x) => x.ben === id && x.g);
-  if (h) await rdBenGrow(h);
-  openLib('benefit', id);
-}
-// «✂️ افصله»: a part linked to the paragraph before or after it stands alone: its text leaves the benefit (if there as it
-// was read), it has no benefit, and it is not linked again by itself (ng); what is left of the paragraph stays linked
-function rdSplit(id) {
-  const b = rdBook(), h = rdHl(id), g = rdGroup(h, b);
-  if (!h || g.length < 2) return;
-  const f = h.ben && getBenefit(h.ben);
-  if (f && h.t && f.text.includes(h.t)) f.text = f.text.replace(h.t, '').replace(/[ \t]{2,}/g, ' ').trim();
-  const rest = g.filter((m) => m !== h);
-  h.g = ''; h.ben = ''; h.x = {}; h.ng = 1; delete h.bi; delete h.gt;
-  if (rest.length === 1) { rest[0].g = ''; delete rest[0].gt; }
-  else delete rest[0].gt;
-  save();
-  for (const p of new Set(g.map((m) => m.p))) rdPaintHl(p);
-  rdHeadShow(); rdPanelShow();
-  rdBubble(h.id);
-  rdMsg('فُصل: صار تظليلاً مستقلاً، وتجعله فائدة من «انقله فائدة».');
 }
 // called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines
 function rdLinked(link, benId) {
   const b = getBook(link.book);
   const h = b && b.hl.find((x) => x.id === link.h);
   if (!h || !getBenefit(benId)) return;
-  const g = rdGroup(h, b);
-  for (const m of g) { m.ben = benId; m.bi = benId; } // their text went into it
+  h.ben = benId;
   save();
-  if (rdState && rdState.id === b.id) { rdState.sel = ''; for (const m of g) rdPaintHl(m.p); rdHeadShow(); rdPanelShow(); }
+  if (rdState && rdState.id === b.id) { rdState.sel = ''; rdPaintHl(h.p); rdHeadShow(); rdPanelShow(); }
 }
 
 // ---------- the benefits of the page on the screen (beside it on a tablet or an open Fold, over it on a phone) ----------
