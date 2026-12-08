@@ -2976,7 +2976,34 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view:not(.rd-focus) .rd-fbar .rd-fonly { display: none; }
 .rd-fbar .wr-tm.on { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--card); }
 .rd-view:not(.rd-focus) .rd-fbar { opacity: 1; }
-.rd-view.rd-focus .rd-head, .rd-view.rd-focus .rd-tools, .rd-view.rd-focus .rd-panel, .rd-view.rd-focus .rd-ask { display: none !important; }
+.rd-view.rd-focus .rd-head, .rd-view.rd-focus .rd-tools, .rd-view.rd-focus .rd-panel { display: none !important; }
+/* (v251) the tools in the head; and in «تركيز» one round button with its panel (the timer bar goes there) */
+.rd-head { flex-wrap: wrap; row-gap: 6px; }
+.rd-hd2 { display: flex; align-items: center; gap: 6px; flex: none; }
+.rd-hd2 .rd-pgbtn { display: flex; align-items: center; gap: 4px; }
+.rd-hd2 .rd-pgbtn i { font-style: normal; }
+.rd-head .rd-pgbtn[aria-pressed="true"] { background: #fff; color: var(--accent); font-weight: 700; }
+.rd-hd2 .rd-dots { gap: 4px; margin-inline-start: 2px; }
+.rd-hd2 .rd-dots u { width: 15px; height: 15px; border-color: rgba(255,255,255,.4); }
+.rd-hd2 .rd-dots u.on { border-color: var(--accent); box-shadow: 0 0 0 1px #fff; }
+@media (max-width: 600px) { .rd-hd2 { flex-basis: 100%; justify-content: space-between; gap: 4px; } .rd-hd2 .rd-pgbtn { padding: 6px 8px; } }
+.rd-ffab, .rd-fpanel { display: none; }
+.rd-view.rd-focus .rd-fbar { display: none; }
+.rd-view.rd-focus .rd-ffab { display: grid; place-items: center; position: absolute; z-index: 7; inset-inline-end: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: 50px; height: 50px; border-radius: 50%; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 1.35rem; box-shadow: 0 4px 14px rgba(0,0,0,.28); opacity: .9; }
+.rd-ffab small { position: absolute; top: -8px; inset-inline-start: -6px; background: #fff; color: var(--accent); font-size: .72rem; border-radius: 9px; padding: 1px 6px; box-shadow: 0 1px 4px rgba(0,0,0,.2); font-weight: 700; white-space: nowrap; }
+.rd-ffab small[hidden] { display: none; }
+.rd-view.rd-focus .rd-fpanel:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; position: absolute; z-index: 7; inset-inline-end: 14px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); width: min(300px, calc(100% - 28px)); padding: 12px; border-radius: 18px; background: var(--card); color: var(--fg); box-shadow: 0 12px 32px rgba(0,0,0,.3); }
+.rd-fpanel > button { display: grid; justify-items: center; align-content: center; gap: 4px; border: 0; border-radius: 14px; background: var(--accent-soft); color: var(--fg); font: inherit; font-size: .95rem; padding: 12px 6px; }
+.rd-fpanel > button i { font-style: normal; font-size: 1.45rem; }
+.rd-fpanel > button small { color: var(--muted); font-size: .78rem; }
+.rd-fpanel > button small:empty { display: none; }
+.rd-fpanel > button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 700; }
+.rd-fpanel > .rd-fwide { grid-column: 1 / -1; grid-auto-flow: column; justify-content: center; gap: 10px; }
+.rd-fpanel .rd-dots u { width: 20px; height: 20px; border-color: rgba(0,0,0,.12); }
+.rd-fpanel button[aria-pressed="true"] .rd-dots u { border-color: rgba(255,255,255,.5); }
+.rd-fpanel .rd-dots u.on { border-color: var(--fg); box-shadow: 0 0 0 2px var(--card); }
+.rd-fpanel button[aria-pressed="true"] .rd-dots u.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.rd-view.rd-focus .rd-tmpop { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 .rd-view.rd-focus .rd-pages { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
 .rd-tmpop { position: absolute; inset-inline-end: 10px; bottom: calc(56px + env(safe-area-inset-bottom, 0px)); z-index: 7; }
 .rd-tmpop[hidden] { display: none; }

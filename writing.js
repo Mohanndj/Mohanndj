@@ -2135,6 +2135,9 @@ function wrTmShow() {
     btn.classList.toggle('on', !!wrTmS);
     const p = $(pid); if (p && !p.hidden && !p.contains(document.activeElement)) p.innerHTML = pid === 'rdTmPop' ? wrTmPopHTML().replace(/data-wtm=/g, 'data-rd="tm" data-v=').replace('id="wrTmMin"', 'id="rdTmMin"') : wrTmPopHTML();
   }
+  const ft = wrTmS ? `${wrTmS.end ? '' : '⏸ '}${wrMMSS(wrTmLeft())}` : ''; // (v251) the time on the reader's focus button and in its panel
+  if ($('rdFTm')) { $('rdFTm').textContent = ft; $('rdFTm').hidden = !ft; }
+  if ($('rdFTm2')) $('rdFTm2').textContent = ft ? `باقٍ ${ft}` : '';
   clearInterval(wrTmI);
   if (wrTmS && wrTmS.end) wrTmI = setInterval(wrTmShow, 1000);
 }

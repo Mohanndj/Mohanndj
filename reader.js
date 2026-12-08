@@ -70,7 +70,13 @@ function normalizeSum(x) {
   return { id: String(x.id), from: Math.max(1, Math.round(Number(x.from) || 1)), to: Math.max(1, Math.round(Number(x.to) || 1)), n: Math.max(0, Math.round(Number(x.n) || 0)), text: rdSumText(x.text), at: Number(x.at) || Date.now(), ed: Number(x.ed) || 0, ...(wr ? { wr } : {}) };
 }
 const rdSumRange = (x) => `من صفحة ${x.from} إلى صفحة ${x.to}`;
-const RD_COLORS = [['y', '#fde047', 'أصفر'], ['g', '#86efac', 'أخضر'], ['p', '#f9a8d4', 'وردي'], ['b', '#93c5fd', 'أزرق']];
+const RD_COLORS = [['y', '#fde047', 'أصفر'], ['g', '#86efac', 'أخضر'], ['p', '#f9a8d4', 'وردي'], ['b', '#93c5fd', 'أزرق'], ['s', '#b9c1cc', 'رمادي']]; // (v251) grey: what «📝 مختصر» takes, and only it
+// (v251, his words «ضع امسح وظلل واسأل وركز بشكل ظاهر في الشريط العلوي وفي التركيز ضع أيقونة واحدة…»): the same buttons in the head and in
+// the focus panel; «ظلّل» carries the colours
+function rdToolBtns(cls, wide) {
+  const c = cls ? ` class="${cls}"` : '';
+  return `<button type="button"${cls || wide ? ` class="${[cls, wide ? 'rd-fwide' : ''].filter(Boolean).join(' ')}"` : ''} data-rd="mode" data-v="hl" aria-pressed="false"><i>🖍</i> ظلّل<span class="rd-dots">${RD_COLORS.map(([k, col, n]) => `<u data-rd="color" data-v="${k}" style="background:${col}" aria-label="${esc(n)}"></u>`).join('')}</span></button><button type="button"${c} data-rd="mode" data-v="erase" aria-pressed="false"><i>🧽</i> امسح</button><button type="button"${c} data-rd="ask" aria-pressed="false"><i>✨</i> اسأل</button>`;
+}
 const rdColor = (k) => (RD_COLORS.find(([x]) => x === k) || RD_COLORS[0])[1];
 
 let rdState = null;
@@ -140,7 +146,7 @@ document.addEventListener('click', (e) => {
     RdFiles.del(v).catch(() => {}).then(() => rdFillRow(v));
     return;
   }
-  if (rdState) { if (a !== 'menu' && el.closest('#rdTools')) rdMenu(false); rdAction(a, el, e); }
+  if (rdState) { if (a !== 'menu' && el.closest('#rdTools')) rdMenu(false); if (a !== 'color' && el.closest('#rdFPanel')) rdFPanel(false); rdAction(a, el, e); }
 });
 
 // ---------- «المكتبة» (v221): every book in «الكتب» that has its PDF on this device ----------
@@ -269,18 +275,13 @@ function rdDialog() {
       <button type="button" class="rd-pgbtn" data-rd="sumpop" aria-label="مختصر">📝<span class="rd-sumtx"> مختصر</span></button>
       <button type="button" class="rd-pgbtn" data-rd="pgpop" id="rdPgBtn"></button>
       <button type="button" class="rd-benbtn" data-rd="panel" id="rdBenBtn" aria-label="فوائد هذه الصفحة"></button>
-      <button type="button" class="rd-pgbtn" data-rd="menu" id="rdMenuBtn" aria-label="الأدوات" aria-expanded="false">☰<span class="rd-sumtx"> الأدوات</span></button>
+      <span class="rd-hd2">${rdToolBtns('rd-pgbtn')}<button type="button" class="rd-pgbtn" data-rd="focus"><i>🎯</i> تركيز</button><button type="button" class="rd-pgbtn" data-rd="menu" id="rdMenuBtn" aria-label="الأدوات" aria-expanded="false">☰</button></span>
     </div>
     <div class="rd-main">
       <div class="rd-col" id="rdCol">
       <div class="rd-scroll" id="rdScroll"><div class="rd-pages" id="rdPages"></div></div>
     <div class="rd-tools" id="rdTools" hidden>
-      <button type="button" data-rd="mode" data-v="hl"><i>🖍</i>ظلّل<span class="rd-dots">${RD_COLORS.map(([k, c]) => `<u data-rd="color" data-v="${k}" style="background:${c}" aria-label="${esc(RD_COLORS.find(([x]) => x === k)[2])}"></u>`).join('')}</span></button>
-      <button type="button" data-rd="mode" data-v="erase"><i>🧽</i>امسح</button>
-      <hr>
-      <button type="button" data-rd="ask" aria-pressed="false"><i>✨</i>اسأل</button>
       <button type="button" data-rd="themes"><i>🎨</i>الألوان</button>
-      <button type="button" data-rd="focus"><i>🎯</i>تركيز</button>
       <button type="button" data-rd="rem"><i>🔔</i>تذكير</button>
       <button type="button" data-rd="idea"><i>💡</i>فكرة</button>
     </div>
@@ -289,6 +290,8 @@ function rdDialog() {
     <div class="rd-bubble" id="rdBubble" hidden></div>
     <div class="rd-during" id="rdDuring" hidden></div>
     <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm rd-fonly" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm rd-fonly" data-rd="idea">💡 فكرة</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm rd-fonly" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
+    <button type="button" class="rd-ffab" id="rdFFab" data-rd="fpanel" aria-expanded="false" aria-label="أدوات التركيز"><b>☰</b><small id="rdFTm" hidden></small></button>
+    <div class="rd-fpanel" id="rdFPanel" hidden>${rdToolBtns('', true)}<button type="button" data-rd="tmpop"><i>⏱</i>مؤقت<small id="rdFTm2"></small></button><button type="button" data-rd="rem"><i>🔔</i>تذكير</button><button type="button" data-rd="idea"><i>💡</i>فكرة</button><button type="button" data-rd="focusx"><i>✕</i>اخرج</button></div>
     <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
@@ -339,8 +342,8 @@ async function rdOpen(id) {
   rdWarmSet(rdKeep('mahami-rdwarm') || '0');
   d.classList.remove('rd-focus', 'rd-ask-on');
   $('rdAsk').hidden = true; $('rdTmPop').hidden = true;
-  rdMenu(false); rdPenBar(false);
-  for (const btn of document.querySelectorAll('#rdTools [data-rd="ask"]')) btn.setAttribute('aria-pressed', 'false');
+  rdMenu(false); rdFPanel(false); rdPenBar(false);
+  for (const btn of document.querySelectorAll('#rdView [data-rd="ask"]')) btn.setAttribute('aria-pressed', 'false');
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   try {
     const lib = await rdLib();
@@ -389,6 +392,7 @@ function rdClose(fromDialog) {
 }
 function rdPopsClose() {
   if ($('rdTools') && !$('rdTools').hidden) { rdMenu(false); return true; }
+  if ($('rdFPanel') && !$('rdFPanel').hidden) { rdFPanel(false); return true; }
   if ($('rdPenBar') && !$('rdPenBar').hidden) { rdPenBar(false); return true; }
   if ($('rdTmPop') && !$('rdTmPop').hidden) { $('rdTmPop').hidden = true; return true; }
   if (rdPopReq()) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return true; }
@@ -583,17 +587,16 @@ function rdHeadShow() {
 // ---------- the tools ----------
 function rdModeShow() {
   const st = rdState;
-  for (const btn of document.querySelectorAll('#rdTools [data-rd="mode"]')) btn.setAttribute('aria-pressed', String(btn.dataset.v === st.mode));
-  for (const u of document.querySelectorAll('#rdTools u[data-rd="color"]')) u.classList.toggle('on', u.dataset.v === st.color);
+  for (const btn of document.querySelectorAll('#rdView [data-rd="mode"]')) btn.setAttribute('aria-pressed', String(btn.dataset.v === st.mode));
+  for (const u of document.querySelectorAll('#rdView u[data-rd="color"]')) u.classList.toggle('on', u.dataset.v === st.color);
   $('rdView').dataset.mode = st.mode;
-  const mb = $('rdMenuBtn'); // the eraser on: the tools' button says so, the menu being closed
-  if (mb) { mb.classList.toggle('on', st.mode === 'erase'); mb.firstChild.textContent = st.mode === 'erase' ? '🧽' : '☰'; }
 }
 function rdAction(a, el, e) {
   const st = rdState;
   if (rdPopReq() && a !== 'presave' && a !== 'postsave' && a !== 'prenot' && !(el && el.closest && el.closest('#rdPop'))) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return; }
   if (a === 'close') { rdClose(); return; }
   if (a === 'menu') { rdMenu(); return; }
+  if (a === 'fpanel') { rdFPanel(); return; }
   if (a === 'sync') { rdSync(); return; }
   if (a === 'pen') { rdPenSet(el.dataset.k, el.dataset.v); return; }
   if (a === 'color') { e.stopPropagation(); st.color = el.dataset.v; rdKeep('mahami-rdcolor', st.color); st.mode = 'hl'; rdModeShow(); return; }
@@ -724,6 +727,7 @@ function rdDown(e) {
   if (!st || !st.doc) return;
   st.tap = null;
   if (!$('rdTools').hidden) rdMenu(false);
+  if (!$('rdFPanel').hidden) rdFPanel(false); // (v251) a tap on the page hides the focus tools
   const pg = e.target.closest('.rd-pg');
   // (v231, his words «أريدها للتابليت فقط ولا أريد أن ينقلها الذكاء نصا»): on a tablet the pen writes, with no button
   if (e.pointerType === 'pen' && rdPenOn()) { if (pg) rdInkDown(e, pg); return; }
@@ -1425,13 +1429,13 @@ async function rdExplain(id, way, el) {
   }
 }
 // «📝 مختصر»: from page … to page … (the book's numbers), the yellow highlights there, read one by one
-const rdSumHls = (b, a, z) => b.hl.filter((h) => h.c === 'y' && h.p >= a && h.p <= z).sort((x, y) => x.p - y.p || x.r[0][1] - y.r[0][1]);
+const rdSumHls = (b, a, z) => b.hl.filter((h) => h.c === 's' && h.p >= a && h.p <= z).sort((x, y) => x.p - y.p || x.r[0][1] - y.r[0][1]);
 function rdSumPop() {
   const st = rdState, b = rdBook();
   const bp = rdBookPage(b, st.cur) || st.cur;
   const pop = $('rdPop');
   pop.className = 'rd-pop rd-ex';
-  pop.innerHTML = `<b class="rd-ex-h">📝 مختصر من تظليلك الأصفر</b>
+  pop.innerHTML = `<b class="rd-ex-h">📝 مختصر من تظليلك الرمادي</b>
     <span class="rd-inrow"><label class="field"><span>من صفحة</span><input type="number" id="rdSumA" inputmode="numeric" min="1" value="${bp}"></label><label class="field"><span>إلى صفحة</span><input type="number" id="rdSumZ" inputmode="numeric" min="1" value="${bp}"></label></span>
     <p class="note-text" id="rdSumN"></p>
     <div class="rd-ex-a" id="rdSumMsg"></div>
@@ -1440,7 +1444,7 @@ function rdSumPop() {
   const count = () => {
     const off = b.rdOff || 0, a = parseInt(num($('rdSumA').value), 10), z = parseInt(num($('rdSumZ').value), 10);
     const n = a > 0 && z >= a ? rdSumHls(b, a + off, z + off).length : 0;
-    $('rdSumN').textContent = !(a > 0 && z >= a) ? 'اكتب صفحتين، والأولى قبل الثانية.' : n ? `فيها ${plural(n, 'تظليل أصفر واحد', 'تظليلان أصفران', 'تظليلات صفراء', 'تظليلاً أصفر')}.` : 'لا تظليل أصفر في هذه الصفحات.';
+    $('rdSumN').textContent = !(a > 0 && z >= a) ? 'اكتب صفحتين، والأولى قبل الثانية.' : n ? `فيها ${plural(n, 'تظليل رمادي واحد', 'تظليلان رماديان', 'تظليلات رمادية', 'تظليلاً رمادياً')}.` : 'لا تظليل رمادي في هذه الصفحات.';
   };
   $('rdSumA').addEventListener('input', count); $('rdSumZ').addEventListener('input', count);
   count();
@@ -1452,7 +1456,7 @@ async function rdSumMake(el) {
   const msg = (t, err) => { const m = $('rdSumMsg'); if (m) m.innerHTML = t ? `<p class="${err ? 'rd-err' : 'rd-wait-in'}">${err ? '' : '<span class="spin"></span> '}${esc(t)}</p>` : ''; };
   if (!(a > 0 && z >= a)) { msg('اكتب صفحتين، والأولى قبل الثانية.', true); return; }
   const hls = rdSumHls(b, a + off, z + off);
-  if (!hls.length) { msg('لا تظليل أصفر في هذه الصفحات.', true); return; }
+  if (!hls.length) { msg('لا تظليل رمادي في هذه الصفحات.', true); return; }
   if (hls.some((h) => !h.t) && !AI.on()) { msg('ليقرأ الذكاء الاصطناعي ما ظلّلته أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».', true); return; }
   el.disabled = true;
   const parts = [];
@@ -1590,7 +1594,7 @@ function rdAskToggle(on) {
   box.hidden = on === undefined ? !box.hidden : !on;
   $('rdView').classList.toggle('rd-ask-on', !box.hidden);
   if (!box.hidden) { rdBubbleHide(); rdAskShow(); }
-  for (const btn of document.querySelectorAll('#rdTools [data-rd="ask"]')) btn.setAttribute('aria-pressed', String(!box.hidden));
+  for (const btn of document.querySelectorAll('#rdView [data-rd="ask"]')) btn.setAttribute('aria-pressed', String(!box.hidden));
 }
 function rdAskShow(keepIn) {
   const st = rdState, b = rdBook(), box = $('rdAsk');
@@ -1755,6 +1759,7 @@ function rdFocus(on) {
   if (!d || !rdState) return;
   rdState.focus = on;
   d.classList.toggle('rd-focus', on);
+  rdFPanel(false);
   rdBubbleHide();
   rdPopHide();
   $('rdTmPop').hidden = true;
@@ -2002,6 +2007,15 @@ function rdMenu(on) {
   if (on) { rdBubbleHide(); rdPopHide(); $('rdTmPop').hidden = true; }
   m.hidden = !on;
   if (btn) btn.setAttribute('aria-expanded', String(on));
+}
+// (v251) «تركيز»: one round button; it shows the tools in a panel, and a tap on the page hides them
+function rdFPanel(on) {
+  const m = $('rdFPanel'), btn = $('rdFFab');
+  if (!m) return;
+  if (on === undefined) on = m.hidden;
+  if (on) { rdBubbleHide(); rdPopHide(); $('rdTmPop').hidden = true; }
+  m.hidden = !on;
+  if (btn) { btn.setAttribute('aria-expanded', String(on)); btn.firstChild.textContent = on ? '✕' : '☰'; }
 }
 
 // ---------- «⟳ زامن» (v231, his words «زرًا للمزامنة في أعلى الكتاب ليتيسر الانتقال لجهاز آخر والإكمال منه أثناء جلستي القرائية») ----------
