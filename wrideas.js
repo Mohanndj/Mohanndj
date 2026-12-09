@@ -13,7 +13,7 @@ wrUi.ideas = false;
 
 function normalizeWrIdea(x) {
   return {
-    id: x.id || uid(), kind: WR_KINDS[x.kind] ? x.kind : 'book', title: String(x.title || ''), text: String(x.text || ''), book: String(x.book || ''),
+    id: x.id || uid(), kind: WR_KINDS[x.kind] ? x.kind : 'book', title: String(x.title || ''), text: String(x.text || ''), book: String(x.book || ''), ...(x.ben ? { ben: String(x.ben) } : {}), // (v256) a benefit's own idea
     done: /^\d{4}-\d{2}-\d{2}$/.test(x.done || '') ? x.done : '', created: x.created || Date.now(), updated: x.updated || x.created || Date.now(),
   };
 }

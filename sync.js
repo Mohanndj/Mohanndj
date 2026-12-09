@@ -382,8 +382,7 @@ const Sync = (() => {
       const tag = res.headers.get('etag') || '';
       if (!tag) { noTag = true; return; } // (no ETag: never a full download every 5 seconds)
       const g = await res.json();
-      etag = tag;
-      if (!busy) await syncNow(g);
+      if (!busy && await syncNow(g)) etag = tag; // (only once what came is in: else the next check downloads it again)
     } catch { /* the usual sync shows what went wrong */ } finally { peeking = false; }
   }
   setInterval(() => { if (document.visibilityState === 'visible' && reading()) peek(); }, 5000);
