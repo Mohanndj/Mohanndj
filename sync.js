@@ -24,7 +24,7 @@ const Sync = (() => {
     try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch {}
   }
 
-  async function gh(path, opts = {}) {
+  async function ghRes(path, opts = {}, extra = {}) {
     const res = await fetch(API + path, {
       ...opts,
       cache: 'no-store',
@@ -33,12 +33,18 @@ const Sync = (() => {
         'X-GitHub-Api-Version': '2022-11-28',
         Authorization: `Bearer ${cfg.token}`,
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+        ...extra,
       },
     });
+    if (res.status === 304) return res; // (v256) the light check: nothing changed
     if (res.status === 401) throw new Error('auth');
     if (res.status === 403 || res.status === 429) throw new Error(res.headers.get('x-ratelimit-remaining') === '0' ? 'ratelimit' : 'forbidden');
     if (res.status === 404) throw new Error('notfound');
     if (!res.ok) throw new Error('http' + res.status);
+    return res;
+  }
+  async function gh(path, opts = {}) {
+    const res = await ghRes(path, opts);
     return res.status === 204 ? null : res.json();
   }
 
@@ -198,15 +204,22 @@ const Sync = (() => {
   }
 
   // ---------- gist ----------
-  async function readGist() {
-    const g = await gh(`/gists/${cfg.gistId}`);
+  // (v256) the gist's ETag as last read or written here: a check with it is answered «not changed» (304), nearly empty
+  // and not counted against GitHub's hourly limit
+  let etag = '';
+  async function readGist(pre) {
+    let g = pre;
+    if (!g) { const res = await ghRes(`/gists/${cfg.gistId}`); etag = res.headers.get('etag') || ''; g = await res.json(); }
     const f = g.files && g.files[FILE];
     if (!f) return null;
     let text = f.content;
     if (f.truncated) text = await (await fetch(f.raw_url, { cache: 'no-store' })).text();
     return text ? JSON.parse(text) : null;
   }
-  const writeGist = (data) => gh(`/gists/${cfg.gistId}`, { method: 'PATCH', body: JSON.stringify({ files: { [FILE]: { content: JSON.stringify(data) } } }) });
+  async function writeGist(data) {
+    const res = await ghRes(`/gists/${cfg.gistId}`, { method: 'PATCH', body: JSON.stringify({ files: { [FILE]: { content: JSON.stringify(data) } } }) });
+    etag = res.headers.get('etag') || ''; // (if it is not the one a read gives, the next check downloads once and finds nothing new)
+  }
 
   async function findOrCreateGist() {
     for (let page = 1; page <= 5; page++) {
@@ -242,17 +255,17 @@ const Sync = (() => {
     try { localStorage.removeItem(KEY); } catch {}
   }
 
-  async function syncNow() {
+  async function syncNow(pre) {
     if (!cfg.token || !cfg.gistId || busy) return false;
     if (!navigator.onLine) { lastError = 'offline'; refreshStatus(); return false; }
     busy = true;
     refreshStatus();
     try {
-      const remote = await readGist();
+      const remote = await readGist(pre && pre.files ? pre : null);
       const local = snapshot();
       const merged = remote ? merge(cfg.base, local, remote) : local;
       const localChanged = !same(stripTime(merged), stripTime(local));
-      if (localChanged) { apply(merged); render(); }
+      if (localChanged) { apply(merged); render(); document.dispatchEvent(new Event('wai-synced')); } // (v256: the reader and an open benefit follow)
       if (!remote || !same(stripTime(merged), stripTime(remote))) await writeGist(merged);
       // a copy of its own: what was applied shares its inner objects (a goal's ticks, the categories) with S, so an edit
       // made here afterwards changed the base too, and the next sync took it for unchanged and let the cloud's old copy win
@@ -350,6 +363,30 @@ const Sync = (() => {
     if (e.target.id === 'syncAuto') { cfg.auto = e.target.checked; store(); if (cfg.auto) schedule(); }
   });
   window.addEventListener('online', () => { lastError = ''; schedule(); });
+
+  // (v256) his words: «أكتب من جهازي الصغير تعليقا على الفوائد التي أضيفها بشكل لحظي في التابليت», «كل 5 ثواني»
+  // «بالقيود التي ذكرت»، and «تحصر المزامنة كل 5 ثواني بالكتاب وما يتعلق به… ما يدخل ضمن العملية القرائية»:
+  // every 5 seconds, while the app is on the screen and he is reading (the books, benefits or library page, the reader,
+  // or a book or benefit open), a light check asks the cloud whether anything changed; only then the usual sync runs.
+  const READ_TABS = ['books', 'benefits', 'library'];
+  const reading = () => (typeof ui !== 'undefined' && READ_TABS.includes(ui.tab))
+    || (typeof rdState !== 'undefined' && !!rdState)
+    || (typeof ldraft !== 'undefined' && !!ldraft && (ldraft.kind === 'book' || ldraft.kind === 'benefit') && typeof lsheet === 'function' && lsheet().open);
+  let peeking = false, noTag = false;
+  async function peek() {
+    if (peeking || busy || noTag || !cfg.token || !cfg.gistId || cfg.auto === false || !cfg.lastSync || !navigator.onLine) return;
+    peeking = true;
+    try {
+      const res = await ghRes(`/gists/${cfg.gistId}`, {}, etag ? { 'If-None-Match': etag } : {});
+      if (res.status === 304) return;
+      const tag = res.headers.get('etag') || '';
+      if (!tag) { noTag = true; return; } // (no ETag: never a full download every 5 seconds)
+      const g = await res.json();
+      etag = tag;
+      if (!busy) await syncNow(g);
+    } catch { /* the usual sync shows what went wrong */ } finally { peeking = false; }
+  }
+  setInterval(() => { if (document.visibilityState === 'visible' && reading()) peek(); }, 5000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cfg.token) setTimeout(syncNow, 500); });
 
   return {

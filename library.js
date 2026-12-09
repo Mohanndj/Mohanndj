@@ -463,7 +463,12 @@ function openLib(kind, id, preset = {}) {
     </div>`;
   libArmed = false;
   updateBookEnd();
-  if (kind === 'benefit') bvRender();
+  if (kind === 'benefit') {
+    bvRender();
+    // (v256) what each box showed when it opened (read as saving reads it, once the digits are drawn): a box he did not
+    // touch keeps, on saving, what a sync brought from his other device meanwhile, instead of writing back the old
+    if (id) setTimeout(() => { if (ldraft && ldraft.kind === 'benefit' && ldraft.id === id) ldraft.orig = benBoxes(); }, 0);
+  }
   if (kind === 'book' && id) rdFillRow(id); // (v219) its file to read in the app
   const d = lsheet();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
@@ -568,12 +573,16 @@ function saveLib() {
     const old = getBenefit(id);
     // a recording removed in the sheet leaves the phone too
     if (old) for (const x of old.voices || []) if (!voices.some((y) => y.id === x.id)) Media.del(x.mediaId).catch(() => {});
-    const f = normalizeBenefit({ ...(old || {}), id, title: title || (voices.length && !text ? 'فائدة مسجّلة بالصوت' : ''), text, lesson, page: v('lPage'), bookId: book ? book.id : '', book: bookName, voices, cats: ldraft.cats || (old ? old.cats : []) });
+    const o = old && ldraft.orig, now = o && benBoxes(), same = (k) => !!o && now[k] === o[k]; // (v256)
+    const f = normalizeBenefit({ ...(old || {}), id, title: same('lTitle') ? old.title : title || (voices.length && !text ? 'فائدة مسجّلة بالصوت' : ''), text: same('lText') ? old.text : text, lesson: same('lLesson') ? old.lesson : lesson, page: same('lPage') ? old.page : v('lPage'), ...(same('lBook') ? {} : { bookId: book ? book.id : '', book: bookName }), voices, cats: ldraft.cats || (old ? old.cats : []) });
     if (old) Object.assign(old, f); else S.benefits.push(f);
   }
   save();
   return true;
 }
+
+// (v256) the benefit sheet's boxes, as saving reads them
+const benBoxes = () => Object.fromEntries(['lBook', 'lPage', 'lTitle', 'lText', 'lLesson'].map((k) => [k, $(k) ? $(k).value.trim() : '']));
 
 function deleteLib() {
   const { kind, id } = ldraft;

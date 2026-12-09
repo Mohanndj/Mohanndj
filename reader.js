@@ -2161,6 +2161,18 @@ async function rdSync(auto) {
   }
 }
 
+// (v256) a sync that brought something (the 5-second check while reading) repaints what came, without moving his page;
+// a finger or the pen still drawing waits for it to lift
+let rdSyncedT = 0;
+document.addEventListener('wai-synced', function rdOnSynced() {
+  const st = rdState;
+  clearTimeout(rdSyncedT);
+  if (!st || !st.n || !rdBook()) return;
+  if (st.stroke || st.ink || st.pinch || st.hold || st.hand || (st.ptrs && st.ptrs.size)) { rdSyncedT = setTimeout(rdOnSynced, 600); return; }
+  for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
+  rdHeadShow(); rdPanelShow();
+});
+
 // ---------- the pen (v231): on a tablet it writes on the page, as on paper, with no button; the finger still scrolls and highlights ----------
 const rdPenOn = () => Math.min(innerWidth, innerHeight) >= 600;
 const rdInkRecent = () => !!rdState && Date.now() - (rdState.inkAt || 0) < 700; // the palm resting between words
