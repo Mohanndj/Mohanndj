@@ -2977,6 +2977,11 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view[data-th="k"] .rd-pg canvas { filter: invert(1) hue-rotate(180deg) brightness(.72); }
 .rd-view[data-th="k"] .rd-hl, .rd-view[data-th="k"] .rd-live { mix-blend-mode: normal; opacity: .3; }
 .rd-view[data-th="k"] .rd-pn { color: #4b5563; }
+/* v258: black ink shows white on the black page (saved black, so a white page shows it black again) */
+.rd-view[data-th="k"] .rd-ink path[stroke="#111111"] { stroke: #f2f2f2; }
+.rd-view[data-th="k"] .rd-ink path.ik-f[style*="#111111"], .rd-view[data-th="k"] .rd-ink path.ik-f[style*="rgb(17, 17, 17)"] { fill: #f2f2f2 !important; }
+.rd-view[data-th="k"] .rd-pc[data-v="k"] { background: #f2f2f2 !important; }
+.rd-view[data-th="k"] .rd-pw b[style*="#111111"] { background: #f2f2f2 !important; }
 /* «الطبقة الدافئة» (v238): over the whole reader, never catching a touch */
 .rd-warm { position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; background: #ffa94d; mix-blend-mode: multiply; opacity: 0; }
 .rd-view[data-warm="1"] .rd-warm { opacity: .14; }

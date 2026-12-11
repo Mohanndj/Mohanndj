@@ -647,7 +647,7 @@ function rdAction(a, el, e) {
   if (a === 'idea') { rdBubbleHide(); $('rdTmPop').hidden = true; rdIdeaPop(); return; }
   if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
   if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
-  if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdThemePop(); return; }
+  if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdPenTheme(el.dataset.v); rdThemePop(); return; }
   if (a === 'warm') { rdKeep('mahami-rdwarm', el.dataset.v); rdWarmSet(el.dataset.v); rdThemePop(); return; }
   if (a === 'focus') { rdFocus(true); return; }
   if (a === 'focusx') { rdFocus(false); return; }
@@ -2183,7 +2183,7 @@ const rdInkColor = (k) => (RD_INK.find(([x]) => x === k) || RD_INK[0])[1];
 function rdPenPref() {
   let o = {};
   try { o = JSON.parse(rdKeep('mahami-rdpen') || '{}') || {}; } catch {}
-  return { t: RD_PENS.some(([k]) => k === o.t) ? o.t : 'p', c0: RD_INK.some(([k]) => k === o.c0) ? o.c0 : '', c: RD_INK.some(([k]) => k === o.c) ? o.c : 'r', w: RD_INKW.includes(o.w) ? o.w : RD_INKW[1] };
+  return { t: RD_PENS.some(([k]) => k === o.t) ? o.t : 'p', c0: RD_INK.some(([k]) => k === o.c0) ? o.c0 : '', c: RD_INK.some(([k]) => k === o.c) ? o.c : 'r', cb: RD_INK.some(([k]) => k === o.cb) ? o.cb : '', w: RD_INKW.includes(o.w) ? o.w : RD_INKW[1] };
 }
 // how each kind draws: its width beside the chosen one, and how it shows
 const rdPenW = (t, w) => (t === 'h' ? w * 6 : t === 'c' ? w * 0.6 : w);
@@ -2417,6 +2417,18 @@ function rdPenBar(on) {
   bar.hidden = false;
   rdPenBar.t = setTimeout(() => { if (rdState && rdState.ink) rdPenBar(true); else bar.hidden = true; }, 6000);
 }
+// the black page (v258, his choice «أ»): black ink shows white there (CSS), and choosing it turns the pen black, so it writes white;
+// leaving it gives the pen its colour back. The saved ink stays black, so it shows on a white page again.
+function rdPenTheme(th) {
+  const st = rdState;
+  if (!st) return;
+  const pen = st.pen || (st.pen = rdPenPref()), key = pen.t === 'h' ? 'c0' : 'c';
+  if (th === 'k' && pen[key] !== 'k') { pen.cb = pen[key] || 'r'; pen[key] = 'k'; }
+  else if (th !== 'k' && pen.cb) { if (pen[key] === 'k') pen[key] = pen.cb; pen.cb = ''; }
+  else return;
+  rdKeep('mahami-rdpen', JSON.stringify(pen));
+  if ($('rdPenBar') && !$('rdPenBar').hidden) rdPenBar(true);
+}
 function rdPenSet(k, v) {
   const st = rdState, pen = st.pen || (st.pen = rdPenPref());
   if (k === 'x') { rdPenBar(false); return; }
@@ -2427,7 +2439,7 @@ function rdPenSet(k, v) {
     else if (pen.t === 'h' && v !== 'h') { pen.c = pen.c0 && pen.c0 !== 'y' ? pen.c0 : 'r'; }
     pen.t = v;
   }
-  if (k === 'c' && RD_INK.some(([x]) => x === v)) pen.c = v;
+  if (k === 'c' && RD_INK.some(([x]) => x === v)) { pen.c = v; pen.cb = ''; } // his own choice ends the black page's swap
   if (k === 'w' && RD_INKW.includes(Number(v))) pen.w = Number(v);
   st.penEr = false;
   rdKeep('mahami-rdpen', JSON.stringify(pen));
