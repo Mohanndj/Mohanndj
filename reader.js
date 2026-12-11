@@ -291,6 +291,7 @@ function rdDialog() {
     <div class="rd-bubble" id="rdBubble" hidden></div>
     <div class="rd-gbar" id="rdGBar" hidden></div>
     <div class="rd-during" id="rdDuring" hidden></div>
+    <div class="rd-pgtag" id="rdPgTag" aria-live="polite"></div>
     <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm rd-fonly" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm rd-fonly" data-rd="idea">💡 فكرة</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm rd-fonly" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
     <button type="button" class="rd-ffab" id="rdFFab" data-rd="fpanel" aria-expanded="false" aria-label="أدوات التركيز"><b>☰</b><small id="rdFTm" hidden></small></button>
     <div class="rd-fpanel" id="rdFPanel" hidden>${rdToolBtns('', true)}<button type="button" data-rd="gather" aria-pressed="false"><i>📎</i>اجمع</button><button type="button" data-rd="tmpop"><i>⏱</i>مؤقت<small id="rdFTm2"></small></button><button type="button" data-rd="rem"><i>🔔</i>تذكير</button><button type="button" data-rd="idea"><i>💡</i>فكرة</button><button type="button" data-rd="focusx"><i>✕</i>اخرج</button></div>
@@ -581,6 +582,8 @@ function rdHeadShow() {
   if (!st || !b) return;
   const bp = rdBookPage(b, st.cur);
   $('rdPgBtn').innerHTML = `${bp ? `ص ${bp}` : `صفحة ${st.cur}`}<small> من ${st.n}${b.rdOff ? ' في الملف' : ''}</small>`;
+  // the app's own page count, in both modes (his words: «لا أريد أن أكتفي بأرقام الصفحات في نفس الملف»)
+  $('rdPgTag').textContent = `${st.cur} من ${st.n}`;
   const n = rdPageBens(b, st.cur).length;
   $('rdBenBtn').textContent = `💡 ${n || 'صفر'}`;
   rdAskNoteShow();

@@ -2984,6 +2984,8 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view[data-warm="3"] .rd-warm { opacity: .38; }
 .rd-warms { margin: 4px 0 2px; }
 /* «تركيز»: the pages alone */
+.rd-pgtag { position: absolute; z-index: 6; inset-inline-start: 10px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); padding: 4px 10px; border-radius: 999px; background: var(--card); color: var(--fg); font-size: .85rem; box-shadow: 0 2px 8px rgba(0,0,0,.18); pointer-events: none; }
+.rd-pgtag:empty { display: none; }
 .rd-fbar { display: flex; gap: 6px; position: absolute; z-index: 6; inset-inline-end: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); opacity: .92; }
 .rd-fbar .wr-tm { box-shadow: 0 2px 8px rgba(0,0,0,.18); padding: 6px 12px; }
 .rd-view:not(.rd-focus) .rd-fbar .rd-fonly { display: none; }
