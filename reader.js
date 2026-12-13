@@ -661,8 +661,6 @@ function rdAction(a, el, e) {
   if (a === 'gben') { rdGatherBen(el); return; }
   if (a === 'ben') { st.undo = null; rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
-  if (a === 'wf') { rdWf(st.sel, el); return; }
-  if (a === 'tgpop') { const h = rdHl(st.sel); if (h) { st.tg = { ids: [h.id], on: new Set(h.tg || []), was: new Set(h.tg || []), more: [] }; rdBubbleHide(true); rdTgPop(); } return; }
   if (a === 'gtg') { rdGatherTg(); return; }
   if (a === 'tg') { const t = st.tg; if (t) { if (t.on.has(el.dataset.v)) t.on.delete(el.dataset.v); else t.on.add(el.dataset.v); rdTgPop(); } return; }
   if (a === 'tgadd') { rdTgAdd(); return; }
@@ -1462,10 +1460,9 @@ function rdBubble(id) {
   bb.innerHTML = `<span class="rd-dots">${RD_COLORS.map(([k, c, n]) => `<u data-rd="recolor" data-v="${k}" style="background:${c}" class="${h.c === k ? 'on' : ''}" aria-label="${n}"></u>`).join('')}</span>
     <button type="button" data-rd="copy"><i>📋</i>انسخ نصه</button>
     <button type="button" data-rd="explain"><i>🤔</i>اشرح لي</button>
-    <button type="button" data-rd="wf"><i>✍️</i>اكتب منه</button>
-    <button type="button" data-rd="tgpop"><i>🏷</i>${h.tg ? esc(h.tg.join('، ')) : 'موضوع'}</button>
     ${f ? `<button type="button" class="go" data-rd="openben" data-v="${f.id}"><i>💡</i>افتح فائدته</button>` : '<button type="button" class="go" data-rd="ben"><i>💡</i>انقله فائدة</button>'}
     <button type="button" data-rd="del"><i>🗑</i>احذف</button>
+    <button type="button" data-rd="mode" data-v="erase"><i>🧽</i>امسح بلمسها</button>
     <div class="rd-busy" id="rdBusy" hidden></div>`;
   bb.hidden = false;
   rdBubblePlace();
@@ -2865,13 +2862,13 @@ function wfDlg() {
     else if (a === 'open') wfOpenIt();
   });
   d.addEventListener('change', (e) => { if (e.target.id === 'wfTo') wfToShow(); });
-  d.addEventListener('close', () => { wfState = null; });
+  d.addEventListener('close', () => { if (!d.open) wfState = null; });
   return d;
 }
 // items: [{ t: text, note: its source }]; title: the new chapter's (or article's) title; miss: texts not read yet (a topic)
-async function wfOpen(items, title, miss = 0) {
+async function wfOpen(items, title, miss = 0, tp = '') {
   const d = wfDlg();
-  wfState = { items, title: title || '', miss };
+  wfState = { items, title: title || '', miss, tp };
   d.innerHTML = '<div class="wf-in"><p class="note-text"><span class="spin"></span> تُقرأ كتاباتك…</p></div>';
   if (!d.open) d.showModal();
   const list = await lbSumBooks();
@@ -2892,7 +2889,7 @@ async function wfOpen(items, title, miss = 0) {
     <h3>✍️ اكتب منه في «مؤلفاتي»</h3>
     ${one ? `<label class="field"><span>النص</span><textarea id="wfT" rows="6" dir="rtl">${esc(items[0].t)}</textarea></label>
       <label class="field"><span>الحاشية: مصدره</span><input type="text" id="wfN" dir="rtl" autocomplete="off" value="${esc(items[0].note)}"></label>`
-      : `<p class="note-text">${plural(items.length, 'نص واحد', 'نصان', 'نصوص', 'نصاً')}، كل نص فقرة، وفي آخره رقم حاشية فيها مصدره، بترتيب الكتب والصفحات.</p>${miss ? `<p class="note-text rd-err">${plural(miss, 'تظليل واحد لم يُقرأ نصه بعد فلا يُضاف', 'تظليلان لم يُقرأ نصهما بعد فلا يُضافان', 'تظليلات لم يُقرأ نصها بعد فلا تُضاف', 'تظليلاً لم يُقرأ نصه بعد فلا يُضاف')}. افتحه في القارئ، واضغط عليه، ثم «انسخ نصه» أو «🏷».</p>` : ''}`}
+      : `<p class="note-text">${plural(items.length, 'نص واحد', 'نصان', 'نصوص', 'نصاً')}، كل نص فقرة، وفي آخره رقم حاشية فيها مصدره، بترتيب الكتب والصفحات.</p>${miss ? `<p class="note-text rd-err">${plural(miss, 'تظليل واحد لم يُقرأ نصه بعد فلا يُضاف', 'تظليلان لم يُقرأ نصهما بعد فلا يُضافان', 'تظليلات لم يُقرأ نصها بعد فلا تُضاف', 'تظليلاً لم يُقرأ نصه بعد فلا يُضاف')}. افتحه في القارئ، واضغط عليه، ثم «انسخ نصه».</p>` : ''}`}
     <label class="field"><span>إلى أين؟</span><select id="wfTo">${opts.replace(`value="${last}"`, `value="${last}" selected`)}</select></label>
     <label class="field" id="wfNameF"><span id="wfNameL">عنوان الفصل الجديد</span><input type="text" id="wfName" dir="rtl" autocomplete="off" value="${esc(wfState.title)}"></label>
     <p class="wf-msg" id="wfMsg" hidden></p>
@@ -2945,6 +2942,7 @@ async function wfGo(el) {
   await wrSave(w);
   rdKeep(WF_KEY, to.startsWith('new:') ? (w.kind === 'book' ? `b:${w.id}:new` : `${w.kind[0]}:${w.id}`) : to);
   st.done = { w: w.id, ch: ch.id };
+  for (const t of [].concat(st.tp || [])) tpWrLink(t, w, ch); // (v267) its topics keep what he wrote from it
   const where = w.kind === 'book' ? `«${w.title || WR_KINDS.book.none}»، ${wrChName(w, ch)}` : `${WR_KINDS[w.kind].one} «${w.title || WR_KINDS[w.kind].none}»`;
   wfMsgShow(`أُضيف إلى ${where} ✓ وحاشيته فيه.`);
   $('wfBtns').innerHTML = '<button type="button" class="primary" data-wf="open">افتحه في «مؤلفاتي»</button><button type="button" class="ghost" data-wf="x">إغلاق</button>';
@@ -2962,15 +2960,6 @@ function wfOpenIt() {
   render();
   wrEdit(w, ch);
 }
-// from a highlight in the reader: Claude reads it first if it was not read (as «انسخ نصه»)
-async function rdWf(id, el) {
-  const h = rdHl(id), b = rdBook();
-  if (!h || !b) return;
-  const text = await rdRead(h, el);
-  if (!text) return;
-  rdBusy(''); rdBubbleHide();
-  wfOpen([{ t: text, note: wfSrc(b.title, b.author, rdBookPage(b, h.p)) }], h.tt || '');
-}
 // from a benefit (its window, «✍️ اكتب منه في «مؤلفاتي»»)
 function wfBen(id) {
   const f = getBenefit(id);
@@ -2978,7 +2967,7 @@ function wfBen(id) {
   const t = String(f.text || '').trim() || String(f.title || '').trim();
   if (!t) { toast('الفائدة بلا نص.'); return; }
   const b = f.bookId && getBook(f.bookId);
-  wfOpen([{ t, note: wfSrc(b ? b.title : benefitBookTitle(f), b ? b.author : '', f.page) }], f.title || '');
+  wfOpen([{ t, note: wfSrc(b ? b.title : benefitBookTitle(f), b ? b.author : '', f.page) }], f.title || '', 0, benCatList(f));
 }
 
 // ---------- «🏷 موضوع» and «المكتبة ← المواضيع» (v263, his choice «د: دفتر الموضوع»): a highlight is put under one topic
@@ -3071,8 +3060,41 @@ function lbTags() {
 const lbTgNote = ({ b, h, f }) => (f ? wfSrc(benefitBookTitle(f) === 'بلا كتاب' ? '' : benefitBookTitle(f), (getBook(f.bookId) || {}).author, f.page) : wfSrc(b.title, b.author, rdBookPage(b, h.p)));
 // the text a topic gives: the highlight's read text, the benefit's text (else what is drawn from it)
 const lbTgText = ({ h, f }) => (f ? String(f.text || f.lesson || '').trim() : h.t);
+// (v267, his request «في الموضوع اجعل داخل كل موضوع ما اخترت أن أكتب فيه مع الإشارة إلى أنها مقالة أو منشور أو كتاب»):
+// what «✍️ اكتب منه» of a topic wrote into is kept on the topic (S.settings.benCats, `wr`: [{ w, ch, k, t }]), so it syncs
+const TP_WR_K = { book: '📚 كتاب', article: '📝 مقالة', post: '💬 منشور' };
+function tpWrLink(name, w, ch) {
+  const c = benCats().find((x) => x.name === name) || benCatCreate(name);
+  if (!c) return;
+  const t = w.kind === 'book' ? `«${w.title || WR_KINDS.book.none}»، ${wrChName(w, ch)}` : `«${w.title || WR_KINDS[w.kind].none}»`;
+  const wr = (c.wr || []).filter((x) => !(x.w === w.id && x.ch === ch.id));
+  S.settings.benCats = benCats().map((x) => (x.id === c.id ? { ...x, wr: [{ w: w.id, ch: ch.id, k: w.kind, t }, ...wr] } : x));
+  save();
+}
+const tpWrOf = (name) => { const c = benCats().find((x) => x.name === name); return c && Array.isArray(c.wr) ? c.wr.filter((x) => x && x.w && TP_WR_K[x.k]) : []; };
+function tpWrHTML(name) {
+  const wr = tpWrOf(name);
+  if (!wr.length) return '';
+  const v = encodeURIComponent(name);
+  return `<div class="lb-tg-wr"><b>✍️ كتبتَ منه</b>${wr.map((x) => `<button type="button" class="ghost sm" data-action="lbt-wr" data-v="${v}|${x.w}|${x.ch}"><span class="lb-tg-k">${TP_WR_K[x.k]}</span>${esc(x.t || '')}</button>`).join('')}</div>`;
+}
+async function tpWrOpen(v) {
+  const [nm, wid, cid] = String(v).split('|'), name = decodeURIComponent(nm);
+  const list = await lbSumBooks(), w = list.find((x) => x.id === wid), ch = w && (w.chapters.find((c) => c.id === cid) || w.chapters[0]);
+  if (!w || !ch) {
+    const c = benCats().find((x) => x.name === name);
+    if (c) { S.settings.benCats = benCats().map((x) => (x.id === c.id ? { ...x, wr: (x.wr || []).filter((y) => y.w !== wid || (w && y.ch !== cid)) } : x)); save(); render(); }
+    toast('لم أجده في «مؤلفاتي»: لعلك حذفته.');
+    return;
+  }
+  libShelf.tag = name;
+  if ($('libSheet').open) closeLib();
+  ui.tab = 'writing'; wrUi.tab = w.kind; if (w.kind === 'book') wrUi.book = w.id;
+  render();
+  wrEdit(w, ch.id);
+}
 function lbTagsHTML(tags) {
-  if (!tags.length) return '<p class="empty">لا شيء في المواضيع بعد. في القارئ اضغط على تظليل، ثم «🏷 موضوع»، أو اختر موضوعاً في الفائدة.</p>';
+  if (!tags.length) return '<p class="empty">لا شيء في المواضيع بعد. اختر موضوعاً في الفائدة، أو في القارئ «📎 اجمع» ثم «🏷 في موضوع».</p>';
   return `<div class="lb-sums">${tags.map(({ name, items }) => {
     const nh = items.filter((x) => x.h).length, nf = items.length - nh, v = encodeURIComponent(name);
     const nb = new Set(items.map((x) => (x.f ? benefitBookTitle(x.f) : x.b.title))).size;
@@ -3084,9 +3106,10 @@ function lbTagsHTML(tags) {
         <button type="button" class="ghost sm" data-action="lbt-ben" data-v="${f.id}">افتح الفائدة</button>
       </div>` : `<div class="lb-tg-it">
         <small>${esc(lbTgNote({ b, h }))}</small>
-        ${h.t ? `<p>${esc(h.t)}</p>` : '<p class="note-text">لم يُقرأ نصه بعد. افتحه في القارئ واضغط عليه، ثم «🏷 موضوع» واحفظ، فيُقرأ.</p>'}
+        ${h.t ? `<p>${esc(h.t)}</p>` : '<p class="note-text">لم يُقرأ نصه بعد. افتحه في القارئ واضغط عليه، ثم «انسخ نصه»، فيُقرأ.</p>'}
         <button type="button" class="ghost sm" data-action="lbt-go" data-v="${b.id}:${h.p}">افتحه في القارئ</button>
       </div>`).join('')}</div>
+      ${tpWrHTML(name)}
       <div class="btn-row"><button type="button" class="primary" data-action="lbt-wf" data-v="${v}">✍️ اجعله فصلاً في «مؤلفاتي»</button><button type="button" class="ghost" data-action="lbt-copy" data-v="${v}">انسخ نصوصه</button><button type="button" class="ghost danger" data-action="lbt-del" data-v="${v}">احذف الموضوع</button></div>
     </details>`;
   }).join('')}</div>`;
@@ -3098,13 +3121,14 @@ document.addEventListener('click', (e) => {
   const a = el.dataset.action;
   if (a === 'lbt-go') { const [bid, p] = el.dataset.v.split(':'); rdOpen(bid, Number(p)); return; }
   if (a === 'lbt-ben') { if (getBenefit(el.dataset.v)) openLib('benefit', el.dataset.v); return; }
+  if (a === 'lbt-wr') { tpWrOpen(el.dataset.v); return; }
   const name = decodeURIComponent(el.dataset.v || ''), tag = lbTags().find((x) => x.name === name);
   if (!tag) return;
   libShelf.tag = name;
   const read = tag.items.filter(lbTgText);
   if (a === 'lbt-wf') {
     if (!read.length) { toast('لا نص في هذا الموضوع بعد.'); return; }
-    wfOpen(read.map((x) => ({ t: lbTgText(x), note: lbTgNote(x) })), name, tag.items.length - read.length);
+    wfOpen(read.map((x) => ({ t: lbTgText(x), note: lbTgNote(x) })), name, tag.items.length - read.length, name);
     return;
   }
   if (a === 'lbt-copy') {

@@ -23,6 +23,8 @@ function tpSync() {
   const add = [];
   for (const b of S.books || []) for (const h of b.hl || []) for (const t of h.tg || []) if (!seen.has(t)) { const c = { id: uid(), name: t }; seen.set(t, c); add.push(c); }
   if (!drop.size && !add.length) return;
+  // (v267) what was written from the dropped twin stays with the one kept
+  for (const [id, keep] of drop) { const c = cats.find((x) => x.id === id), k = cats.find((x) => x.id === keep); if (c && k && Array.isArray(c.wr) && c.wr.length) k.wr = [...(k.wr || []), ...c.wr.filter((x) => !(k.wr || []).some((y) => y.w === x.w && y.ch === x.ch))]; }
   S.settings.benCats = [...cats.filter((c) => !drop.has(c.id)), ...add];
   if (drop.size) for (const f of S.benefits) if ((f.cats || []).some((x) => drop.has(x))) f.cats = [...new Set(f.cats.map((x) => drop.get(x) || x))];
   save();

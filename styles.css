@@ -3116,3 +3116,7 @@ dialog.wf-dlg { z-index: 20; }
 .lb-tg-it p { margin: 0; line-height: 1.9; }
 .lb-tg-ben { border-inline-start: 3px solid #10b981; }
 .lb-tg-k { display: inline-block; margin-inline-end: 6px; padding: 0 7px; border-radius: 8px; background: #d1fae5; color: #065f46; font-size: .85em; }
+/* v267: what was written from a topic */
+.lb-tg-wr { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; padding: 10px; border-radius: 10px; background: var(--accent-soft, #ecfdf5); }
+.lb-tg-wr > b { font-size: .95em; }
+.lb-tg-wr button { text-align: start; justify-content: flex-start; white-space: normal; }
