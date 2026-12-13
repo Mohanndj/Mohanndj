@@ -374,7 +374,7 @@ function viewBenefits() {
     </div>` : ''}
     <div class="btn-row">${S.benefits.length ? `<button type="button" class="chip" data-action="lib-ben-read" aria-pressed="${libUi.benRead}">📖 العنوان والفائدة فقط</button>` : ''}${benToolsHTML()}</div>
     ${list.length ? (libUi.benRead ? `<div class="ben-reads">${list.map((f) => benReadHTML(f, !fb)).join('')}</div>` : `<div class="book-list">${list.map(benefitCard).join('')}</div>`)
-      : S.benefits.length ? emptyHTML('لا نتائج', 'جرّب كلمة أخرى أو كتاباً آخر أو تصنيفاً آخر.')
+      : S.benefits.length ? emptyHTML('لا نتائج', 'جرّب كلمة أخرى أو كتاباً آخر أو موضوعاً آخر.')
         : emptyHTML('لا فوائد بعد', 'سجّل الفائدة: اسم الكتاب ورقم الصفحة وعنوانها، وما يمكن أن تستفيده منها.', addBtn('lib-new-benefit', 'أول فائدة'))}
   </section>`;
 }
@@ -743,7 +743,7 @@ function excelSheets(kind) {
     add(pageName('benefits'), [
       { title: 'الكتاب', width: 28 }, { title: 'رقم الصفحة', width: 10 }, { title: 'عنوان الفائدة', width: 32, wrap: true },
       { title: 'نص الفائدة', width: 60, wrap: true }, { title: 'ما يمكن أن يُستفاد منها', width: 70, wrap: true }, { title: 'تاريخ الإضافة', width: 13 },
-      ...(benCats().length ? [{ title: 'التصنيف', width: 24, wrap: true }] : []),
+      ...(benCats().length ? [{ title: 'الموضوع', width: 24, wrap: true }] : []),
     ], S.benefits.slice().sort((a, b) => benefitBookTitle(a).localeCompare(benefitBookTitle(b), 'ar') || (a.page === '' ? 1e9 : a.page) - (b.page === '' ? 1e9 : b.page))
       .map((f) => [benefitBookTitle(f), f.page, f.title, [f.text, ...bvTexts(f)].filter(Boolean).join('\n'), f.lesson, stampDate(f.created), ...(benCats().length ? [benCatNames(f)] : [])]));
   }

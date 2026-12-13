@@ -662,7 +662,8 @@ function rdAction(a, el, e) {
   if (a === 'ben') { st.undo = null; rdToBenefit(st.sel, el); return; }
   if (a === 'copy') { rdCopy(st.sel, el); return; }
   if (a === 'wf') { rdWf(st.sel, el); return; }
-  if (a === 'tgpop') { const h = rdHl(st.sel); if (h) { st.tg = { id: h.id, on: new Set(h.tg || []), more: [] }; rdBubbleHide(true); rdTgPop(); } return; }
+  if (a === 'tgpop') { const h = rdHl(st.sel); if (h) { st.tg = { ids: [h.id], on: new Set(h.tg || []), was: new Set(h.tg || []), more: [] }; rdBubbleHide(true); rdTgPop(); } return; }
+  if (a === 'gtg') { rdGatherTg(); return; }
   if (a === 'tg') { const t = st.tg; if (t) { if (t.on.has(el.dataset.v)) t.on.delete(el.dataset.v); else t.on.add(el.dataset.v); rdTgPop(); } return; }
   if (a === 'tgadd') { rdTgAdd(); return; }
   if (a === 'tgsave') { rdTgSave(); return; }
@@ -713,6 +714,9 @@ function rdPopHide(force) {
   delete pop.dataset.req;
   if (pop.contains(document.activeElement)) document.activeElement.blur();
   pop.hidden = true;
+  const st = rdState; // (v266) the gather bar, set aside while its topics were chosen, comes back
+  if (st && st.tg && st.tg.ids.length > 1) st.tg = null;
+  if (st && st.gather && $('rdGBar') && $('rdGBar').hidden) rdGatherBar();
 }
 function rdMsg(text, stay) {
   const m = $('rdMsg');
@@ -1698,6 +1702,7 @@ async function rdToBenefit(id, el, lesson) {
   rdBubbleHide(true);
   openLib('benefit', null, { bookId: b.id });
   ldraft.rdHl = { book: b.id, h: h.id };
+  rdBenTopics([h]);
   if ($('lText')) $('lText').value = text;
   if (title && $('lTitle') && !$('lTitle').value.trim()) $('lTitle').value = title;
   const bp = rdBookPage(b, h.p);
@@ -1767,6 +1772,7 @@ function rdGatherBar(busy, err) {
   bar.innerHTML = `<span class="rd-gn"><b>📎 المختار: ${n || 'لا شيء بعد'}</b>${n ? '' : '<small>اضغط على التظليلات التي تريد جمعها</small>'}${pages.length ? `<small>${esc(pages.length > 1 ? `${pages[0]} إلى ${pages[pages.length - 1]}` : pages[0])}</small>` : ''}</span>
     <button type="button" data-rd="gcopy"${n ? '' : ' disabled'}><i>📋</i>انسخ نصها</button>
     <button type="button" class="go" data-rd="gben"${n ? '' : ' disabled'}><i>💡</i>انقلها فائدة</button>
+    <button type="button" data-rd="gtg"${n ? '' : ' disabled'}><i>🏷</i>في موضوع</button>
     <button type="button" data-rd="gather" aria-label="أنهِ الجمع"><i>✕</i>أنهِ</button>
     ${busy ? `<div class="rd-busy${err ? ' rd-err' : ''}">${err ? '' : '<span class="spin"></span>'}${esc(busy)}</div>` : ''}`;
 }
@@ -1807,6 +1813,7 @@ async function rdGatherBen(el) {
   rdGather(false);
   openLib('benefit', null, { bookId: b.id });
   ldraft.rdHl = { book: b.id, h: ids };
+  rdBenTopics(hs);
   if ($('lText')) $('lText').value = text;
   if (title && $('lTitle') && !$('lTitle').value.trim()) $('lTitle').value = title;
   const bp = rdBookPage(b, hs[0].p);
@@ -2977,9 +2984,29 @@ function wfBen(id) {
 // ---------- «🏷 موضوع» and «المكتبة ← المواضيع» (v263, his choice «د: دفتر الموضوع»): a highlight is put under one topic
 // or more («الصبر»، «التوحيد»), and the topic gathers what is under it from every book: the material of one chapter ----------
 function rdTgAll() {
-  const m = new Map();
+  tpSync(); // (v266) the topics of the benefits too: one list
+  const m = new Map(benCats().map((c) => [c.name, 0]));
   for (const b of S.books) for (const h of b.hl || []) for (const t of h.tg || []) m.set(t, (m.get(t) || 0) + 1);
   return m;
+}
+// (v266) a benefit made from highlights takes their topics
+function rdBenTopics(hs) {
+  if (!ldraft || ldraft.kind !== 'benefit' || !ldraft.cats) return;
+  for (const t of new Set(hs.flatMap((h) => (h && h.tg) || []))) { const c = benCatCreate(t); if (c && !ldraft.cats.includes(c.id)) ldraft.cats.push(c.id); }
+  const pick = $('benCatPick');
+  if (pick) pick.innerHTML = benCats().map((x) => `<button type="button" class="chip" data-action="ben-cat-pick" data-v="${x.id}" aria-pressed="${ldraft.cats.includes(x.id)}">${esc(x.name)}</button>`).join('');
+}
+// (v266, his words «أن تظهر مع خيار جمع النص القدرة على إضافتها ضمن موضوع»): the picked highlights in one topic or more;
+// a topic all of them had and he takes off leaves them all
+function rdGatherTg() {
+  const st = rdState, ids = rdGatherOrd();
+  if (!st || !ids.length) return;
+  const hs = ids.map(rdHl).filter(Boolean);
+  const all = new Set(hs[0].tg || []);
+  for (const h of hs.slice(1)) for (const t of [...all]) if (!(h.tg || []).includes(t)) all.delete(t);
+  st.tg = { ids, on: new Set(all), was: new Set(all), more: [] };
+  $('rdGBar').hidden = true; // it lies over the box
+  rdTgPop();
 }
 function rdTgPop() {
   const st = rdState, t = st && st.tg;
@@ -2987,8 +3014,8 @@ function rdTgPop() {
   const all = [...new Set([...rdTgAll().keys(), ...t.more, ...t.on])].sort((a, c) => a.localeCompare(c, 'ar'));
   const pop = $('rdPop');
   pop.className = 'rd-pop rd-rem';
-  pop.innerHTML = `<b class="rd-ex-h">🏷 موضوع هذا التظليل</b>
-    <p class="note-text explain">يجتمع مع ما تضعه في الموضوع نفسه من كل الكتب، في «المكتبة ← المواضيع»، ومنه تصنع فصلاً.</p>
+  pop.innerHTML = `<b class="rd-ex-h">🏷 ${t.ids.length > 1 ? `موضوع التظليلات المختارة (${t.ids.length})` : 'موضوع هذا التظليل'}</b>
+    <p class="note-text explain">يجتمع مع ما تضعه في الموضوع نفسه من كل الكتب ومن الفوائد، في «المكتبة ← المواضيع»، ومنه تصنع فصلاً.</p>
     ${all.length ? `<div class="rd-tgs">${all.map((x) => `<button type="button" class="rd-tg" data-rd="tg" data-v="${esc(x)}" aria-pressed="${t.on.has(x)}">${t.on.has(x) ? '✓ ' : ''}${esc(x)}</button>`).join('')}</div>` : ''}
     <div class="rd-tgnew"><input type="text" id="rdTgIn" dir="rtl" autocomplete="off" maxlength="40" placeholder="موضوع جديد، مثل: الصبر"><button type="button" class="ghost" data-rd="tgadd">أضف</button></div>
     <div class="btn-row"><button type="button" class="primary" data-rd="tgsave">احفظ</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
@@ -3006,36 +3033,56 @@ function rdTgAdd() {
   rdTgPop();
 }
 function rdTgSave() {
-  const st = rdState, t = st && st.tg, h = t && rdHl(t.id);
-  if (!h) { rdPopHide(); return; }
+  const st = rdState, t = st && st.tg, hs = t ? t.ids.map(rdHl).filter(Boolean) : [];
+  if (!hs.length) { if (st) st.tg = null; rdPopHide(); return; }
   const inp = $('rdTgIn');
   if (inp && inp.value.trim()) { rdTgAdd(); }
-  Object.assign(h, rdTgKeep([...t.on]));
-  if (!t.on.size) delete h.tg;
+  for (const h of hs) {
+    const a = [...new Set([...(h.tg || []).filter((x) => !t.was.has(x) || t.on.has(x)), ...t.on])];
+    delete h.tg;
+    Object.assign(h, rdTgKeep(a));
+  }
+  for (const x of t.on) benCatCreate(x); // in the one list, for the benefits too
   st.tg = null;
   save();
   rdPopHide();
-  if (!h.tg) { rdMsg('لا موضوع لهذا التظليل الآن.'); return; }
-  rdMsg(`في ${h.tg.map((x) => `«${x}»`).join(' و')} ✓`);
-  // its text is read now, so the topic has it ready for a chapter (as «انسخ نصه»: read once, not paid for again)
-  if (!h.t && AI.on()) rdRead(h, null, (m, err) => { if (err) rdMsg(m, true); });
+  const many = hs.length > 1;
+  if (many) rdGather(false);
+  if (!t.on.size) rdMsg(many ? 'لا موضوع مشترك لها الآن.' : 'لا موضوع لهذا التظليل الآن.');
+  else rdMsg(`${many ? `${hs.length} تظليلات ` : ''}في ${[...t.on].map((x) => `«${x}»`).join(' و')} ✓`);
+  // their texts are read now, one after another, so the topic has them ready for a chapter (read once, not paid for again)
+  if (AI.on()) (async () => { for (const h of hs) if (!h.t && !(await rdRead(h, null, (m, err) => { if (err) rdMsg(m, true); }))) return; })();
 }
 // the topics with what is under them, in the order of the books and their pages
+// (v266) and the benefits put under them; a highlight whose benefit (with a text) is in the same topic is shown once, as its benefit
 function lbTags() {
-  const m = new Map();
-  for (const b of S.books) for (const h of b.hl || []) for (const t of h.tg || []) { if (!m.has(t)) m.set(t, []); m.get(t).push({ b, h }); }
-  const key = ({ b, h }) => [b.title, h.p, h.r[0] ? h.r[0][1] : 0];
+  tpSync();
+  const m = new Map(), put = (t, it) => { if (!m.has(t)) m.set(t, []); m.get(t).push(it); };
+  for (const f of S.benefits) for (const t of benCatList(f)) put(t, { f });
+  for (const b of S.books) for (const h of b.hl || []) for (const t of h.tg || []) {
+    const f = h.ben && getBenefit(h.ben);
+    if (!(f && String(f.text || '').trim() && benCatList(f).includes(t))) put(t, { b, h });
+  }
+  const pgOf = (f) => (f.page === '' ? 1e9 : Number(f.page) || 1e9);
+  const key = ({ b, h, f }) => (f ? [benefitBookTitle(f), pgOf(f), 0] : [b.title, rdBookPage(b, h.p) || h.p, h.r[0] ? h.r[0][1] : 0]);
   return [...m].map(([name, items]) => ({ name, items: items.sort((x, y) => { const [a1, a2, a3] = key(x), [c1, c2, c3] = key(y); return a1.localeCompare(c1, 'ar') || a2 - c2 || a3 - c3; }) }))
     .sort((a, c) => a.name.localeCompare(c.name, 'ar'));
 }
-const lbTgNote = ({ b, h }) => wfSrc(b.title, b.author, rdBookPage(b, h.p));
+const lbTgNote = ({ b, h, f }) => (f ? wfSrc(benefitBookTitle(f) === 'بلا كتاب' ? '' : benefitBookTitle(f), (getBook(f.bookId) || {}).author, f.page) : wfSrc(b.title, b.author, rdBookPage(b, h.p)));
+// the text a topic gives: the highlight's read text, the benefit's text (else what is drawn from it)
+const lbTgText = ({ h, f }) => (f ? String(f.text || f.lesson || '').trim() : h.t);
 function lbTagsHTML(tags) {
-  if (!tags.length) return '<p class="empty">لا مواضيع بعد. في القارئ اضغط على تظليل، ثم «🏷 موضوع»، واختر موضوعاً أو اكتب جديداً.</p>';
+  if (!tags.length) return '<p class="empty">لا شيء في المواضيع بعد. في القارئ اضغط على تظليل، ثم «🏷 موضوع»، أو اختر موضوعاً في الفائدة.</p>';
   return `<div class="lb-sums">${tags.map(({ name, items }) => {
-    const nb = new Set(items.map((x) => x.b.id)).size, v = encodeURIComponent(name);
+    const nh = items.filter((x) => x.h).length, nf = items.length - nh, v = encodeURIComponent(name);
+    const nb = new Set(items.map((x) => (x.f ? benefitBookTitle(x.f) : x.b.title))).size;
     return `<details class="lb-sum"${libShelf.tag === name ? ' open' : ''} data-tg="${esc(name)}">
-      <summary><b>🏷 ${esc(name)}</b><span class="book-line">${[plural(items.length, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً'), `من ${plural(nb, 'كتاب واحد', 'كتابين', 'كتب', 'كتاباً')}`].join(' | ')}</span></summary>
-      <div class="lb-tg-list">${items.map(({ b, h }) => `<div class="lb-tg-it">
+      <summary><b>🏷 ${esc(name)}</b><span class="book-line">${[nh ? plural(nh, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً') : '', nf ? plural(nf, 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة') : '', `من ${plural(nb, 'كتاب واحد', 'كتابين', 'كتب', 'كتاباً')}`].filter(Boolean).join(' | ')}</span></summary>
+      <div class="lb-tg-list">${items.map(({ b, h, f }) => f ? `<div class="lb-tg-it lb-tg-ben">
+        <small><span class="lb-tg-k">💡 فائدة</span>${esc(lbTgNote({ f }))}</small>
+        ${f.title ? `<b>${esc(f.title)}</b>` : ''}${lbTgText({ f }) ? `<p>${esc(lbTgText({ f }))}</p>` : ''}
+        <button type="button" class="ghost sm" data-action="lbt-ben" data-v="${f.id}">افتح الفائدة</button>
+      </div>` : `<div class="lb-tg-it">
         <small>${esc(lbTgNote({ b, h }))}</small>
         ${h.t ? `<p>${esc(h.t)}</p>` : '<p class="note-text">لم يُقرأ نصه بعد. افتحه في القارئ واضغط عليه، ثم «🏷 موضوع» واحفظ، فيُقرأ.</p>'}
         <button type="button" class="ghost sm" data-action="lbt-go" data-v="${b.id}:${h.p}">افتحه في القارئ</button>
@@ -3050,24 +3097,27 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const a = el.dataset.action;
   if (a === 'lbt-go') { const [bid, p] = el.dataset.v.split(':'); rdOpen(bid, Number(p)); return; }
+  if (a === 'lbt-ben') { if (getBenefit(el.dataset.v)) openLib('benefit', el.dataset.v); return; }
   const name = decodeURIComponent(el.dataset.v || ''), tag = lbTags().find((x) => x.name === name);
   if (!tag) return;
   libShelf.tag = name;
-  const read = tag.items.filter(({ h }) => h.t);
+  const read = tag.items.filter(lbTgText);
   if (a === 'lbt-wf') {
-    if (!read.length) { toast('لم يُقرأ نص أي تظليل في هذا الموضوع بعد.'); return; }
-    wfOpen(read.map((x) => ({ t: x.h.t, note: lbTgNote(x) })), name, tag.items.length - read.length);
+    if (!read.length) { toast('لا نص في هذا الموضوع بعد.'); return; }
+    wfOpen(read.map((x) => ({ t: lbTgText(x), note: lbTgNote(x) })), name, tag.items.length - read.length);
     return;
   }
   if (a === 'lbt-copy') {
-    if (!read.length) { toast('لم يُقرأ نص أي تظليل في هذا الموضوع بعد.'); return; }
-    navigator.clipboard.writeText(`${name}\n\n${read.map((x) => `${x.h.t}\n(${lbTgNote(x)})`).join('\n\n')}`).then(() => toast('نُسخت نصوصه'), () => toast('تعذّر النسخ'));
+    if (!read.length) { toast('لا نص في هذا الموضوع بعد.'); return; }
+    navigator.clipboard.writeText(`${name}\n\n${read.map((x) => `${lbTgText(x)}\n(${lbTgNote(x)})`).join('\n\n')}`).then(() => toast('نُسخت نصوصه'), () => toast('تعذّر النسخ'));
     return;
   }
   if (a === 'lbt-del') {
-    if (lbtDelArmed !== name) { lbtDelArmed = name; el.textContent = 'متأكد؟ تبقى التظليلات'; el.classList.add('armed'); setTimeout(() => { if (lbtDelArmed === name) lbtDelArmed = ''; if (el.isConnected) { el.textContent = 'احذف الموضوع'; el.classList.remove('armed'); } }, 4000); return; }
+    if (lbtDelArmed !== name) { lbtDelArmed = name; el.textContent = 'متأكد؟ تبقى التظليلات والفوائد'; el.classList.add('armed'); setTimeout(() => { if (lbtDelArmed === name) lbtDelArmed = ''; if (el.isConnected) { el.textContent = 'احذف الموضوع'; el.classList.remove('armed'); } }, 4000); return; }
     lbtDelArmed = '';
-    for (const { h } of tag.items) { h.tg = h.tg.filter((x) => x !== name); if (!h.tg.length) delete h.tg; }
+    tpRename(name, '');
+    const c = benCats().find((x) => x.name === name);
+    if (c) { S.settings.benCats = benCats().filter((x) => x.id !== c.id); for (const f of S.benefits) if ((f.cats || []).includes(c.id)) f.cats = f.cats.filter((x) => x !== c.id); if (benUi.cat === c.id) benUi.cat = ''; }
     libShelf.tag = '';
     save(); render(); toast(`حُذف الموضوع «${name}»، وبقيت تظليلاته`);
   }

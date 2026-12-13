@@ -14,23 +14,46 @@ const benCatNames = (f) => benCatList(f).join(' | ');
 const benCatOk = (f) => !benUi.cat || (benUi.cat === '-' ? !benCatList(f).length : (f.cats || []).includes(benUi.cat));
 // a new benefit takes the category being shown
 const benNewCats = () => (benUi.cat && benUi.cat !== '-' && benCatName(benUi.cat) ? [benUi.cat] : []);
+// (v266, his choice «أ: يتوحدان في «الموضوع»»): one list of topics. S.settings.benCats keeps them (id, name), the
+// benefit its `cats` ids, a highlight in «القارئ» its `tg` names; a name only on a highlight joins the list, and one
+// name twice (two devices) is made one.
+function tpSync() {
+  const cats = benCats(), seen = new Map(), drop = new Map();
+  for (const c of cats) { if (seen.has(c.name)) drop.set(c.id, seen.get(c.name).id); else seen.set(c.name, c); }
+  const add = [];
+  for (const b of S.books || []) for (const h of b.hl || []) for (const t of h.tg || []) if (!seen.has(t)) { const c = { id: uid(), name: t }; seen.set(t, c); add.push(c); }
+  if (!drop.size && !add.length) return;
+  S.settings.benCats = [...cats.filter((c) => !drop.has(c.id)), ...add];
+  if (drop.size) for (const f of S.benefits) if ((f.cats || []).some((x) => drop.has(x))) f.cats = [...new Set(f.cats.map((x) => drop.get(x) || x))];
+  save();
+}
+// a topic's name on the highlights, when it is renamed or deleted
+function tpRename(from, to) {
+  for (const b of S.books || []) for (const h of b.hl || []) {
+    if (!(h.tg || []).includes(from)) continue;
+    const a = [...new Set(h.tg.map((t) => (t === from ? to : t)).filter(Boolean))];
+    if (a.length) h.tg = a; else delete h.tg;
+  }
+}
 const benCatsLine = (f) => (benCatList(f).length ? `<span class="book-line">🏷 ${esc(benCatNames(f))}</span>` : '');
 
 function benCatSelectHTML() {
+  tpSync();
   const cats = benCats();
   if (!cats.length) return '';
   if (benUi.cat && benUi.cat !== '-' && !benCatName(benUi.cat)) benUi.cat = '';
-  return `<select id="benefitCat" aria-label="التصنيف"><option value="">كل التصنيفات</option>${cats.map((c) => `<option value="${c.id}"${benUi.cat === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="-"${benUi.cat === '-' ? ' selected' : ''}>بلا تصنيف</option></select>`;
+  return `<select id="benefitCat" aria-label="الموضوع"><option value="">كل المواضيع</option>${cats.map((c) => `<option value="${c.id}"${benUi.cat === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="-"${benUi.cat === '-' ? ' selected' : ''}>بلا موضوع</option></select>`;
 }
-const benToolsHTML = () => `<button type="button" class="chip" data-action="ben-imp">📥 عدة فوائد مرة واحدة</button><button type="button" class="chip" data-action="ben-cats">🏷 التصنيفات</button><button type="button" class="chip" data-action="ben-apps">🔗 تطبيقاتي</button>`;
+const benToolsHTML = () => `<button type="button" class="chip" data-action="ben-imp">📥 عدة فوائد مرة واحدة</button><button type="button" class="chip" data-action="ben-cats">🏷 المواضيع</button><button type="button" class="chip" data-action="ben-apps">🔗 تطبيقاتي</button>`;
 
 // ---------- choosing categories (the benefit's editor and the paste sheet) ----------
 function benCatPickHTML(sel) {
-  return `<div class="field"><span>التصنيف (اختياري)</span><div class="chips wrap" id="benCatPick">${benCats().map((c) => `<button type="button" class="chip" data-action="ben-cat-pick" data-v="${c.id}" aria-pressed="${sel.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>
-    <div class="ben-cat-new"><input type="text" id="benCatNew" placeholder="تصنيف جديد" autocomplete="off" data-novoice aria-label="تصنيف جديد"><button type="button" class="ghost sm" data-action="ben-cat-quick">أضف</button></div></div>`;
+  tpSync();
+  return `<div class="field"><span>🏷 الموضوع (اختياري)</span><div class="chips wrap" id="benCatPick">${benCats().map((c) => `<button type="button" class="chip" data-action="ben-cat-pick" data-v="${c.id}" aria-pressed="${sel.includes(c.id)}">${esc(c.name)}</button>`).join('')}</div>
+    <div class="ben-cat-new"><input type="text" id="benCatNew" placeholder="موضوع جديد" autocomplete="off" data-novoice aria-label="موضوع جديد"><button type="button" class="ghost sm" data-action="ben-cat-quick">أضف</button></div></div>`;
 }
 function benCatCreate(name) {
-  name = name.replace(/\s+/g, ' ').trim();
+  name = name.replace(/\s+/g, ' ').trim().slice(0, 40);
   if (!name) return null;
   const same = benCats().find((c) => c.name === name);
   if (same) return same;
@@ -42,13 +65,16 @@ function benCatCreate(name) {
 
 // ---------- managing the categories ----------
 function openBenCats() {
+  tpSync();
   ldraft = { kind: 'bencats', id: '', isNew: false };
   const cats = benCats();
-  const n = (id) => S.benefits.filter((f) => (f.cats || []).includes(id)).length;
-  $('libForm').innerHTML = `${sheetHead('🏷 تصنيفات الفوائد')}
-    <p class="note-text explain">صنّف بها فوائدك، واعرض كل تصنيف وحده، وصدّره في ملف وورد. حذف التصنيف لا يحذف فوائده.</p>
-    ${cats.length ? `<div class="bc-list">${cats.map((c) => `<div class="bc-row"><input type="text" data-bcat="${c.id}" value="${esc(c.name)}" aria-label="اسم التصنيف" autocomplete="off" data-novoice><small class="dbox">${n(c.id) ? plural(n(c.id), 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة') : 'لا فوائد'}</small><button type="button" class="ghost sm" data-action="ben-cat-del" data-v="${c.id}">حذف</button></div>`).join('')}</div>` : '<p class="note-text">لا تصنيفات بعد.</p>'}
-    <div class="ben-cat-new"><input type="text" id="bcNew" placeholder="تصنيف جديد، مثل: التربية" autocomplete="off" data-novoice aria-label="تصنيف جديد"><button type="button" class="ghost" data-action="ben-cat-add">أضف</button></div>
+  const nh = (c) => (S.books || []).reduce((k, b) => k + (b.hl || []).filter((h) => (h.tg || []).includes(c.name)).length, 0);
+  const cnt = (c) => [S.benefits.filter((f) => (f.cats || []).includes(c.id)).length, nh(c)];
+  const say = (c) => { const [a, t] = cnt(c); return [a ? plural(a, 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة') : '', t ? plural(t, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً') : ''].filter(Boolean).join(' | ') || 'لا شيء فيه'; };
+  $('libForm').innerHTML = `${sheetHead('🏷 المواضيع')}
+    <p class="note-text explain">الموضوع نفسه في الفوائد وفي تظليل القارئ، ويجمعهما في «المكتبة ← المواضيع». حذف الموضوع لا يحذف فوائده ولا تظليلاته.</p>
+    ${cats.length ? `<div class="bc-list">${cats.map((c) => `<div class="bc-row"><input type="text" data-bcat="${c.id}" value="${esc(c.name)}" aria-label="اسم الموضوع" autocomplete="off" data-novoice><small class="dbox">${esc(say(c))}</small><button type="button" class="ghost sm" data-action="ben-cat-del" data-v="${c.id}">حذف</button></div>`).join('')}</div>` : '<p class="note-text">لا مواضيع بعد.</p>'}
+    <div class="ben-cat-new"><input type="text" id="bcNew" placeholder="موضوع جديد، مثل: الصبر" autocomplete="off" data-novoice aria-label="موضوع جديد"><button type="button" class="ghost" data-action="ben-cat-add">أضف</button></div>
     <div class="sheet-actions"><button type="submit" class="primary">حفظ</button></div>`;
   showLib();
 }
@@ -56,8 +82,8 @@ function openBenCats() {
 function benCatsRenames() {
   const cats = benCats().map((c) => ({ ...c }));
   for (const el of document.querySelectorAll('[data-bcat]')) {
-    const c = cats.find((x) => x.id === el.dataset.bcat), name = el.value.replace(/\s+/g, ' ').trim();
-    if (c && name && !cats.some((x) => x !== c && x.name === name)) c.name = name;
+    const c = cats.find((x) => x.id === el.dataset.bcat); let name = el.value.replace(/\s+/g, ' ').trim();
+    if (c && name && !cats.some((x) => x !== c && x.name === name)) { name = name.slice(0, 40); if (c.name !== name) tpRename(c.name, name); c.name = name; }
   }
   S.settings.benCats = cats;
 }
@@ -65,7 +91,7 @@ function saveBenCats() {
   benCatsRenames();
   if ($('bcNew').value.trim()) benCatCreate($('bcNew').value);
   save();
-  setTimeout(() => toast('حُفظت التصنيفات'), 300);
+  setTimeout(() => toast('حُفظت المواضيع'), 300);
   return true;
 }
 
@@ -289,6 +315,7 @@ function saveBenImport() {
 // ---------- the benefits in Word or PDF (v180: one book too, and PDF; his words: «اجعل الفوائد يمكن تصديرها مرتبطة بكتاب واحدٍ فقط» then «تصدير pdf وورد ومعهما صفحة الكتاب») ----------
 const benBookTitles = () => [...new Set(S.benefits.map(benefitBookTitle))].sort((a, b) => a.localeCompare(b, 'ar'));
 function openBenWord() {
+  tpSync();
   ldraft = { kind: 'benword', id: '', isNew: false, fmt: 'word' };
   const cats = benCats(), n = (id) => S.benefits.filter((f) => (f.cats || []).includes(id)).length;
   const none = S.benefits.filter((f) => !benCatList(f).length).length;
@@ -298,13 +325,13 @@ function openBenWord() {
   $('libForm').innerHTML = `${sheetHead(`تصدير ${esc(pageName('benefits'))}`)}
     <label class="field"><span>ما الذي تصدّره؟</span><select id="bwWhat">
       <option value="">كل ${esc(pageName('benefits'))} (${S.benefits.length})</option>
-      ${cats.map((c) => `<option value="${c.id}"${pre === c.id ? ' selected' : ''}>تصنيف: ${esc(c.name)} (${n(c.id)})</option>`).join('')}
-      ${cats.length ? `<option value="-"${pre === '-' ? ' selected' : ''}>بلا تصنيف (${none})</option>` : ''}
+      ${cats.map((c) => `<option value="${c.id}"${pre === c.id ? ' selected' : ''}>موضوع: ${esc(c.name)} (${n(c.id)})</option>`).join('')}
+      ${cats.length ? `<option value="-"${pre === '-' ? ' selected' : ''}>بلا موضوع (${none})</option>` : ''}
       ${books.map((t) => `<option value="b:${esc(t)}"${pre === `b:${t}` ? ' selected' : ''}>كتاب: ${esc(t)} (${nb(t)})</option>`).join('')}
     </select></label>
     <div class="field"><span>الصيغة</span><div class="seg" id="bwFmt" role="group"><button type="button" data-action="ben-fmt" data-v="word" aria-pressed="true">وورد</button><button type="button" data-action="ben-fmt" data-v="pdf" aria-pressed="false">PDF</button></div></div>
     <label class="field" id="bwGroupF"${pre.startsWith('b:') ? ' hidden' : ''}><span>رتّبها</span><select id="bwGroup">
-      ${cats.length ? '<option value="cat">بالتصنيفات</option>' : ''}<option value="book">بالكتب</option>
+      ${cats.length ? '<option value="cat">بالمواضيع</option>' : ''}<option value="book">بالكتب</option>
     </select></label>
     <div class="sheet-actions"><button type="submit" class="primary">${icon('note')} نزّل الملف</button></div>`;
   showLib();
@@ -314,7 +341,7 @@ function runBenWord() {
   const book = what.startsWith('b:') ? what.slice(2) : '';
   const list = S.benefits.filter((f) => book ? benefitBookTitle(f) === book : !what || (what === '-' ? !benCatList(f).length : (f.cats || []).includes(what)));
   if (!list.length) { toast('لا فوائد في هذا الاختيار.'); return false; }
-  const name = book || (what === '-' ? 'بلا تصنيف' : what ? benCatName(what) : '');
+  const name = book || (what === '-' ? 'بلا موضوع' : what ? benCatName(what) : '');
   return benExport(list, name, book ? 'one' : what === '' ? group : group === 'cat' ? 'flat' : 'book', ldraft.fmt);
 }
 // group: 'cat' (by categories), 'book' (by books), 'flat' (one category, by books, the book under each title), 'one' (one book, by its pages)
@@ -327,7 +354,7 @@ function benExport(list, name, group, fmt) {
   else if (group === 'cat') {
     for (const c of benCats()) { const g = list.filter((f) => (f.cats || []).includes(c.id)); if (g.length) groups.push([c.name, g.slice().sort(byBook)]); }
     const rest = list.filter((f) => !benCatList(f).length);
-    if (rest.length) groups.push(['بلا تصنيف', rest.slice().sort(byBook)]);
+    if (rest.length) groups.push(['بلا موضوع', rest.slice().sort(byBook)]);
   } else for (const t of [...new Set(list.map(benefitBookTitle))].sort((a, b) => a.localeCompare(b, 'ar'))) groups.push([t, list.filter((f) => benefitBookTitle(f) === t).sort(byBook)]);
   const head = `${pageName('benefits')}${name ? `: ${name}` : ''}`;
   const meta = `${plural(list.length, 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة')} | ${dateBoth(today(), true)}`;
@@ -424,6 +451,7 @@ document.addEventListener('click', (e) => {
     case 'ben-cat-del': {
       if (!selArmed(el)) break;
       benCatsRenames();
+      tpRename(benCatName(v), '');
       S.settings.benCats = benCats().filter((c) => c.id !== v);
       for (const f of S.benefits) if ((f.cats || []).includes(v)) f.cats = f.cats.filter((x) => x !== v);
       if (benUi.cat === v) benUi.cat = '';
