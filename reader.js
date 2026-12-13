@@ -52,12 +52,15 @@ const RD_INKW = [18, 32, 56];
 // (v232, his words «بودي أن تضيف أكثر من نوع قلم»): the kinds of pen; «p» the pen of v231
 const RD_PENS = [['p', '🖊️', 'قلم'], ['f', '✒️', 'ريشة'], ['c', '✏️', 'رصاص'], ['h', '🖍️', 'تظليل']];
 function normalizeInk(s) {
-  const pts = (Array.isArray(s.pts) ? s.pts : []).map((n) => Math.round(Number(n) || 0)).filter((n) => n >= -100 && n <= 30000);
-  const P = pts.length % 2 ? pts.slice(0, -1) : pts;
+  // (v264) a point goes whole, its x and y together (and its pressure): dropping one number alone shifted every point
+  // after it, x read as y, and his writing came out as boxes and long slanted lines across the page
+  const raw = (Array.isArray(s.pts) ? s.pts : []).map((n) => Math.round(Number(n) || 0)), P = [], keep = [];
+  const ok = (n) => n >= -100 && n <= 30000;
+  for (let i = 0; i + 1 < raw.length; i += 2) if (ok(raw[i]) && ok(raw[i + 1])) { P.push(raw[i], raw[i + 1]); keep.push(i / 2); }
   const o = { id: String(s.id), p: Math.max(1, Math.round(Number(s.p) || 1)), c: RD_INK.some(([k]) => k === s.c) ? s.c : 'r', w: Math.min(120, Math.max(6, Math.round(Number(s.w) || 32))), pts: P, at: Number(s.at) || Date.now() };
   if (RD_PENS.some(([k]) => k === s.t) && s.t !== 'p') o.t = s.t;
   // the pressure at each point (0–100), for «ريشة» whose line grows with it
-  if (o.t === 'f' && Array.isArray(s.pr) && s.pr.length === P.length / 2) o.pr = s.pr.map((n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0))));
+  if (o.t === 'f' && Array.isArray(s.pr) && s.pr.length === raw.length >> 1) o.pr = keep.map((i) => s.pr[i]).map((n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0))));
   return o;
 }
 // (v259, his choice «هـ٢»): bookmarks he names, on a page of the file; kept with the book so every device has them
