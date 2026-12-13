@@ -1159,6 +1159,7 @@ function rdInkIn(cv, y0, y1) {
   let n = 0;
   for (let r = 0; r < rows; r++) {
     let k = 0;
+    if (rdRuleRow(data, W, r, Math.floor(W * 0.04), Math.ceil(W * 0.96), W)) continue;
     for (let c = Math.floor(W * 0.04); c < W * 0.96; c += 2) { const i = (r * W + c) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) k++; }
     if (k >= 2) n++;
   }
@@ -1250,6 +1251,18 @@ function rdEraseAt(e) {
 // the finger, where a short last line is as dark as a full one; across the whole width it was too faint to count,
 // and the line under it was taken. How far apart lines are is read over a wider stretch of the page, so a paragraph's
 // short line or the space between paragraphs does not make it two lines.)
+// (v268, his words «كي أحدد كلمة النفاق لا بد من تحديد الخط أسفلها!»): a row of a drawn line, as the rule above the
+// footnotes, is not writing: one dark run a fifth of the page wide or more, holding nearly all the row's ink (a word is
+// never that long). Its rows are left out where lines are looked for and where a line's text starts and ends; else a
+// short last line over the rule took the rule for its line, and its highlight ran along it.
+function rdRuleRow(data, w, r, c0, c1, W) {
+  let run = 0, best = 0, n = 0;
+  for (let c = c0; c < c1; c += 2) {
+    const i = (r * w + c) * 4;
+    if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) { n++; run++; if (run > best) best = run; } else run = 0;
+  }
+  return best * 2 >= W * 0.2 && best >= n * 0.8;
+}
 function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
   const W = cv.width, H = cv.height;
   if (!W || !H) return null;
@@ -1263,6 +1276,7 @@ function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
   const l0 = Math.max(0, Math.round((fx - fw) * W) - x0), l1 = Math.min(w, Math.round((fx + fw) * W) - x0);
   const ink = new Array(rows).fill(0), near = new Array(rows).fill(0);
   for (let r = 0; r < rows; r++) for (let q = 0; q < w; q += 2) {
+    if (q === 0 && rdRuleRow(data, w, r, 0, w, W)) break;
     const i = (r * w + q) * 4;
     if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) { ink[r]++; if (q >= l0 && q < l1) near[r]++; }
   }
@@ -1319,8 +1333,8 @@ function rdLineInk(cv, y, h) {
   let data;
   try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, top, W, rows).data; } catch { return null; }
   const dark = (i) => data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150;
-  const rowInk = new Array(rows).fill(0);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < W; c += 2) if (dark((r * W + c) * 4)) rowInk[r]++;
+  const rowInk = new Array(rows).fill(0), rule = new Array(rows).fill(false);
+  for (let r = 0; r < rows; r++) { if ((rule[r] = rdRuleRow(data, W, r, 0, W, W))) continue; for (let c = 0; c < W; c += 2) if (dark((r * W + c) * 4)) rowInk[r]++; }
   const mx = Math.max(...rowInk);
   if (mx < 2) return null;
   const body = [];
@@ -1331,7 +1345,7 @@ function rdLineInk(cv, y, h) {
   while (lo < W && !col(lo, body)) lo++;
   while (hi >= 0 && !col(hi, body)) hi--;
   if (lo > hi) return null;
-  const all = [...Array(rows).keys()], gap = Math.max(3, Math.round(bh * 0.8));
+  const all = [...Array(rows).keys()].filter((r) => !rule[r]), gap = Math.max(3, Math.round(bh * 0.8));
   for (let c = lo - 1, g = 0; c >= 0 && g <= gap; c--) { if (col(c, all)) { lo = c; g = 0; } else g++; }
   for (let c = hi + 1, g = 0; c < W && g <= gap; c++) { if (col(c, all)) { hi = c; g = 0; } else g++; }
   return { lo, hi, W, pad: Math.round(bh * 0.2) };
