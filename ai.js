@@ -8,6 +8,11 @@ const AI_MODELS = [
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (الأسرع والأرخص)'],
 ];
 const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5']); // support server-side refusal fallbacks
+// Gemini (Google AI Studio key, free tier) as a second provider: same AI.ask, requests translated to its REST API
+const GEM_MODELS = [
+  ['gemini-flash-latest', 'Gemini Flash (الافتراضي)'],
+  ['gemini-3.1-flash-lite', 'Gemini Flash-Lite (أسرع، وحدّه اليومي أوسع)'],
+];
 
 const AI = (() => {
   const KEY = 'mahami-ai';
@@ -29,6 +34,12 @@ const AI = (() => {
 
   function friendly(e) {
     if (e && e.code === 'nokey') return 'أضف مفتاح Claude من الإعدادات أولاً.';
+    if (e && e.code === 'nogkey') return 'أضف مفتاح جيمني من الإعدادات أولاً.';
+    if (e && e.code === 'gkey') return 'مفتاح جيمني غير صحيح. تحقق منه في الإعدادات.';
+    if (e && e.code === 'gquota') return 'بلغت حد جيمني المجاني الآن. انتظر دقيقة، وإن تكرر فقد بلغت حد اليوم ويعود غداً.';
+    if (e && e.code === 'gbusy') return 'خدمة جيمني مشغولة الآن. حاول بعد قليل.';
+    if (e && e.code === 'gconn') return 'تعذّر الاتصال. تحقق من الإنترنت.';
+    if (e && e.code === 'gbad') return 'رفض جيمني الطلب. حاول مرة أخرى، أو جرّب نموذجاً آخر من الإعدادات.';
     if (e && e.code === 'refusal') return 'اعتذر الذكاء الاصطناعي عن هذا الطلب. جرّب صياغة أخرى.';
     if (e && e.code === 'truncated') return 'كان الرد أطول من المسموح. جرّب طلباً أقصر.';
     if (e && e.code === 'parse') return 'وصل رد غير مفهوم. حاول مرة أخرى.';
@@ -44,8 +55,48 @@ const AI = (() => {
     return 'حدث خطأ غير متوقع. حاول مرة أخرى.';
   }
 
+  const gem = () => cfg.prov === 'gemini';
+  const gErr = (code, status) => Object.assign(new Error(code), { code, status });
+  // Anthropic-shaped prompt (string, or text/image blocks) → Gemini parts
+  const gParts = (prompt) => (typeof prompt === 'string' ? [{ text: prompt }] : prompt.map((b) => (b.type === 'image'
+    ? { inlineData: { mimeType: b.source.media_type, data: b.source.data } } : { text: b.text || '' })));
+  async function askGemini({ system, prompt, schema, maxTokens }) {
+    if (!cfg.gkey) throw gErr('nogkey');
+    const model = cfg.gmodel || GEM_MODELS[0][0];
+    const body = {
+      contents: [{ role: 'user', parts: gParts(prompt) }],
+      // thinking tokens count toward the output budget, so leave room for them
+      generationConfig: { maxOutputTokens: Math.min(65536, Math.max(maxTokens * 2, 8192)), ...(schema ? { responseMimeType: 'application/json', responseJsonSchema: schema } : {}) },
+    };
+    if (system) body.systemInstruction = { parts: [{ text: system }] };
+    let res;
+    try {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.gkey }, body: JSON.stringify(body) });
+    } catch { throw gErr('gconn'); }
+    let j = null;
+    try { j = await res.json(); } catch {}
+    if (!res.ok) {
+      const msg = JSON.stringify((j && j.error) || '');
+      if (res.status === 400 && /API_KEY_INVALID|API key not valid/i.test(msg)) throw gErr('gkey', 401);
+      if (res.status === 401 || res.status === 403) throw gErr('gkey', 401);
+      if (res.status === 429) throw gErr('gquota', 429);
+      if (res.status >= 500) throw gErr('gbusy', res.status);
+      throw gErr('gbad', res.status);
+    }
+    if (j && j.promptFeedback && j.promptFeedback.blockReason) throw gErr('refusal');
+    const cand = j && j.candidates && j.candidates[0];
+    if (!cand) throw gErr('parse');
+    if (cand.finishReason === 'MAX_TOKENS') throw gErr('truncated');
+    if (/SAFETY|RECITATION|PROHIBITED|BLOCKLIST|SPII/.test(cand.finishReason || '')) throw gErr('refusal');
+    const text = ((cand.content && cand.content.parts) || []).filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
+    if (!schema) return text;
+    try { return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { throw gErr('parse'); }
+  }
+
   // one request; returns parsed JSON when a schema is given, else text
   async function ask({ system, prompt, schema, effort = 'medium', maxTokens = 16000 }) {
+    if (gem()) return askGemini({ system, prompt, schema, maxTokens });
     const c = await getClient();
     const model = cfg.model || AI_MODELS[0][0];
     const params = {
@@ -66,11 +117,16 @@ const AI = (() => {
   }
 
   return {
-    on: () => !!cfg.key,
+    on: () => !!(gem() ? cfg.gkey : cfg.key),
+    gem,
     cfg: () => cfg,
     setKey(k) { cfg.key = k.trim(); store(); client = null; },
     setModel(m) { cfg.model = m; store(); },
-    clear() { cfg = {}; store(); client = null; },
+    setProv(p) { cfg.prov = p === 'gemini' ? 'gemini' : ''; store(); },
+    setGKey(k) { cfg.gkey = k.trim(); store(); },
+    setGModel(m) { cfg.gmodel = m; store(); },
+    clear() { delete cfg.key; delete cfg.model; store(); client = null; },
+    clearG() { delete cfg.gkey; delete cfg.gmodel; store(); },
     ask,
     friendly,
   };
@@ -95,7 +151,7 @@ const PRAYER_NAMES = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
 // ---------- busy indicator ----------
 async function withAI(btn, label, fn) {
-  if (!AI.on()) { toast('أضف مفتاح Claude من الإعدادات ← الذكاء الاصطناعي.'); return null; }
+  if (!AI.on()) { toast(`أضف مفتاح ${AI.gem() ? 'جيمني' : 'Claude'} من الإعدادات ← الذكاء الاصطناعي.`); return null; }
   const old = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spin"></span>${label}`; }
   try { return await fn(); }
@@ -305,10 +361,11 @@ async function aiNoteTool(btn, mode) {
 // ---------- settings ----------
 function aiSettingsHTML() {
   const c = AI.cfg();
-  return `<section class="panel">
-    <h2>الذكاء الاصطناعي</h2>
-    <p class="note-text explain">يضيف مساعداً ذكياً (Claude) يفهم كلامك ويحوّله إلى مهام، ويقترح خطوات المهام، ويخطط المشاريع، ويحوّل الفوائد إلى أعمال، ويلخّص الملاحظات، ويكتب خلاصة تقريرك الشهري.</p>
-    ${c.key ? `
+  const g = AI.gem();
+  const prov = `<div class="field"><span>من يجيب؟</span><div class="chips">
+      <button type="button" class="chip" aria-pressed="${!g}" data-action="ai-prov" data-v="">Claude</button>
+      <button type="button" class="chip" aria-pressed="${g}" data-action="ai-prov" data-v="gemini">جيمني (مجاني)</button></div></div>`;
+  const claude = c.key ? `
       <p class="note-text status-ok">مفعّل</p>
       <label class="field"><span>نوع الذكاء الاصطناعي</span><select id="aiModel">${AI_MODELS.map(([v, l]) => `<option value="${v}"${(c.model || AI_MODELS[0][0]) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <div class="btn-row"><button type="button" class="ghost" data-action="ai-test">تجربة الاتصال</button><button type="button" class="danger" data-action="ai-remove">إزالة المفتاح</button></div>`
@@ -321,8 +378,28 @@ function aiSettingsHTML() {
         </ol>
       </details>
       <label class="field"><span>مفتاح Claude</span><input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…" dir="ltr"></label>
-      <div class="btn-row"><button type="button" class="primary" data-action="ai-save">حفظ وتفعيل</button></div>`}
-    <p class="note-text explain">المفتاح يُحفظ على هذا الجهاز فقط، ولا يدخل في المزامنة أو النسخة الاحتياطية. كل طلب يُحسب من رصيدك في Anthropic.</p>
+      <div class="btn-row"><button type="button" class="primary" data-action="ai-save">حفظ وتفعيل</button></div>`;
+  const gemini = c.gkey ? `
+      <p class="note-text status-ok">جيمني مفعّل</p>
+      <label class="field"><span>نوع جيمني</span><select id="aiGModel">${GEM_MODELS.map(([v, l]) => `<option value="${v}"${(c.gmodel || GEM_MODELS[0][0]) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <div class="btn-row"><button type="button" class="ghost" data-action="ai-test">تجربة الاتصال</button><button type="button" class="danger" data-action="ai-gremove">إزالة مفتاح جيمني</button></div>`
+    : `
+      <details class="howto" open><summary>كيف أحصل على مفتاح جيمني مجاناً؟</summary>
+        <ol>
+          <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">صفحة مفاتيح جيمني</a> وادخل بحساب قوقل.</li>
+          <li>اضغط <b>Create API key</b> (لا يحتاج بطاقة بنكية).</li>
+          <li>انسخ المفتاح والصقه هنا.</li>
+        </ol>
+      </details>
+      <label class="field"><span>مفتاح جيمني</span><input type="password" id="aiGKey" autocomplete="off" placeholder="AIza…" dir="ltr"></label>
+      <div class="btn-row"><button type="button" class="primary" data-action="ai-gsave">حفظ وتفعيل</button></div>`;
+  return `<section class="panel">
+    <h2>الذكاء الاصطناعي</h2>
+    <p class="note-text explain">يضيف مساعداً ذكياً يفهم كلامك ويحوّله إلى مهام، ويقترح خطوات المهام، ويخطط المشاريع، ويحوّل الفوائد إلى أعمال، ويلخّص الملاحظات، ويكتب خلاصة تقريرك الشهري، ويقرأ ما تظلّله في القارئ.</p>
+    ${prov}
+    ${g ? gemini : claude}
+    ${g ? `<p class="note-text">المجاني له حد يومي، وقد تستعمل قوقل ما يُرسل إليه لتحسين خدماتها. مفتاح Claude ${c.key ? 'محفوظ' : 'يُضاف'} من «Claude» أعلاه.</p>` : ''}
+    <p class="note-text explain">المفتاح يُحفظ على هذا الجهاز فقط، ولا يدخل في المزامنة أو النسخة الاحتياطية.</p>
   </section>`;
 }
 
@@ -347,6 +424,21 @@ document.addEventListener('click', async (e) => {
     }
   }
   if (a === 'ai-remove') { AI.clear(); render(); toast('أُزيل المفتاح'); }
+  if (a === 'ai-prov') { AI.setProv(b.dataset.v); render(); toast(AI.gem() ? 'صار جيمني هو الذي يجيب' : 'صار Claude هو الذي يجيب'); }
+  if (a === 'ai-gremove') { AI.clearG(); render(); toast('أُزيل مفتاح جيمني'); }
+  if (a === 'ai-gsave') {
+    const k = (($('aiGKey') || {}).value || '').replace(/[\s\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+    if (k.length < 20) { toast('الصق مفتاح جيمني كاملاً'); return; }
+    AI.setGKey(k);
+    render();
+    try {
+      const ok = await AI.ask({ system: SYSTEM_AR, maxTokens: 200, prompt: 'Reply with one short Arabic greeting sentence for the user of a productivity app.' });
+      toast(`✨ ${ok}`);
+    } catch (e) {
+      if (e && e.code === 'gkey') { AI.clearG(); render(); toast('رفض جيمني هذا المفتاح فلم يُحفظ. انسخه من جديد كاملاً.'); }
+      else toast(AI.friendly(e));
+    }
+  }
   if (a === 'ai-test') {
     const r = await withAI(b, 'جارٍ الاتصال…', () => AI.ask({ system: SYSTEM_AR, effort: 'low', maxTokens: 200, prompt: 'Reply with: «الاتصال يعمل» and one short motivating sentence.' }));
     if (r) toast(r);
@@ -369,4 +461,5 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'aiModel') { AI.setModel(e.target.value); toast('تغيّر النموذج'); }
+  if (e.target.id === 'aiGModel') { AI.setGModel(e.target.value); toast('تغيّر النموذج'); }
 });
