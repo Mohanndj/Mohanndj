@@ -2974,16 +2974,16 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view[data-th="n"] .rd-pn { color: #6b7280; }
 .rd-view[data-th="k"] .rd-scroll { background: #000; }
 .rd-view[data-th="k"] .rd-pg { background: #000; box-shadow: none; }
-.rd-view[data-th="k"] .rd-pg canvas { filter: invert(1) hue-rotate(180deg) contrast(1.8) brightness(.72); } /* v269: contrast pushes a yellowed or grey scanned paper to pure black */
+.rd-view[data-th="k"] .rd-pg canvas { filter: invert(1) hue-rotate(180deg) contrast(1.8); } /* v270 white text; v269: contrast pushes a yellowed or grey scanned paper to pure black */
 .rd-view[data-th="k"] .rd-hl, .rd-view[data-th="k"] .rd-live { mix-blend-mode: normal; opacity: .3; }
 .rd-view[data-th="k"] .rd-pn { color: #4b5563; }
 /* v269 «أسود كالظلام بلا نور ولو أدنى»: the reader's own header, bars and boxes go black too, with dim text */
-.rd-view[data-th="k"] { --bg: #000; --card: #000; --fg: #8c8c8c; --muted: #5c5c5c; --line: #1f1f1f; --accent: #5f8f89; --accent-soft: #0b0b0b; color-scheme: dark; }
+.rd-view[data-th="k"] { --bg: #000; --card: #000; --fg: #ededed; --muted: #a3a3a3; --line: #1f1f1f; --accent: #5f8f89; --accent-soft: #0b0b0b; color-scheme: dark; }
 dialog.rd-view[data-th="k"]::backdrop { background: #000; }
-.rd-view[data-th="k"] .rd-head { background: #000; color: #8c8c8c; border-bottom: 1px solid #1a1a1a; }
-.rd-view[data-th="k"] .rd-head .icon-btn, .rd-view[data-th="k"] .rd-pgbtn, .rd-view[data-th="k"] .rd-benbtn { color: #8c8c8c; }
-.rd-view[data-th="k"] .rd-pgbtn, .rd-view[data-th="k"] .rd-benbtn, .rd-view[data-th="k"] .rd-head button { background: #0d0d0d; }
-.rd-view[data-th="k"] .rd-pgtag, .rd-view[data-th="k"] .rd-fbar button, .rd-view[data-th="k"] .rd-ffab, .rd-view[data-th="k"] .rd-erfab, .rd-view[data-th="k"] .rd-penbar, .rd-view[data-th="k"] .rd-tools, .rd-view[data-th="k"] .rd-pop, .rd-view[data-th="k"] .rd-during, .rd-view[data-th="k"] .rd-ask, .rd-view[data-th="k"] .rd-panel, .rd-view[data-th="k"] .rd-bubble, .rd-view[data-th="k"] .rd-gbar, .rd-view[data-th="k"] .rd-txpan, .rd-view[data-th="k"] .rd-msg { background: #000; color: #8c8c8c; border: 1px solid #1f1f1f; box-shadow: none; }
+.rd-view[data-th="k"] .rd-head { background: #000; color: #f2f2f2; border-bottom: 1px solid #1a1a1a; }
+.rd-view[data-th="k"] .rd-head .icon-btn, .rd-view[data-th="k"] .rd-pgbtn, .rd-view[data-th="k"] .rd-benbtn { color: #f2f2f2; }
+.rd-view[data-th="k"] .rd-pgbtn, .rd-view[data-th="k"] .rd-benbtn, .rd-view[data-th="k"] .rd-head button { background: #1a1a1a; box-shadow: inset 0 0 0 1px #3d3d3d; color: #f2f2f2; }
+.rd-view[data-th="k"] .rd-pgtag, .rd-view[data-th="k"] .rd-fbar button, .rd-view[data-th="k"] .rd-ffab, .rd-view[data-th="k"] .rd-erfab, .rd-view[data-th="k"] .rd-penbar, .rd-view[data-th="k"] .rd-tools, .rd-view[data-th="k"] .rd-pop, .rd-view[data-th="k"] .rd-during, .rd-view[data-th="k"] .rd-ask, .rd-view[data-th="k"] .rd-panel, .rd-view[data-th="k"] .rd-bubble, .rd-view[data-th="k"] .rd-gbar, .rd-view[data-th="k"] .rd-txpan, .rd-view[data-th="k"] .rd-msg { background: #000; color: #ededed; border: 1px solid #333; box-shadow: none; }
 .rd-view[data-th="k"] .rd-gnum, .rd-view[data-th="k"] .rd-txh { background: #1f3a37; color: #9fb8b4; box-shadow: none; }
 .rd-view[data-th="k"] .rd-mark { background: #1a1708; border-color: #3a3410; }
 /* v265 «بني ليلي»: the page turned over, warmed to beige, and its black ground lifted to dark brown */
