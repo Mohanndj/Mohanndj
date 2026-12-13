@@ -58,6 +58,8 @@ function normalizeInk(s) {
   if (o.t === 'f' && Array.isArray(s.pr) && s.pr.length === P.length / 2) o.pr = s.pr.map((n) => Math.max(0, Math.min(100, Math.round(Number(n) || 0))));
   return o;
 }
+// (v259, his choice «هـ٢»): bookmarks he names, on a page of the file; kept with the book so every device has them
+const normalizeBm = (x) => ({ id: String(x.id), p: Math.max(1, Math.round(Number(x.p) || 1)), n: String(x.n || '').trim().slice(0, 80), at: Number(x.at) || Date.now() });
 // «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
 function rdExKeep(x) { const o = {}; if (x && typeof x === 'object') for (const [k] of RD_EX) if (typeof x[k] === 'string' && x[k].trim()) o[k] = x[k]; return o; }
@@ -274,6 +276,7 @@ function rdDialog() {
       <button type="button" class="rd-pgbtn" data-rd="sync" id="rdSyncBtn" aria-label="زامن">⟳<span class="rd-sumtx"> زامن</span></button>
       <button type="button" class="rd-pgbtn" data-rd="sumpop" aria-label="مختصر">📝<span class="rd-sumtx"> مختصر</span></button>
       <button type="button" class="rd-pgbtn" data-rd="gather" aria-pressed="false" aria-label="اجمع">📎<span class="rd-sumtx"> اجمع</span></button>
+      <button type="button" class="rd-pgbtn" data-rd="bmpop" id="rdBmBtn" aria-label="الإشارات">🔖<span class="rd-sumtx"> إشارات</span></button>
       <button type="button" class="rd-pgbtn" data-rd="pgpop" id="rdPgBtn"></button>
       <button type="button" class="rd-benbtn" data-rd="panel" id="rdBenBtn" aria-label="فوائد هذه الصفحة"></button>
       <span class="rd-hd2">${rdToolBtns('rd-pgbtn')}<button type="button" class="rd-pgbtn" data-rd="focus"><i>🎯</i> تركيز</button><button type="button" class="rd-pgbtn" data-rd="menu" id="rdMenuBtn" aria-label="الأدوات" aria-expanded="false">☰</button></span>
@@ -285,6 +288,7 @@ function rdDialog() {
       <button type="button" data-rd="themes"><i>🎨</i>الألوان</button>
       <button type="button" data-rd="rem"><i>🔔</i>تذكير</button>
       <button type="button" data-rd="idea"><i>💡</i>فكرة</button>
+      <button type="button" data-rd="xpop"><i>📄</i>صدّر التظليلات</button>
     </div>
     <div class="rd-penbar" id="rdPenBar" hidden></div>
     <button type="button" class="rd-erfab" id="rdErFab" hidden aria-pressed="false" aria-label="امسح مرة بالقلم">🧽</button>
@@ -294,7 +298,7 @@ function rdDialog() {
     <div class="rd-pgtag" id="rdPgTag" aria-live="polite"></div>
     <div class="rd-fbar" id="rdFBar"><button type="button" class="wr-tm rd-fonly" data-rd="rem">🔔 تذكير</button><button type="button" class="wr-tm rd-fonly" data-rd="idea">💡 فكرة</button><button type="button" class="wr-tm" id="rdTmBtn" data-rd="tmpop" aria-label="مؤقت التركيز">⏱ مؤقت</button><button type="button" class="wr-tm rd-fonly" data-rd="focusx" aria-label="اخرج من التركيز">✕</button></div>
     <button type="button" class="rd-ffab" id="rdFFab" data-rd="fpanel" aria-expanded="false" aria-label="أدوات التركيز"><b>☰</b><small id="rdFTm" hidden></small></button>
-    <div class="rd-fpanel" id="rdFPanel" hidden>${rdToolBtns('', true)}<button type="button" data-rd="gather" aria-pressed="false"><i>📎</i>اجمع</button><button type="button" data-rd="tmpop"><i>⏱</i>مؤقت<small id="rdFTm2"></small></button><button type="button" data-rd="rem"><i>🔔</i>تذكير</button><button type="button" data-rd="idea"><i>💡</i>فكرة</button><button type="button" data-rd="focusx"><i>✕</i>اخرج</button></div>
+    <div class="rd-fpanel" id="rdFPanel" hidden>${rdToolBtns('', true)}<button type="button" data-rd="gather" aria-pressed="false"><i>📎</i>اجمع</button><button type="button" data-rd="bmpop"><i>🔖</i>إشارات</button><button type="button" data-rd="tmpop"><i>⏱</i>مؤقت<small id="rdFTm2"></small></button><button type="button" data-rd="rem"><i>🔔</i>تذكير</button><button type="button" data-rd="idea"><i>💡</i>فكرة</button><button type="button" data-rd="focusx"><i>✕</i>اخرج</button></div>
     <div class="wr-tmpop rd-tmpop" id="rdTmPop" hidden></div>
       </div>
       <aside class="rd-panel" id="rdPanel"></aside>
@@ -411,13 +415,14 @@ function rdPopsClose() {
 function rdBuild() {
   const st = rdState;
   const box = $('rdPages');
-  box.innerHTML = Array.from({ length: st.n }, (_, i) => `<div class="rd-pg" data-p="${i + 1}"><canvas></canvas><div class="rd-hls"></div><svg class="rd-ink" aria-hidden="true"></svg><span class="rd-pn">${i + 1}</span></div>`).join('');
+  box.innerHTML = Array.from({ length: st.n }, (_, i) => `<div class="rd-pg" data-p="${i + 1}"><canvas></canvas><div class="rd-hls"></div><svg class="rd-ink" aria-hidden="true"></svg><span class="rd-pn">${i + 1}</span><i class="rd-bmk" hidden aria-hidden="true">🔖</i></div>`).join('');
   rdSizes();
   st.io = new IntersectionObserver((list) => { for (const en of list) if (en.isIntersecting) rdDraw(Number(en.target.dataset.p)); }, { root: $('rdScroll'), rootMargin: '120% 0px' });
   for (const pg of box.children) st.io.observe(pg);
   st.ro = new ResizeObserver(() => { if (rdState && Math.abs($('rdScroll').clientWidth - rdState.SW) > 2) { const cur = rdState.cur; rdSizes(); rdRedrawAll(); rdGo(cur); } });
   st.ro.observe($('rdScroll'));
   for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
+  rdBmPaint();
   rdPanelShow();
   rdGo(st.cur);
 }
@@ -586,6 +591,7 @@ function rdHeadShow() {
   $('rdPgTag').textContent = `${st.cur} من ${st.n}`;
   const n = rdPageBens(b, st.cur).length;
   $('rdBenBtn').textContent = `💡 ${n || 'صفر'}`;
+  $('rdBmBtn').classList.toggle('on', b.bm.some((x) => x.p === st.cur));
   rdAskNoteShow();
 }
 
@@ -612,6 +618,14 @@ function rdAction(a, el, e) {
   if (a === 'sumgo') { rdSumMake(el); return; }
   if (a === 'sumshow') { rdPopHide(); rdClose(); libShelf.tab = 'sums'; libShelf.open = el.dataset.v; ui.tab = 'library'; render(); return; }
   if (a === 'pgset') { rdPgSet(); return; }
+  if (a === 'bmpop') { rdBubbleHide(); $('rdTmPop').hidden = true; st.bmEd = ''; rdBmPop(); return; }
+  if (a === 'bmadd') { rdBmAdd(); return; }
+  if (a === 'bmgo') { const x = rdBook().bm.find((y) => y.id === el.dataset.v); if (x) { rdPopHide(); rdGo(x.p); rdPanelShow(); rdSaveAt(); } return; }
+  if (a === 'bmed') { st.bmEd = st.bmEd === el.dataset.v ? '' : el.dataset.v; rdBmPop(); setTimeout(() => { const i = $('rdBmIn'); if (i) { i.focus(); i.select(); } }, 30); return; }
+  if (a === 'bmdel') { rdBmDel(el); return; }
+  if (a === 'xpop') { rdBubbleHide(); st.xc = st.xc || ''; rdXPop(); return; }
+  if (a === 'xc') { st.xc = el.dataset.v; rdXPop(); return; }
+  if (a === 'xgo') { rdXGo(el); return; }
   if (a === 'pggo') { rdPgGo(); return; }
   if (a === 'popx') { rdPopHide(); rdBubbleHide(); return; }
   if (a === 'gather') { rdGather(!st.gather); return; }
@@ -704,6 +718,132 @@ function rdPgGo() {
   if (!(n > 0) || p < 1 || p > st.n) { rdMsg('هذه الصفحة ليست في الملف.'); return; }
   rdPopHide();
   rdGo(p); rdPanelShow(); rdSaveAt();
+}
+
+// ---------- «🔖 إشارات» (v259, his choice «هـ٢»): a page he marks with a name, a list that takes him back to it ----------
+function rdBmPaint() {
+  const b = rdBook(), st = rdState;
+  if (!b || !st) return;
+  const on = new Set(b.bm.map((x) => x.p));
+  for (const pg of $('rdPages').children) { const i = pg.querySelector('.rd-bmk'); if (i) i.hidden = !on.has(Number(pg.dataset.p)); }
+  if ($('rdBmBtn')) $('rdBmBtn').classList.toggle('on', on.has(st.cur));
+}
+function rdBmPop() {
+  const st = rdState, b = rdBook();
+  if (!st || !b) return;
+  const list = b.bm.slice().sort((x, y) => x.p - y.p || x.at - y.at);
+  const ed = st.bmEd ? b.bm.find((x) => x.id === st.bmEd) : null;
+  if (st.bmEd && !ed) st.bmEd = '';
+  const pop = $('rdPop');
+  pop.className = 'rd-pop rd-bmpop';
+  pop.innerHTML = `<b class="rd-pop-h">🔖 إشاراتك</b>
+    <label class="field"><span>${ed ? `اسم الإشارة في ${esc(rdPageLabel(b, ed.p))}` : `ضع إشارة على هذه الصفحة (${esc(rdPageLabel(b, st.cur))})`}</span><span class="rd-inrow"><input type="text" id="rdBmIn" maxlength="80" placeholder="مثال: تعريف الإيمان" value="${ed ? esc(ed.n) : ''}"><button type="button" class="primary" data-rd="bmadd">${ed ? 'احفظ الاسم' : 'ضع إشارة'}</button></span></label>
+    ${list.length ? `<div class="rd-bmlist">${list.map((x) => `<div class="rd-bmrow${x.id === st.bmEd ? ' ed' : ''}${x.p === st.cur ? ' here' : ''}"><button type="button" class="rd-bmgo" data-rd="bmgo" data-v="${x.id}"><b>${esc(x.n || 'بلا اسم')}</b><small>${esc(rdPageLabel(b, x.p))}</small></button><button type="button" class="ghost" data-rd="bmed" data-v="${x.id}" aria-label="عدّل اسمها">✎</button><button type="button" class="ghost" data-rd="bmdel" data-v="${x.id}" aria-label="احذفها">✕</button></div>`).join('')}</div>` : '<p class="note-text">لا إشارات في هذا الكتاب بعد.</p>'}
+    <button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
+  pop.hidden = false;
+}
+function rdBmAdd() {
+  const st = rdState, b = rdBook(), inp = $('rdBmIn');
+  if (!st || !b || !inp) return;
+  const n = inp.value.trim();
+  if (!n) { rdMsg('اكتب اسماً للإشارة.'); inp.focus(); return; }
+  const ed = st.bmEd ? b.bm.find((x) => x.id === st.bmEd) : null;
+  if (ed) { ed.n = n.slice(0, 80); st.bmEd = ''; rdMsg('عُدّل اسمها'); }
+  else { b.bm.push(normalizeBm({ id: uid(), p: st.cur, n })); rdMsg(`وُضعت إشارة «${n}» على ${rdPageLabel(b, st.cur)}`); }
+  save();
+  rdBmPaint();
+  rdBmPop();
+}
+let rdBmArmed = { id: '', at: 0 };
+function rdBmDel(el) {
+  const st = rdState, b = rdBook(), id = el.dataset.v;
+  if (!b) return;
+  if (rdBmArmed.id !== id || Date.now() - rdBmArmed.at > 3000) {
+    rdBmArmed = { id, at: Date.now() };
+    el.textContent = 'متأكد؟'; el.classList.add('armed');
+    setTimeout(() => { if (el.isConnected && rdBmArmed.id === id) { el.textContent = '✕'; el.classList.remove('armed'); } }, 3000);
+    return;
+  }
+  rdBmArmed = { id: '', at: 0 };
+  b.bm = b.bm.filter((x) => x.id !== id);
+  if (st.bmEd === id) st.bmEd = '';
+  save();
+  rdBmPaint();
+  rdBmPop();
+  rdMsg('حُذفت الإشارة');
+}
+
+// ---------- «📄 صدّر التظليلات» (v259, his choice «و٢»): a Word file of the book's highlights in the order of its pages ----------
+const rdTop = (h) => Math.min(...h.r.map((r) => r[1]));
+const rdXList = (b, c) => b.hl.filter((h) => !c || h.c === c).sort((x, y) => x.p - y.p || rdTop(x) - rdTop(y));
+const rdXN = (n) => (n === 1 ? 'تظليل واحد' : `${n} تظليلات`);
+function rdXPop(busy, err) {
+  const st = rdState, b = rdBook();
+  if (!st || !b) return;
+  const counts = RD_COLORS.map(([k, col, n]) => [k, col, n, b.hl.filter((h) => h.c === k).length]).filter((x) => x[3]);
+  if (st.xc && !counts.some((x) => x[0] === st.xc)) st.xc = '';
+  const list = rdXList(b, st.xc), unread = list.filter((h) => !h.t).length;
+  const pop = $('rdPop');
+  pop.className = 'rd-pop rd-xpop';
+  pop.innerHTML = `<b class="rd-pop-h">📄 صدّر التظليلات في ملف وورد</b>
+    ${b.hl.length ? `<div class="field"><span>الألوان</span><div class="rd-xcs"><button type="button" class="chip" aria-pressed="${!st.xc}" data-rd="xc" data-v="">الكل (${b.hl.length})</button>${counts.map(([k, col, n, c]) => `<button type="button" class="chip" aria-pressed="${st.xc === k}" data-rd="xc" data-v="${k}"><u style="background:${col}"></u>${esc(n)} (${c})</button>`).join('')}</div></div>
+    <p class="note-text">كل تظليل بنصه تحت رقم صفحته، ومعه شرحه وحوارك عنه إن كانا.</p>
+    ${unread ? `<p class="note-text rd-xun">${rdXN(unread)} لم يقرأ الذكاء الاصطناعي ${unread === 1 ? 'نصه' : 'نصها'} بعد، ${AI.on() ? `${unread === 1 ? 'يُقرأ' : 'تُقرأ'} عند التصدير واحداً بعد واحد، وهذا من رصيد الذكاء الاصطناعي.` : 'ولن تدخل الملف حتى تضيف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».'}</p>` : ''}
+    ${busy ? `<div class="rd-busy${err ? ' rd-err' : ''}">${err ? '' : '<span class="spin"></span>'}${esc(busy)}</div>` : ''}
+    <span class="rd-inrow"><button type="button" class="primary" data-rd="xgo"${busy && !err ? ' disabled' : ''}>صدّر</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></span>` : '<p class="note-text">لا تظليل في هذا الكتاب بعد.</p><button type="button" class="ghost" data-rd="popx">إغلاق</button>'}`;
+  pop.hidden = false;
+}
+async function rdXGo() {
+  const st = rdState, b = rdBook();
+  if (!st || !b || st.xBusy) return;
+  const c = st.xc, list = rdXList(b, c);
+  if (!list.length) return;
+  const open = () => rdState === st && !$('rdPop').hidden && $('rdPop').classList.contains('rd-xpop');
+  const say = (t, err) => { if (open()) rdXPop(t, err); };
+  st.xBusy = true;
+  try {
+    // what Claude has not read yet is read now, one after another (each kept, so it is not paid for again)
+    if (AI.on()) {
+      const un = list.filter((h) => !h.t);
+      for (let k = 0; k < un.length; k++) {
+        if (!open()) return; // he closed the window: what was read so far is kept
+        const t = await rdRead(un[k], null, (x, err) => say(x && !err && un.length > 1 ? `${x} (${k + 1} من ${un.length})` : x, err));
+        if (!t) return; // its message stays in the window
+      }
+    }
+  } finally { st.xBusy = false; }
+  if (rdState !== st) return;
+  const done = list.filter((h) => h.t);
+  if (!done.length) { say('لا نص مقروء في هذه التظليلات بعد.', true); return; }
+  const ar = (x) => digitsOut(String(x));
+  const color = c ? (RD_COLORS.find(([k]) => k === c) || [])[2] : '';
+  const head = `تظليلات «${b.title}»`;
+  const meta = [b.author || '', color ? `اللون: ${color}` : '', rdXN(done.length), dateBoth(today(), true)].filter(Boolean).join(' | ');
+  const P = [{ style: 'Title', text: head }, { style: 'Meta', text: ar(meta), center: true }];
+  const lines = (txt) => { const xs = String(txt).split('\n').map((x) => x.trim()).filter(Boolean); xs.forEach((t, j) => P.push({ style: j === xs.length - 1 ? 'Normal' : 'Tight', text: ar(t) })); };
+  let last = 0;
+  for (const h of done) {
+    if (h.p !== last) { P.push({ style: 'Heading1', text: ar(rdPgName(b, h.p)) }); last = h.p; }
+    else P.push({ style: 'Sep', text: '✦' });
+    lines(h.t);
+    for (const [k, n] of RD_EX) if (h.x[k]) { P.push({ style: 'Question', text: `الشرح ${n}` }); lines(h.x[k]); }
+    if (h.q.length) {
+      P.push({ style: 'Question', text: 'حوارك عن النص' });
+      for (const m of h.q) { P.push({ style: 'Tight', runs: [{ text: 'سؤالك: ', bold: true }, { text: ar(m.q) }] }); lines(`الجواب: ${m.a}`); }
+    }
+  }
+  const skipped = list.length - done.length;
+  const blob = Docx.build(P, { title: head });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `mahami-highlights-${today()}.docx`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  rdPopHide();
+  rdMsg(`جُهّز ملف الوورد (${rdXN(done.length)}). تجده في التنزيلات.${skipped ? ` ولم يدخل ${rdXN(skipped)} لم يُقرأ نصها.` : ''}`, !!skipped);
 }
 
 // ---------- highlights ----------
@@ -2153,6 +2293,7 @@ async function rdSync(auto) {
     if (!ok) { if (!auto) rdMsg(`لم تتم المزامنة: ${Sync.status()}`, true); return; }
     if (!b) return;
     for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
+    rdBmPaint();
     rdHeadShow(); rdPanelShow();
     if (b.rdAt && b.rdAt !== before && b.rdAt !== st.cur && b.rdAt <= st.n) { // the other device's page came with it
       rdGo(b.rdAt);
@@ -2173,6 +2314,7 @@ document.addEventListener('wai-synced', function rdOnSynced() {
   if (!st || !st.n || !rdBook()) return;
   if (st.stroke || st.ink || st.pinch || st.hold || st.hand || (st.ptrs && st.ptrs.size)) { rdSyncedT = setTimeout(rdOnSynced, 600); return; }
   for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
+  rdBmPaint();
   rdHeadShow(); rdPanelShow();
 });
 
