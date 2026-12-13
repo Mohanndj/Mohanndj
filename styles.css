@@ -3120,3 +3120,8 @@ dialog.wf-dlg { z-index: 20; }
 .lb-tg-wr { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; padding: 10px; border-radius: 10px; background: var(--accent-soft, #ecfdf5); }
 .lb-tg-wr > b { font-size: .95em; }
 .lb-tg-wr button { text-align: start; justify-content: flex-start; white-space: normal; }
+.lb-tg-act { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+.lb-tg-mv { display: inline-flex; gap: 4px; margin-inline-start: auto; }
+.lb-tg-mv button { min-width: 38px; }
+.lb-tg-ren { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.lb-tg-ren input { flex: 1 1 160px; min-width: 0; }
