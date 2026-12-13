@@ -69,6 +69,12 @@ const Voice = (() => {
       // for it on the timer's left (the editor's «wr-mic»)
       left = Math.max(6, t.left - size - 6);
       top = t.top + (t.height - size) / 2;
+    } else if (target.closest('.rd-tx')) {
+      // v260: on a text box of the reader, above its frame, so it covers neither his words nor the box's handles
+      // (and below it when its tools are above it)
+      const pan = document.getElementById('rdTxPan'), up = pan && pan.getBoundingClientRect().top < r.top;
+      left = Math.max(6, r.left + 20);
+      top = up ? Math.min(vh - size - 6, r.bottom + 12) : Math.max(6, r.top - size - 12);
     } else if (t && t.width && t.top < vh && top + size > t.top - 6 && top < t.bottom && left < t.right && left + size > t.left) top = Math.max(6, t.top - size - 8);
     btn.style.top = `${top}px`;
     btn.style.left = `${left}px`;

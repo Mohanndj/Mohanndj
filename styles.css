@@ -3057,3 +3057,30 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-xcs .chip u { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
 .rd-xun { color: var(--fg); }
 @media (max-width: 480px) { .rd-head { column-gap: 4px; } .rd-head > .rd-pgbtn { padding: 6px 7px; } .rd-head > .rd-benbtn { padding: 6px 8px; } }
+/* «✎ نص» in the reader (v260): a box on the page with a thin frame in its text's colour */
+.rd-txs { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.rd-tx { position: absolute; pointer-events: auto; background: var(--rd-tint, #fff); box-sizing: border-box; border: 1px solid var(--c); color: var(--c); border-radius: 3px; padding: .25em .45em; line-height: 1.55; direction: rtl; text-align: start; user-select: none; -webkit-user-select: none; }
+.rd-txt { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.55em; outline: none; }
+.rd-tx.ed .rd-txt { user-select: text; -webkit-user-select: text; cursor: text; }
+.rd-tx.sel { outline: 2px dashed var(--accent); outline-offset: 5px; }
+.rd-txh { position: absolute; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; font: 700 16px/1 system-ui, sans-serif; touch-action: none; box-shadow: 0 1px 4px rgba(0,0,0,.3); cursor: grab; }
+.rd-txmv { top: -22px; left: -22px; }
+.rd-txrz { bottom: -22px; left: -22px; cursor: ew-resize; }
+.rd-txpan { position: absolute; z-index: 4; pointer-events: auto; display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--card); color: var(--fg); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: .9rem; direction: rtl; }
+.rd-txrow { display: flex; align-items: flex-start; gap: 8px; }
+.rd-txrow > span { flex: none; width: 38px; padding-top: 6px; color: var(--muted); font-size: .85rem; }
+.rd-txfs, .rd-txcs, .rd-txss, .rd-txbtns { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rd-txfs { max-height: 180px; overflow-y: auto; }
+.rd-txcs button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; padding: 0; box-shadow: inset 0 0 0 2px rgba(255,255,255,.6); }
+.rd-txcs button[aria-pressed="true"] { border-color: var(--fg); }
+.rd-txss small { color: var(--muted); }
+.rd-txbtns .rd-txdel { color: #b91c1c; }
+.rd-txbtns .rd-txdel.armed { background: #b91c1c; color: #fff; }
+.rd-view[data-th="k"] .rd-tx { background: #000; }
+.rd-view[data-th="n"] .rd-tx { background: #2b2b2b; }
+.rd-view[data-th="k"] .rd-tx[data-c="k"], .rd-view[data-th="n"] .rd-tx[data-c="k"] { --c: #f2f2f2 !important; }
+.rd-view[data-th="k"] .rd-tx[data-c="m"], .rd-view[data-th="n"] .rd-tx[data-c="m"] { --c: #f87171 !important; }
+.rd-view[data-th="k"] .rd-tx[data-c="v"], .rd-view[data-th="n"] .rd-tx[data-c="v"] { --c: #c4b5fd !important; }
+.rd-view[data-th="k"] .rd-tx[data-c="b"], .rd-view[data-th="n"] .rd-tx[data-c="b"] { --c: #93c5fd !important; }
+/* on a phone the second row shows its buttons' signs alone, as the first row does, so «☰» stays on the screen */
+@media (max-width: 480px) { .rd-hd2 .rd-lb { display: none; } }

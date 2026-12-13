@@ -46,6 +46,7 @@ function normalizeBook(b) {
     rdAt: Number(b.rdAt) > 0 ? Math.round(Number(b.rdAt)) : 0, rdOff: Number.isFinite(Number(b.rdOff)) ? Math.round(Number(b.rdOff)) : 0,
     hl: Array.isArray(b.hl) ? b.hl.filter((h) => h && h.id).map(normalizeHl).filter((h) => h.r.length) : [],
     bm: Array.isArray(b.bm) ? b.bm.filter((x) => x && x.id).map(normalizeBm) : [], // (v259) «🔖 إشارات» in the reader
+    tx: Array.isArray(b.tx) ? b.tx.filter((x) => x && x.id).map(normalizeRdTx) : [], // (v260) «✎ نص» boxes on the reader's pages
     ink: Array.isArray(b.ink) ? b.ink.filter((x) => x && x.id).map(normalizeInk).filter((x) => x.pts.length >= 2) : [], // the pen (v231)
     ask: normalizeAsk(b.ask), // «✨ اسأل» (v229)
     sums: Array.isArray(b.sums) ? b.sums.filter((x) => x && x.id && x.text).map(normalizeSum) : [], // «مختصرات» (v223)

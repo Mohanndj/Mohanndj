@@ -59,6 +59,9 @@ function normalizeInk(s) {
   return o;
 }
 // (v259, his choice «هـ٢»): bookmarks he names, on a page of the file; kept with the book so every device has them
+// (v260) «✎ نص»: a text box he writes on the page, in a font, colour and size he picks, with a thin frame. x, y, w are
+// fractions of the page; s is the size in thousandths of the page's width, so it grows and shrinks with the page
+const normalizeRdTx = (x) => ({ id: String(x.id), p: Math.max(1, Math.round(Number(x.p) || 1)), x: Math.min(.98, Math.max(0, Number(x.x) || 0)), y: Math.min(.99, Math.max(0, Number(x.y) || 0)), w: Math.min(1, Math.max(.06, Number(x.w) || .5)), t: String(x.t || '').slice(0, 4000), f: String(x.f || ''), c: String(x.c || 'r'), s: Math.min(120, Math.max(10, Number(x.s) || 28)), at: Number(x.at) || Date.now() });
 const normalizeBm = (x) => ({ id: String(x.id), p: Math.max(1, Math.round(Number(x.p) || 1)), n: String(x.n || '').trim().slice(0, 80), at: Number(x.at) || Date.now() });
 // «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
@@ -77,7 +80,7 @@ const RD_COLORS = [['y', '#fde047', 'أصفر'], ['g', '#86efac', 'أخضر'], [
 // the focus panel; «ظلّل» carries the colours
 function rdToolBtns(cls, wide) {
   const c = cls ? ` class="${cls}"` : '';
-  return `<button type="button"${cls || wide ? ` class="${[cls, wide ? 'rd-fwide' : ''].filter(Boolean).join(' ')}"` : ''} data-rd="mode" data-v="hl" aria-pressed="false"><i>🖍</i> ظلّل<span class="rd-dots">${RD_COLORS.map(([k, col, n]) => `<u data-rd="color" data-v="${k}" style="background:${col}" aria-label="${esc(n)}"></u>`).join('')}</span></button><button type="button"${c} data-rd="mode" data-v="erase" aria-pressed="false"><i>🧽</i> امسح</button><button type="button"${c} data-rd="ask" aria-pressed="false"><i>✨</i> اسأل</button>`;
+  return `<button type="button"${cls || wide ? ` class="${[cls, wide ? 'rd-fwide' : ''].filter(Boolean).join(' ')}"` : ''} data-rd="mode" data-v="hl" aria-pressed="false"><i>🖍</i> ظلّل<span class="rd-dots">${RD_COLORS.map(([k, col, n]) => `<u data-rd="color" data-v="${k}" style="background:${col}" aria-label="${esc(n)}"></u>`).join('')}</span></button><button type="button"${c} data-rd="mode" data-v="erase" aria-pressed="false"><i>🧽</i><span class="rd-lb"> امسح</span></button><button type="button"${c} data-rd="ask" aria-pressed="false"><i>✨</i><span class="rd-lb"> اسأل</span></button><button type="button"${c} data-rd="mode" data-v="tx" aria-pressed="false"><i>✎</i><span class="rd-lb"> نص</span></button>`;
 }
 const rdColor = (k) => (RD_COLORS.find(([x]) => x === k) || RD_COLORS[0])[1];
 
@@ -279,7 +282,7 @@ function rdDialog() {
       <button type="button" class="rd-pgbtn" data-rd="bmpop" id="rdBmBtn" aria-label="الإشارات">🔖<span class="rd-sumtx"> إشارات</span></button>
       <button type="button" class="rd-pgbtn" data-rd="pgpop" id="rdPgBtn"></button>
       <button type="button" class="rd-benbtn" data-rd="panel" id="rdBenBtn" aria-label="فوائد هذه الصفحة"></button>
-      <span class="rd-hd2">${rdToolBtns('rd-pgbtn')}<button type="button" class="rd-pgbtn" data-rd="focus"><i>🎯</i> تركيز</button><button type="button" class="rd-pgbtn" data-rd="menu" id="rdMenuBtn" aria-label="الأدوات" aria-expanded="false">☰</button></span>
+      <span class="rd-hd2">${rdToolBtns('rd-pgbtn')}<button type="button" class="rd-pgbtn" data-rd="focus"><i>🎯</i><span class="rd-lb"> تركيز</span></button><button type="button" class="rd-pgbtn" data-rd="menu" id="rdMenuBtn" aria-label="الأدوات" aria-expanded="false">☰</button></span>
     </div>
     <div class="rd-main">
       <div class="rd-col" id="rdCol">
@@ -378,6 +381,7 @@ async function rdOpen(id) {
 function rdClose(fromDialog) {
   if (!rdState) return;
   const st = rdState;
+  rdTxDone();
   rdSaveAt(true);
   rdProgress();
   rdMenu(false); rdPenBar(false); rdErFab(true);
@@ -398,6 +402,7 @@ function rdClose(fromDialog) {
   render();
 }
 function rdPopsClose() {
+  if (rdState && rdState.txSel) { rdTxDone(); return true; }
   if ($('rdTools') && !$('rdTools').hidden) { rdMenu(false); return true; }
   if ($('rdFPanel') && !$('rdFPanel').hidden) { rdFPanel(false); return true; }
   if ($('rdPenBar') && !$('rdPenBar').hidden) { rdPenBar(false); return true; }
@@ -415,14 +420,14 @@ function rdPopsClose() {
 function rdBuild() {
   const st = rdState;
   const box = $('rdPages');
-  box.innerHTML = Array.from({ length: st.n }, (_, i) => `<div class="rd-pg" data-p="${i + 1}"><canvas></canvas><div class="rd-hls"></div><svg class="rd-ink" aria-hidden="true"></svg><span class="rd-pn">${i + 1}</span><i class="rd-bmk" hidden aria-hidden="true">🔖</i></div>`).join('');
+  box.innerHTML = Array.from({ length: st.n }, (_, i) => `<div class="rd-pg" data-p="${i + 1}"><canvas></canvas><div class="rd-hls"></div><svg class="rd-ink" aria-hidden="true"></svg><div class="rd-txs"></div><span class="rd-pn">${i + 1}</span><i class="rd-bmk" hidden aria-hidden="true">🔖</i></div>`).join('');
   rdSizes();
   st.io = new IntersectionObserver((list) => { for (const en of list) if (en.isIntersecting) rdDraw(Number(en.target.dataset.p)); }, { root: $('rdScroll'), rootMargin: '120% 0px' });
   for (const pg of box.children) st.io.observe(pg);
   st.ro = new ResizeObserver(() => { if (rdState && Math.abs($('rdScroll').clientWidth - rdState.SW) > 2) { const cur = rdState.cur; rdSizes(); rdRedrawAll(); rdGo(cur); } });
   st.ro.observe($('rdScroll'));
   for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
-  rdBmPaint();
+  rdBmPaint(); rdTxPaint();
   rdPanelShow();
   rdGo(st.cur);
 }
@@ -430,6 +435,7 @@ function rdSizes() {
   const st = rdState;
   st.SW = $('rdScroll').clientWidth;
   st.W = Math.round(Math.max(200, Math.min(st.SW - 16, 980)) * (st.z || 1));
+  $('rdPages').style.setProperty('--pw', `${st.W}px`); // (v260) the text boxes' letters grow with the page
   for (const pg of $('rdPages').children) {
     const r = st.sizes[pg.dataset.p] || st.ratio;
     pg.style.width = `${st.W}px`; pg.style.height = `${Math.round(st.W * r)}px`;
@@ -608,10 +614,18 @@ function rdAction(a, el, e) {
   if (a === 'close') { rdClose(); return; }
   if (a === 'menu') { rdMenu(); return; }
   if (a === 'fpanel') { rdFPanel(); return; }
-  if (a === 'sync') { rdSync(); return; }
+  if (a === 'sync') { rdTxDone(); rdSync(); return; }
   if (a === 'pen') { rdPenSet(el.dataset.k, el.dataset.v); return; }
   if (a === 'color') { e.stopPropagation(); st.color = el.dataset.v; rdKeep('mahami-rdcolor', st.color); st.mode = 'hl'; rdModeShow(); return; }
-  if (a === 'mode') { st.mode = el.dataset.v === 'erase' && st.mode !== 'erase' ? 'erase' : 'hl'; rdBubbleHide(); rdModeShow(); return; } // rdBubbleHide takes the frame off the chosen highlight too
+  if (a === 'mode') { const v = el.dataset.v; st.mode = (v === 'erase' || v === 'tx') && st.mode !== v ? v : 'hl'; rdBubbleHide(); rdTxDone(); rdModeShow(); if (st.mode === 'tx') rdMsg('اضغط في الصفحة حيث تريد النص.'); return; }
+  if (a === 'txsel') { if (st.txEd !== el.dataset.v) rdTxSel(el.dataset.v); return; }
+  if (a === 'txf') { rdTxSet('f', el.dataset.v); return; }
+  if (a === 'txmore') { st.txMore = !st.txMore; rdTxPanel(); return; }
+  if (a === 'txc') { rdTxSet('c', el.dataset.v); return; }
+  if (a === 'txs') { const x = rdTxOf(st.txSel); if (x) rdTxSet('s', Math.round(Math.min(120, Math.max(10, x.s * (el.dataset.v === '+' ? 1.15 : 1 / 1.15))))); return; }
+  if (a === 'txed') { rdTxEdit(st.txSel); return; }
+  if (a === 'txok') { rdTxDone(); return; }
+  if (a === 'txdel') { rdTxDel(el); return; } // rdBubbleHide takes the frame off the chosen highlight too
   if (a === 'panel') { rdPanelToggle(); return; }
   if (a === 'pgpop') { rdPgPop(); return; }
   if (a === 'sumpop') { rdBubbleHide(); rdSumPop(); return; }
@@ -895,6 +909,9 @@ function rdDown(e) {
   if (!$('rdFPanel').hidden) rdFPanel(false); // (v251) a tap on the page hides the focus tools
   const pg = e.target.closest('.rd-pg');
   // (v231, his words «أريدها للتابليت فقط ولا أريد أن ينقلها الذكاء نصا»): on a tablet the pen writes, with no button
+  if (e.target.closest('.rd-txpan')) return; // (v260) the text box's tools
+  if (e.target.closest('.rd-txh')) { rdTxGrab(e); return; } // its handles: move it, or widen it
+  if (e.target.closest('.rd-tx')) return; // a tap on a box picks it (its click); a drag over it still scrolls
   if (e.pointerType === 'pen' && rdPenOn()) { if (pg) rdInkDown(e, pg); return; }
   if (e.pointerType === 'touch' && (st.ink || rdInkRecent())) return; // the palm while the pen writes
   st.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -911,6 +928,7 @@ function rdDown(e) {
   if (e.target.closest('.rd-mark')) return;
   st.tap = { x: e.clientX, y: e.clientY, t: Date.now(), pg };
   if (!pg) return;
+  if (st.mode === 'tx' || st.txSel) return; // (v260) a tap places a box, or takes the chosen one off
   if (st.mode === 'erase') { rdGrab(e); rdEraseAt(e); st.stroke = { erase: true, pg }; return; }
   // (v228, his words «التنقل باصبعين غير سلس والمراوحة بين ظلل ومرر متعبة»: no modes to switch) a finger scrolls as
   // the phone does; held still for a moment, it highlights from there. A mouse highlights as it drags.
@@ -1168,6 +1186,8 @@ function rdUp(e) {
   const s = st.stroke;
   st.stroke = null;
   const tap = st.tap && Math.hypot(e.clientX - st.tap.x, e.clientY - st.tap.y) < 10 && Date.now() - st.tap.t < 600;
+  if (!s && tap && st.txSel) { rdTxDone(); return; } // (v260) a tap beside the chosen box lets it go
+  if (!s && tap && st.mode === 'tx' && st.tap && st.tap.pg) { rdTxNew(st.tap.pg, e.clientX, e.clientY); return; }
   if (s && s.erase) return;
   if (s) rdLiveOff(s);
   if (s && s.hand) { if (rdStrokeRects(s).length) rdAddLine(s); else rdHandBack(s.hand); return; }
@@ -2293,7 +2313,7 @@ async function rdSync(auto) {
     if (!ok) { if (!auto) rdMsg(`لم تتم المزامنة: ${Sync.status()}`, true); return; }
     if (!b) return;
     for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
-    rdBmPaint();
+    rdBmPaint(); rdTxPaint();
     rdHeadShow(); rdPanelShow();
     if (b.rdAt && b.rdAt !== before && b.rdAt !== st.cur && b.rdAt <= st.n) { // the other device's page came with it
       rdGo(b.rdAt);
@@ -2312,9 +2332,9 @@ document.addEventListener('wai-synced', function rdOnSynced() {
   const st = rdState;
   clearTimeout(rdSyncedT);
   if (!st || !st.n || !rdBook()) return;
-  if (st.stroke || st.ink || st.pinch || st.hold || st.hand || (st.ptrs && st.ptrs.size)) { rdSyncedT = setTimeout(rdOnSynced, 600); return; }
+  if (st.stroke || st.ink || st.pinch || st.hold || st.hand || st.txEd || st.txDrag || (st.ptrs && st.ptrs.size)) { rdSyncedT = setTimeout(rdOnSynced, 600); return; }
   for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
-  rdBmPaint();
+  rdBmPaint(); rdTxPaint();
   rdHeadShow(); rdPanelShow();
 });
 
@@ -2586,4 +2606,189 @@ function rdPenSet(k, v) {
   st.penEr = false;
   rdKeep('mahami-rdpen', JSON.stringify(pen));
   rdPenBar(true); rdErFab();
+}
+
+// ---------- «✎ نص» (v260, his words «أريد القدرة على إضافة مربع نص باختيار خط ولون يبقى ثابت مع مربع إطار نحيف» and his
+// choice «أ: نعم، نفذه وانشره» after the picture): a box on the page, in its place, with a thin frame in the text's colour.
+// It is his own words: Claude does not read it, and nothing of it goes into the highlights or benefits ----------
+const RD_TXC = [['r', '#b91c1c', 'أحمر'], ['b', '#1d4ed8', 'أزرق'], ['k', '#111111', 'أسود'], ['g', '#15803d', 'أخضر'], ['m', '#7f1d1d', 'عنابي'], ['v', '#6d28d9', 'بنفسجي']];
+const RD_TXF = ['', 'Amiri', 'Noto Naskh Arabic', 'Aref Ruqaa', 'Noto Kufi Arabic']; // the first row; «المزيد…» shows the rest
+const rdTxColor = (k) => (RD_TXC.find(([x]) => x === k) || RD_TXC[0])[1];
+const rdTxFonts = () => (typeof WR_FONTS !== 'undefined' ? WR_FONTS : [['', 'خط التطبيق']]);
+const rdTxOf = (id) => { const b = rdBook(); return (b && id && (b.tx || []).find((x) => x.id === id)) || null; };
+function rdTxPref() { // the last font, colour and size he chose, on this device
+  let o = {};
+  try { o = JSON.parse(rdKeep('mahami-rdtx') || '{}') || {}; } catch {}
+  return { f: typeof o.f === 'string' ? o.f : '', c: RD_TXC.some(([k]) => k === o.c) ? o.c : 'r', s: Number(o.s) >= 10 && Number(o.s) <= 120 ? Number(o.s) : 28 };
+}
+function rdTxFont(f) { // a font of the app's list that is not loaded with the page is fetched once
+  if (f && f !== 'Amiri' && f !== 'Aref Ruqaa' && typeof wrFonts === 'function') wrFonts();
+}
+function rdTxHTML(x, st) {
+  const sel = st.txSel === x.id, ed = st.txEd === x.id;
+  const ff = x.f ? `font-family:'${esc(x.f)}';` : '';
+  return `<div class="rd-tx${sel ? ' sel' : ''}${ed ? ' ed' : ''}" data-rd="txsel" data-v="${x.id}" data-c="${esc(x.c)}" style="left:${x.x * 100}%;top:${x.y * 100}%;width:${x.w * 100}%;--c:${rdTxColor(x.c)};${ff}font-size:calc(var(--pw, 600px) * ${x.s / 1000})"><div class="rd-txt"${ed ? ' contenteditable="plaintext-only" dir="auto"' : ''}>${esc(x.t)}</div>${sel ? '<b class="rd-txh rd-txmv" data-h="mv" aria-label="اسحبه إلى مكانه">✥</b><b class="rd-txh rd-txrz" data-h="rz" aria-label="وسّعه أو ضيّقه">⤡</b>' : ''}</div>`;
+}
+function rdTxPaint() {
+  const st = rdState, b = rdBook();
+  if (!st || !b) return;
+  const by = new Map();
+  for (const x of b.tx || []) { if (!by.has(x.p)) by.set(x.p, []); by.get(x.p).push(x); rdTxFont(x.f); }
+  if (st.txSel && !rdTxOf(st.txSel)) { st.txSel = ''; st.txEd = ''; }
+  for (const pg of $('rdPages').children) {
+    const lay = pg.querySelector('.rd-txs');
+    if (!lay) continue;
+    const list = by.get(Number(pg.dataset.p)) || [];
+    lay.innerHTML = list.map((x) => rdTxHTML(x, st)).join('') + (list.some((x) => x.id === st.txSel) ? '<div class="rd-txpan" id="rdTxPan"></div>' : '');
+  }
+  if (st.txSel) rdTxPanel();
+  if (st.txEd) { const t = rdTxEl(st.txEd); if (t) rdTxFocus(t.querySelector('.rd-txt')); }
+}
+const rdTxEl = (id) => $('rdPages').querySelector(`.rd-tx[data-v="${id}"]`);
+function rdTxFocus(el) {
+  if (!el) return;
+  if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true'; // a browser without the plain kind: the text is read plain anyway
+  el.focus({ preventScroll: true });
+  const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+}
+// the tools under the chosen box (above it near the page's end), as in the picture he approved
+function rdTxPanel() {
+  const st = rdState, x = rdTxOf(st.txSel), pan = $('rdTxPan');
+  if (!x || !pan) return;
+  const fonts = rdTxFonts(), name = (f) => (fonts.find(([k]) => k === f) || [f, f])[1];
+  const first = RD_TXF.filter((f) => fonts.some(([k]) => k === f));
+  const shown = st.txMore ? fonts.map(([k]) => k) : (first.includes(x.f) ? first : [...first, x.f]);
+  pan.innerHTML = `<div class="rd-txrow"><span>الخط</span><div class="rd-txfs">${shown.map((f) => `<button type="button" class="chip" data-rd="txf" data-v="${esc(f)}" aria-pressed="${f === x.f}" style="${f ? `font-family:'${esc(f)}'` : ''}">${esc(name(f))}</button>`).join('')}<button type="button" class="chip" data-rd="txmore">${st.txMore ? 'أقل' : 'المزيد…'}</button></div></div>
+    <div class="rd-txrow"><span>اللون</span><div class="rd-txcs">${RD_TXC.map(([k, col, n]) => `<button type="button" data-rd="txc" data-v="${k}" aria-pressed="${k === x.c}" style="background:${col}" aria-label="${n}"></button>`).join('')}</div></div>
+    <div class="rd-txrow"><span>الحجم</span><div class="rd-txss"><button type="button" class="ghost" data-rd="txs" data-v="-" aria-label="صغّره">أ−</button><button type="button" class="ghost" data-rd="txs" data-v="+" aria-label="كبّره">أ+</button><small>الإطار نحيف بلون النص</small></div></div>
+    <div class="rd-txbtns"><button type="button" class="primary" data-rd="txok">تم</button>${st.txEd === x.id ? '' : '<button type="button" class="ghost" data-rd="txed">✎ عدّل النص</button>'}<button type="button" class="ghost rd-txdel" data-rd="txdel">احذفه</button></div>`;
+  rdTxPlace();
+}
+function rdTxPlace() {
+  const st = rdState, pan = $('rdTxPan'), box = st && rdTxEl(st.txSel);
+  if (!pan || !box) return;
+  const pg = box.closest('.rd-pg'), W = pg.clientWidth, H = pg.clientHeight;
+  const pw = Math.min(380, W - 8);
+  pan.style.width = `${pw}px`;
+  const bx = box.offsetLeft, bw = box.offsetWidth;
+  pan.style.left = `${Math.max(4, Math.min(W - pw - 4, bx + bw - pw))}px`;
+  const ph = pan.offsetHeight, below = box.offsetTop + box.offsetHeight + 20;
+  pan.style.top = `${below + ph <= H || box.offsetTop - ph - 20 < 0 ? below : box.offsetTop - ph - 20}px`;
+}
+function rdTxNew(pg, cx, cy) {
+  const st = rdState, b = rdBook();
+  if (!st || !b) return;
+  const r = pg.getBoundingClientRect(), pref = rdTxPref();
+  const w = Math.min(.6, Math.max(.3, 260 / r.width));
+  const fx = (cx - r.left) / r.width, fy = (cy - r.top) / r.height;
+  const x = normalizeRdTx({ id: uid(), p: Number(pg.dataset.p), x: Math.max(0, Math.min(1 - w, fx - w)), y: Math.max(0, Math.min(.95, fy - .01)), w, t: '', ...pref });
+  b.tx = b.tx || [];
+  b.tx.push(x);
+  st.mode = 'hl'; rdModeShow();
+  $('rdMsg').hidden = true;
+  st.txSel = x.id; st.txEd = x.id; st.txMore = false;
+  rdTxPaint();
+}
+function rdTxSel(id) {
+  const st = rdState;
+  if (!rdTxOf(id)) return;
+  if (st.txSel && st.txSel !== id) rdTxDone(true);
+  rdBubbleHide();
+  if (st.mode === 'tx') { st.mode = 'hl'; rdModeShow(); }
+  st.txSel = id; st.txEd = ''; st.txMore = false;
+  rdTxPaint();
+}
+function rdTxEdit(id) {
+  const st = rdState;
+  if (!rdTxOf(id)) return;
+  st.txSel = id; st.txEd = id;
+  rdTxPaint();
+}
+// «تم», a tap beside it, «رجوع»: the box is let go; one with no words goes
+function rdTxDone(quiet) {
+  const st = rdState;
+  if (!st || !st.txSel) return;
+  const b = rdBook(), x = rdTxOf(st.txSel);
+  rdTxRead();
+  clearTimeout(st.txT);
+  st.txSel = ''; st.txEd = ''; st.txMore = false;
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.rd-tx')) document.activeElement.blur();
+  if (b && x && !x.t.trim()) { b.tx = b.tx.filter((y) => y.id !== x.id); if (!quiet) rdMsg('لم يُكتب فيه شيء، فلم يبقَ.'); }
+  save();
+  rdTxPaint();
+}
+function rdTxRead() { // what is typed in the open box, into the book
+  const st = rdState, x = st && rdTxOf(st.txEd), el = x && rdTxEl(x.id);
+  const t = el && el.querySelector('.rd-txt');
+  if (!t) return;
+  x.t = t.innerText.replace(/ /g, ' ').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '').slice(0, 4000);
+}
+document.addEventListener('input', (e) => {
+  const st = rdState;
+  if (!st || !st.txEd || !e.target.closest || !e.target.closest('.rd-tx')) return;
+  rdTxRead();
+  rdTxPlace();
+  clearTimeout(st.txT);
+  st.txT = setTimeout(() => { if (rdState === st) save(); }, 600);
+});
+function rdTxSet(k, v) {
+  const st = rdState, x = rdTxOf(st.txSel);
+  if (!x) return;
+  rdTxRead();
+  x[k] = v;
+  if (k === 'f') rdTxFont(v);
+  rdKeep('mahami-rdtx', JSON.stringify({ f: x.f, c: x.c, s: x.s }));
+  save();
+  rdTxPaint();
+}
+let rdTxArmed = 0;
+function rdTxDel(el) {
+  const st = rdState, b = rdBook();
+  if (!b || !st.txSel) return;
+  if (Date.now() - rdTxArmed > 3000) {
+    rdTxArmed = Date.now();
+    el.textContent = 'متأكد؟'; el.classList.add('armed');
+    setTimeout(() => { if (el.isConnected) { el.textContent = 'احذفه'; el.classList.remove('armed'); } }, 3000);
+    return;
+  }
+  rdTxArmed = 0;
+  b.tx = b.tx.filter((y) => y.id !== st.txSel);
+  st.txSel = ''; st.txEd = '';
+  save();
+  rdTxPaint();
+  rdMsg('حُذف مربع النص');
+}
+// ✥ moves the box with the finger; ⤡ moves its left side, so it grows or narrows and its right side stays (Arabic starts there)
+function rdTxGrab(e) {
+  const st = rdState, h = e.target.closest('.rd-txh'), box = h.closest('.rd-tx'), x = rdTxOf(box.dataset.v);
+  if (!x) return;
+  e.preventDefault(); e.stopPropagation();
+  rdTxRead();
+  const pg = box.closest('.rd-pg'), r = pg.getBoundingClientRect();
+  st.txDrag = { id: e.pointerId, k: h.dataset.h, x, box, pg, sx: e.clientX, sy: e.clientY, x0: x.x, y0: x.y, w0: x.w, W: r.width, H: r.height };
+  try { h.setPointerCapture(e.pointerId); } catch {}
+  const mv = (ev) => {
+    const g = st.txDrag;
+    if (!g || ev.pointerId !== g.id) return;
+    const dx = (ev.clientX - g.sx) / g.W, dy = (ev.clientY - g.sy) / g.H;
+    if (g.k === 'mv') {
+      g.x.x = Math.max(0, Math.min(1 - g.x.w, g.x0 + dx));
+      g.x.y = Math.max(0, Math.min(1 - g.box.offsetHeight / g.H, g.y0 + dy));
+    } else {
+      const right = g.x0 + g.w0;
+      g.x.x = Math.max(0, Math.min(right - .08, g.x0 + dx));
+      g.x.w = right - g.x.x;
+    }
+    g.box.style.left = `${g.x.x * 100}%`; g.box.style.top = `${g.x.y * 100}%`; g.box.style.width = `${g.x.w * 100}%`;
+    rdTxPlace();
+  };
+  const up = (ev) => {
+    const g = st.txDrag;
+    if (!g || ev.pointerId !== g.id) return;
+    st.txDrag = null;
+    h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+    save();
+  };
+  h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
 }
