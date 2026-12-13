@@ -363,6 +363,7 @@ async function rdOpen(id, at) {
   rdModeShow();
   rdThemeSet(rdKeep('mahami-rdtheme') || 'w');
   rdWarmSet(rdKeep('mahami-rdwarm') || '0');
+  rdDimSet(rdKeep('mahami-rddim') || '0');
   d.classList.remove('rd-focus', 'rd-ask-on');
   $('rdAsk').hidden = true; $('rdTmPop').hidden = true;
   rdMenu(false); rdFPanel(false); rdPenBar(false);
@@ -695,6 +696,7 @@ function rdAction(a, el, e) {
   if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
   if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdPenTheme(el.dataset.v); rdThemePop(); return; }
   if (a === 'warm') { rdKeep('mahami-rdwarm', el.dataset.v); rdWarmSet(el.dataset.v); rdThemePop(); return; }
+  if (a === 'dim') { rdKeep('mahami-rddim', el.dataset.v); rdDimSet(el.dataset.v); rdThemePop(); return; }
   if (a === 'focus') { rdFocus(true); return; }
   if (a === 'focusx') { rdFocus(false); return; }
   if (a === 'tmpop') { rdTmPop(); return; }
@@ -2015,7 +2017,7 @@ async function rdAskRange(k, el) {
 
 // ---------- «🎨 الألوان» (v229): his words «ألوان لصفحات pdf أكثر هدوءًا». The colour lies over the page (the text darker
 // with it, as on paper); «ليلي هادئ» turns the page dark and its text light. For this device, as the writing pages' colours
-const RD_THEMES = [['w', 'أبيض', '#ffffff'], ['i', 'عاجي', '#fbf6e9'], ['c', 'كريمي', '#f6ecd4'], ['s', 'رملي', '#efe3c8'], ['g', 'أخضر ورقي', '#e6efdd'], ['b', 'رمادي مزرق', '#e4e9ee'], ['n', 'ليلي هادئ', '#2b2b2b'], ['k', 'أسود', '#000000']];
+const RD_THEMES = [['w', 'أبيض', '#ffffff'], ['i', 'عاجي', '#fbf6e9'], ['c', 'كريمي', '#f6ecd4'], ['s', 'رملي', '#efe3c8'], ['g', 'أخضر ورقي', '#e6efdd'], ['b', 'رمادي مزرق', '#e4e9ee'], ['n', 'ليلي هادئ', '#2b2b2b'], ['k', 'أسود', '#000000'], ['h', 'بني ليلي', '#1e1813']];
 function rdThemeSet(k) {
   const d = $('rdView'), t = RD_THEMES.find(([x]) => x === k) || RD_THEMES[0];
   if (!d) return;
@@ -2032,6 +2034,16 @@ function rdWarmSet(k) {
   if (!w) { w = document.createElement('div'); w.id = 'rdWarm'; w.className = 'rd-warm'; w.setAttribute('aria-hidden', 'true'); d.append(w); }
   d.dataset.warm = RD_WARM.some(([x]) => x === k) ? k : '0';
 }
+// «🔅 خفت» (v265, his choice «د: أ و ج معاً» after «هل يمكن إضافة خفت أكبر مع وضوح القراءة؟»): a dark veil over the whole
+// reader at the strength he picks (never by itself), on top of any page colour and the warm layer; kept on this device
+const RD_DIM = [['0', 'بلا'], ['1', '٢٠٪'], ['2', '٤٠٪'], ['3', '٦٠٪']];
+function rdDimSet(k) {
+  const d = $('rdView');
+  if (!d) return;
+  let w = $('rdDim');
+  if (!w) { w = document.createElement('div'); w.id = 'rdDim'; w.className = 'rd-dim'; w.setAttribute('aria-hidden', 'true'); d.append(w); }
+  d.dataset.dim = RD_DIM.some(([x]) => x === k) ? k : '0';
+}
 function rdThemePop() {
   const cur = rdKeep('mahami-rdtheme') || 'w', pop = $('rdPop');
   pop.className = 'rd-pop';
@@ -2039,7 +2051,9 @@ function rdThemePop() {
     <div class="rd-ths">${RD_THEMES.map(([k, n, c]) => `<button type="button" data-rd="theme" data-v="${k}" aria-pressed="${k === cur}"><i style="background:${c}"></i>${n}</button>`).join('')}</div>
     <b class="rd-ex-h">🌅 الطبقة الدافئة</b>
     <div class="chips rd-warms">${RD_WARM.map(([k, n]) => `<button type="button" class="chip" data-rd="warm" data-v="${k}" aria-pressed="${k === (rdKeep('mahami-rdwarm') || '0')}">${n}</button>`).join('')}</div>
-    <p class="note-text explain">تخفّف الضوء الأزرق. يتذكّر هذا الجهاز اللون والطبقة، ولا يغيّران ملف الكتاب.</p>
+    <b class="rd-ex-h">🔅 خفت</b>
+    <div class="chips rd-warms">${RD_DIM.map(([k, n]) => `<button type="button" class="chip" data-rd="dim" data-v="${k}" aria-pressed="${k === (rdKeep('mahami-rddim') || '0')}">${n}</button>`).join('')}</div>
+    <p class="note-text explain">الطبقة الدافئة تخفّف الضوء الأزرق، والخفت يعتّم الشاشة كلها. يتذكّر هذا الجهاز اختيارك، ولا يغيّر ملف الكتاب.</p>
     <button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
   pop.hidden = false;
 }
