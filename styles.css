@@ -3084,3 +3084,21 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-view[data-th="k"] .rd-tx[data-c="b"], .rd-view[data-th="n"] .rd-tx[data-c="b"] { --c: #93c5fd !important; }
 /* on a phone the second row shows its buttons' signs alone, as the first row does, so «☰» stays on the screen */
 @media (max-width: 480px) { .rd-hd2 .rd-lb { display: none; } }
+/* (v263) «✍️ اكتب منه» and «🏷 موضوع» */
+dialog.wf-dlg { z-index: 20; }
+.wf-in { display: grid; gap: 10px; padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; max-height: 92dvh; }
+.wf-in h3 { margin: 0; }
+.wf-msg { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft, #ccfbf1); }
+.wf-msg.rd-err { background: #fee2e2; color: #991b1b; }
+.rd-hlfab { display: grid; place-items: center; align-content: center; gap: 0; background: #fef3c7; font-size: 1.15rem; }
+.rd-hlfab small { font-size: .62rem; line-height: 1; color: #78350f; }
+.rd-hlfab[aria-pressed="true"] { border-color: var(--accent, #0f766e); box-shadow: 0 0 0 4px rgba(15,118,110,.25), 0 4px 14px rgba(0,0,0,.25); }
+.rd-tgs { display: flex; flex-wrap: wrap; gap: 6px; }
+.rd-tg { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--fg); font: inherit; font-size: .9rem; }
+.rd-tg[aria-pressed="true"] { border-color: var(--accent, #0f766e); background: var(--accent-soft, #ccfbf1); }
+.rd-tgnew { display: flex; gap: 6px; }
+.rd-tgnew input { flex: 1; min-width: 0; }
+.lb-tg-list { display: grid; gap: 8px; margin: 10px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.lb-tg-it { display: grid; gap: 4px; justify-items: start; padding: 8px 10px; border-radius: 10px; background: var(--bg); }
+.lb-tg-it small { color: var(--muted); }
+.lb-tg-it p { margin: 0; line-height: 1.9; }

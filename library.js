@@ -453,7 +453,8 @@ function openLib(kind, id, preset = {}) {
       ${benAppsRowHTML()}
       ${id ? (fx.actionId && getTask(fx.actionId)
         ? `<div class="row-between"><span class="note-text">${icon('check')} تحوّلت إلى عمل: ${esc(getTask(fx.actionId).title)}</span><button type="button" class="ghost" data-action="open" data-id="${fx.actionId}">عرضه</button></div>`
-        : `<div class="btn-row"><button type="button" class="ghost" data-action="lib-to-action" data-v="${id}">اجعلها مهمة</button>${aiBtn('ai-benefit', 'اقترح عملاً منها', ` data-v="${id}"`)}</div>`) : ''}`;
+        : `<div class="btn-row"><button type="button" class="ghost" data-action="lib-to-action" data-v="${id}">اجعلها مهمة</button>${aiBtn('ai-benefit', 'اقترح عملاً منها', ` data-v="${id}"`)}</div>`) : ''}
+      ${id ? `<div class="btn-row"><button type="button" class="ghost" data-action="lib-wf-ben" data-v="${id}">✍️ اكتب منه في «مؤلفاتي»</button></div>` : ''}`;
   }
   const titles = { memo: ['ملاحظة جديدة', 'تعديل الملاحظة'], book: ['كتاب جديد', 'تعديل الكتاب'], benefit: ['فائدة جديدة', 'تعديل الفائدة'] };
   f.innerHTML = `
@@ -916,6 +917,7 @@ document.addEventListener('click', (e) => {
       if (f) { f.lastReview = today(); f.reviews = (f.reviews || 0) + 1; save(); render(); toast('أحسنت! ستظهر لك فائدة أخرى غداً'); }
       break;
     }
+    case 'lib-wf-ben': if (ldraft && ldraft.kind === 'benefit' && ldraft.id === v && $('libSheet').open && !saveLib()) break; wfBen(v); break; // (v263)
     // from inside the benefit's editor: what was just written there is kept first (the task takes its new title)
     case 'lib-to-action': if (ldraft && ldraft.kind === 'benefit' && ldraft.id === v && $('libSheet').open && !saveLib()) break; benefitToAction(v); break;
     case 'lib-set-goal': {

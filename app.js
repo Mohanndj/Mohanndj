@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 262;
+const APP_VERSION = 263;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2825,6 +2825,7 @@ function closeTopLayer() {
   if (typeof jstate !== 'undefined' && jstate) { closeJournal(); return true; }
   if (typeof hzs !== 'undefined' && hzs) { closeStudy(); return true; }
   if ($('viewer').open) { closeViewer(); return true; }
+  if ($('wfDlg') && $('wfDlg').open) { $('wfDlg').close(); return true; } // (v263) «✍️ اكتب منه», over the reader or a benefit
   if ($('aiSheet').open) { closeAIPreview(); return true; }
   if ($('affReader') && $('affReader').open) { closeAffReader(); return true; } // (v171) «اقرأها بهدوء»
   if ($('libSheet').open) { const back = ldraft && ldraft.back; closeLib(); libBack(back); return true; }
