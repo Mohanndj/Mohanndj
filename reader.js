@@ -413,6 +413,7 @@ function rdClose(fromDialog) {
   rdPopHide(true);
   const d = $('rdView');
   if (!fromDialog && d && d.open) d.close();
+  if (typeof applyTheme === 'function') applyTheme();
   render();
 }
 function rdPopsClose() {
@@ -2041,6 +2042,10 @@ function rdThemeSet(k) {
   if (!d) return;
   d.dataset.th = t[0];
   d.style.setProperty('--rd-tint', t[2]);
+  // «الأخضر فوق يبقى» (v275): on «أسود» the phone's top bar follows the page, not the app's green; closing restores it
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && t[0] === 'k') meta.content = '#000000';
+  else if (typeof applyTheme === 'function') applyTheme();
 }
 // «الطبقة الدافئة» (v238, his choice «أ» with «لا تجعل اشتدادها تلقائيا وإنما أنا أفعل فتحفظ على ما فعلت»): an amber veil over
 // the whole reader that takes out some blue light; its strength is his choice alone, kept on this device; it never changes by itself
