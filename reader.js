@@ -414,6 +414,7 @@ function rdClose(fromDialog) {
   const d = $('rdView');
   if (!fromDialog && d && d.open) d.close();
   if (typeof applyTheme === 'function') applyTheme();
+  rdStatusBar(false);
   render();
 }
 function rdPopsClose() {
@@ -2046,6 +2047,11 @@ function rdThemeSet(k) {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta && t[0] === 'k') meta.content = '#000000';
   else if (typeof applyTheme === 'function') applyTheme();
+  rdStatusBar(t[0] === 'k');
+}
+// v276 (his choice «أ: أسود والساعة ظاهرة»): in the Android app the phone's bar is set by the app itself, so ask it; '' = the app's green
+function rdStatusBar(black) {
+  try { if (window.WaiNative && typeof WaiNative.statusBar === 'function') WaiNative.statusBar(black ? '#000000' : ''); } catch (e) {}
 }
 // «الطبقة الدافئة» (v238, his choice «أ» with «لا تجعل اشتدادها تلقائيا وإنما أنا أفعل فتحفظ على ما فعلت»): an amber veil over
 // the whole reader that takes out some blue light; its strength is his choice alone, kept on this device; it never changes by itself

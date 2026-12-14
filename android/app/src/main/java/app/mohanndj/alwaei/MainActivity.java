@@ -682,6 +682,17 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** v276 «الأخضر فوق يبقى»: the phone's top bar (clock, battery) black while the reader is on «أسود»; "" brings back the app's green */
+        @JavascriptInterface
+        public void statusBar(String color) {
+            if (!allowed()) return;
+            runOnUiThread(() -> {
+                int c = getResources().getColor(R.color.brand, null);
+                if (color != null && color.matches("#[0-9A-Fa-f]{6}")) c = android.graphics.Color.parseColor(color);
+                getWindow().setStatusBarColor(c);
+            });
+        }
+
         @JavascriptInterface
         public void keepAwake(boolean on) {
             if (!allowed()) return;
