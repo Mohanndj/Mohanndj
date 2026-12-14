@@ -469,7 +469,7 @@ function openLib(kind, id, preset = {}) {
   updateBookEnd();
   if (kind === 'benefit') {
     bvRender();
-    benIdeaFill(ldraft.id);
+    benIdeaFill();
     // (v256) what each box showed when it opened (read as saving reads it, once the digits are drawn): a box he did not
     // touch keeps, on saving, what a sync brought from his other device meanwhile, instead of writing back the old
     if (id) { ldraft.origVC = JSON.stringify([ldraft.voices, ldraft.cats]); setTimeout(() => { if (ldraft && ldraft.kind === 'benefit' && ldraft.id === id) ldraft.orig = benBoxes(); }, 0); }
@@ -574,6 +574,7 @@ function saveLib() {
     const title = v('lTitle'), text = $('lText') ? $('lText').value.trim() : '', lesson = $('lLesson').value.trim(), bookName = v('lBook');
     const voices = ldraft.voices || [];
     if (!title && !text && !lesson && !voices.length) { toast('اكتب عنوان الفائدة أو نصها.'); return false; }
+    if (!benIdeaOk()) return false;
     const book = S.books.find((b) => b.title === bookName);
     const old = getBenefit(id);
     // a recording removed in the sheet leaves the phone too
@@ -592,34 +593,41 @@ function saveLib() {
 // benefit's, its details the benefit's text and lesson, then where it came from; it follows the benefit when saved, and goes
 // with «لا ترتبط بكتاب» or when the benefit is deleted
 const benIdeaOf = (id) => (id ? S.wrIdeas.find((x) => x.ben === id) : null);
+// v273: the same form as «✍️ فكرة كتابية» (kind, title, points, a work of that kind), or added to an idea before (see wrideas.js);
+// the benefit's text, lesson and where it is from go in the details by themselves, under his own lines (`own`)
+const benIdeasAdded = (id) => (id ? S.wrIdeas.filter((x) => (x.bens || []).includes(id)) : []);
 function benIdeaFieldHTML(id) {
-  const x = benIdeaOf(id);
-  return `<label class="field"><span>💡 فكرة في كتاب من «مؤلفاتي»</span><select id="lIdeaBook" data-was="${esc(x ? x.book || '-' : '')}"><option value="">لا ترتبط بكتاب</option>${x ? `<option value="${esc(x.book || '-')}" selected>…</option>` : ''}</select>
-    <small class="hint explain">تظهر في «💡 أفكار كتابية» وفي ضوئها الأصفر في محرره: عنوانها عنوان الفائدة، وتفاصيلها نصها وما يُستفاد منها ومن أين هي.</small></label>`;
+  const x = benIdeaOf(id), added = benIdeasAdded(id);
+  return `<div class="field wri-ben"><span>✍️ فكرة كتابية</span>
+    ${wriFormHTML('lI', { modes: [['no', 'لا'], ['new', 'فكرة جديدة'], ['old', 'أضفها إلى فكرة سابقة']], mode: x ? 'new' : 'no', kind: x ? x.kind : 'book', title: x ? x.title : '', text: x ? x.own || '' : '', work: x ? x.book : '', tPh: 'عنوان الفائدة إن تركته فارغاً', xPh: 'نقاطك أنت (اختياري)', aPh: 'تعليقك (اختياري)' })}
+    ${added.length ? `<p class="note-text">أُضيفت إلى: ${added.map((y) => `«${esc(wrIdeaTitle(y))}»`).join('، ')}</p>` : ''}
+    <small class="hint explain">تظهر في «💡 أفكار كتابية» في «مؤلفاتي»، ويُضاف إلى تفاصيلها نص الفائدة وما يُستفاد منها ومن أين هي.</small></div>`;
 }
-// his books are in the device's own store (not in S): the list comes when they are read
-function benIdeaFill(id) {
-  const fill = (list) => {
-    const sel = $('lIdeaBook');
-    if (!sel || !ldraft || ldraft.kind !== 'benefit' || ldraft.id !== id) return;
-    const was = sel.dataset.was, cur = sel.value, books = (list || []).filter((b) => b.kind === 'book');
-    sel.innerHTML = `<option value="">لا ترتبط بكتاب</option>${books.map((b) => `<option value="${esc(b.id)}">${esc(b.title || WR_KINDS.book.none)}</option>`).join('')}${was && !books.some((b) => b.id === was) ? `<option value="${esc(was)}">${was === '-' ? 'بلا كتاب' : 'كتاب ليس في هذا الجهاز'}</option>` : ''}`;
-    sel.value = cur;
-  };
-  if (wrUi.list) fill(wrUi.list); else WBooks.all().then(fill).catch(() => fill([]));
+function benIdeaFill() { wriFormReady('lI'); }
+// before saving: «أضفها إلى فكرة سابقة» with no idea picked stops the saving
+function benIdeaOk() {
+  const r = wriRead('lI');
+  if (r && r.mode === 'old' && !r.pick) { toast('اختر الفكرة السابقة التي تضيفها إليها، أو اختر «لا».'); return false; }
+  return true;
 }
 function benIdeaSave(f) {
-  const sel = $('lIdeaBook');
-  if (!f || !sel) return;
-  const pick = sel.value, x = benIdeaOf(f.id), kept = pick === sel.dataset.was; // (untouched: what a sync did to it stays)
-  if (!pick) { if (x && !kept) S.wrIdeas = S.wrIdeas.filter((y) => y !== x); return; }
-  if (kept && !x) return;
+  const r = wriRead('lI');
+  if (!f || !r) return;
+  const x = benIdeaOf(f.id);
   const bk = benefitBookTitle(f), from = bk && bk !== 'بلا كتاب' ? `من «${bk}»${f.page !== '' ? ` ص ${f.page}` : ''}` : '';
-  const text = [f.text, f.lesson, from].filter(Boolean).join('\n\n');
-  const title = f.title || excerpt(f.text, 60);
-  const book = kept ? x.book : pick === '-' ? '' : pick;
-  if (x) { if (x.title !== title || x.text !== text || x.book !== book) Object.assign(x, { title, text, book, updated: Date.now() }); }
-  else S.wrIdeas.push(normalizeWrIdea({ kind: 'book', book: pick === '-' ? '' : pick, title, text, ben: f.id }));
+  if (r.mode === 'no') { if (x) S.wrIdeas = S.wrIdeas.filter((y) => y !== x); return; }
+  if (r.mode === 'old') { // (once for each benefit: saving it again adds nothing more)
+    const y = getWrIdea(r.pick);
+    if (!y || (y.bens || []).includes(f.id)) return;
+    wrIdeaAppend(y, [r.add, f.title && f.title !== y.title ? `«${f.title}»` : '', f.text, f.lesson, from].filter(Boolean).join('\n'));
+    y.bens = [...(y.bens || []), f.id];
+    return;
+  }
+  const title = r.title || f.title || excerpt(f.text, 60);
+  const text = [r.text, f.text, f.lesson, from].filter(Boolean).join('\n\n');
+  const book = r.work, kind = r.kind, own = r.text;
+  if (x) { if (x.title !== title || x.text !== text || x.book !== book || x.kind !== kind || (x.own || '') !== own) { Object.assign(x, { title, text, book, kind, updated: Date.now() }); if (own) x.own = own; else delete x.own; } }
+  else S.wrIdeas.push(normalizeWrIdea({ kind, book, title, text, own, ben: f.id }));
 }
 
 // (v256) the benefit sheet's boxes, as saving reads them

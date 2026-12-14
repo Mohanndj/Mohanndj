@@ -21,6 +21,7 @@ const WRI_KIND = { book: 'كتاب', article: 'مقالة', post: 'منشور' }
 function normalizeWrIdea(x) {
   return {
     id: x.id || uid(), kind: WR_KINDS[x.kind] ? x.kind : 'book', title: String(x.title || ''), text: String(x.text || ''), book: String(x.book || ''), ...(x.ben ? { ben: String(x.ben) } : {}), // (v256) a benefit's own idea
+    ...(x.ben && x.own ? { own: String(x.own) } : {}), ...(Array.isArray(x.bens) && x.bens.length ? { bens: x.bens.map(String) } : {}), // (v273) his own lines in a benefit's idea; the benefits added to it
     done: /^\d{4}-\d{2}-\d{2}$/.test(x.done || '') ? x.done : '', created: x.created || Date.now(), updated: x.updated || x.created || Date.now(),
   };
 }
@@ -33,7 +34,7 @@ function wrIdeasTab() {
   return `<button type="button" class="wr-itab" data-action="wri-page" aria-pressed="${!!wrUi.ideas}">💡 أفكار كتابية${left ? ` (${left})` : ''}</button>`;
 }
 // «مقالة» or «كتاب: عنوانه» on an idea
-const wrIdeaTag = (x) => { const b = wrIdeaBook(x); return `<span class="wri-kind">${WRI_KIND[x.kind]}${b ? `: ${esc(b.title || WR_KINDS.book.none)}` : ''}</span>`; };
+const wrIdeaTag = (x) => { const b = wrIdeaBook(x); return `<span class="wri-kind">${WRI_KIND[x.kind]}${b ? `: ${esc(wrWorkTitle(b))}` : ''}</span>`; };
 // a kind chosen with buttons (the idea's window and the reader's)
 const wrIdeaKinds = (k, attr) => `<div class="seg wri-kinds" role="group" aria-label="اكتب في">${Object.entries(WRI_KIND).map(([v, t]) => `<button type="button" ${attr}="${v}" aria-pressed="${k === v}">${t}</button>`).join('')}</div>`;
 
@@ -114,22 +115,22 @@ function openWrIdea(id) {
   const x = id ? getWrIdea(id) : normalizeWrIdea({ kind: wrUi.ik || 'book' });
   if (!x) return;
   ldraft = { kind: 'wridea', id: x.id, isNew: !id, wk: x.kind };
-  const books = wrUi.list ? wrUi.list.filter((b) => b.kind === 'book') : [];
   $('libForm').innerHTML = `${sheetHead(id ? 'فكرة كتابية' : 'فكرة كتابية جديدة')}
     <div class="field"><span>اكتب في</span>${wrIdeaKinds(x.kind, 'data-wri-k')}</div>
     <label class="field"><span>العنوان</span><input type="text" id="wriTitle" value="${esc(x.title)}" autocomplete="off" placeholder="الفكرة في سطر" dir="rtl"></label>
-    <label class="field" id="wriBookF"${x.kind === 'book' ? '' : ' hidden'}><span>كتابك في «مؤلفاتي» (اختياري)</span><select id="wriBook"><option value="">لا كتاب بعينه</option>${books.map((b) => `<option value="${b.id}"${b.id === x.book ? ' selected' : ''}>${esc(b.title || WR_KINDS.book.none)}</option>`).join('')}${x.book && !books.some((b) => b.id === x.book) ? `<option value="${esc(x.book)}" selected>كتاب ليس في هذا الجهاز</option>` : ''}</select></label>
+    <label class="field" id="wriBookF"><span>اربطها بعمل قائم في «مؤلفاتي» (اختياري)</span><select id="wriBook">${wrWorkOpts(wrUi.list, x.kind, x.book)}</select></label>
     <div class="field"><span class="row-between"><span>التفاصيل</span><button type="button" class="ghost sm" data-action="wri-dot" data-v="wriText" aria-label="نقطة جديدة">• نقطة</button></span><textarea id="wriText" rows="14" dir="rtl" placeholder="اكتب ما تشاء…">${esc(x.text)}</textarea></div>
     <div class="sheet-actions"><button type="submit" class="primary">حفظ</button>${id ? `<button type="button" class="ghost" data-action="wri-done">${x.done ? '↩ أعدها' : '✓ انتهيت منها'}</button><button type="button" class="danger" data-action="wri-del">حذف</button>` : ''}</div>`;
   showLib();
   $('libForm').scrollTop = 0;
   if (!id) setTimeout(() => { if ($('wriTitle') && lsheet().open) $('wriTitle').focus(); }, 50);
+  wrWorks((l) => { const sel = $('wriBook'); if (sel && ldraft && ldraft.kind === 'wridea' && ldraft.id === x.id) sel.innerHTML = wrWorkOpts(l, ldraft.wk, sel.value || (ldraft.wk === x.kind ? x.book : '')); });
 }
 function wrIdeaKeep() { // what is in the window, into the idea (false: nothing written)
   const title = $('wriTitle').value.trim(), text = $('wriText').value.replace(/\n[ \t]*•[ \t]*$/, '').trim();
   if (!title && !text) return false;
   const old = getWrIdea(ldraft.id), kind = ldraft.wk;
-  const x = normalizeWrIdea({ ...(old || {}), id: ldraft.id, kind, title, text, book: kind === 'book' && $('wriBook') ? $('wriBook').value : '', updated: Date.now() });
+  const x = normalizeWrIdea({ ...(old || {}), id: ldraft.id, kind, title, text, book: $('wriBook') ? $('wriBook').value : '', updated: Date.now() });
   if (old) Object.assign(old, x); else S.wrIdeas.push(x);
   return old || x;
 }
@@ -197,10 +198,11 @@ document.addEventListener('click', (e) => {
   }
 });
 
-const wrIdeaBook = (x) => (x.kind === 'book' && x.book && wrUi.list ? wrUi.list.find((b) => b.id === x.book && b.kind === 'book') : null);
+// the work it names (v273: a book, an article or a post, of its own kind)
+const wrIdeaBook = (x) => (x.book && wrUi.list ? wrUi.list.find((b) => b.id === x.book && b.kind === x.kind) : null);
 
 // «• نقطة»: a point at the start of the line (a new line first, when the line has text); the idea's window and the reader's (v272)
-const WRI_DOTS = ['wriText', 'rdIdX'];
+const WRI_DOTS = ['wriText', 'lIX', 'lIA', 'rdIX', 'rdIA'];
 function wrIdeaDot(id) {
   const t = $(WRI_DOTS.includes(id) ? id : 'wriText');
   if (!t) return;
@@ -232,13 +234,13 @@ document.addEventListener('input', (e) => {
   if (/^\s*•\s*$/.test(line)) t.setRangeText('', prev, at, 'end');
   else t.setRangeText('• ', at, at, 'end');
 });
-// the kind buttons in the idea's window: the book field only for «كتاب»
+// the kind buttons in the idea's window: the works of that kind to link (v273; was the book field only for «كتاب»)
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-wri-k]');
   if (!el || !ldraft || ldraft.kind !== 'wridea') return;
   ldraft.wk = el.dataset.wriK;
   el.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
-  const f = $('wriBookF'); if (f) f.hidden = ldraft.wk !== 'book';
+  const sel = $('wriBook'); if (sel) sel.innerHTML = wrWorkOpts(wrUi.list, ldraft.wk, '');
 });
 
 // the yellow light in every editor (v272; was a book's own ideas, v181): it opens the titles of the ideas not done, of this
@@ -262,12 +264,12 @@ function wrIdeasPop(open) {
   if (!open) { pop.hidden = true; return; }
   const w = wrState && wrState.book;
   if (wrUi.pk === null || pop.hidden) { wrUi.pk = w ? w.kind : ''; if (pop.hidden) wrUi.popOpen = ''; }
-  const mine = (x) => !!(w && w.kind === 'book' && x.book === w.id);
+  const mine = (x) => !!(w && x.book === w.id && x.kind === w.kind);
   const l = wrOpenIdeas(wrUi.pk).sort((a, b) => mine(b) - mine(a));
   const row = (x) => {
     const on = wrUi.popOpen === x.id;
     return `<div class="wri-card wri-pcard"><button type="button" class="wri-tick" data-action="wri-ltick" data-v="${x.id}" aria-label="${esc(`انتهيت من «${x.title || 'الفكرة'}»`)}"></button>
-      <div class="wri-body"><button type="button" class="wri-ptitle" data-action="wri-pt" data-v="${x.id}" aria-expanded="${on}"><b>${esc(x.title || excerpt(x.text.split('\n')[0], 60) || 'فكرة بلا عنوان')}</b> ${mine(x) ? '<span class="wri-kind">لهذا الكتاب</span>' : wrUi.pk ? '' : wrIdeaTag(x)} <span aria-hidden="true">${on ? '▴' : '▾'}</span></button>
+      <div class="wri-body"><button type="button" class="wri-ptitle" data-action="wri-pt" data-v="${x.id}" aria-expanded="${on}"><b>${esc(x.title || excerpt(x.text.split('\n')[0], 60) || 'فكرة بلا عنوان')}</b> ${mine(x) ? `<span class="wri-kind">${WRI_FOR[w.kind]}</span>` : wrUi.pk ? '' : wrIdeaTag(x)} <span aria-hidden="true">${on ? '▴' : '▾'}</span></button>
       ${on ? `${x.text ? `<span class="wr-ideas-text">${esc(x.text)}</span>` : ''}<button type="button" class="ghost sm wri-put" data-action="wri-put" data-v="${x.id}">↧ انقلها إلى النص</button>` : ''}</div></div>`;
   };
   pop.innerHTML = `<div class="wr-ideas-head"><b>💡 أفكار كتابية</b><button type="button" class="icon-btn" data-action="wri-light" aria-label="إغلاق">✕</button></div>
@@ -304,3 +306,101 @@ function wrIdeaPut(id) {
 }
 // back (and Escape) closes the ideas before the editor
 function wrIdeasClose() { const p = $('wrIdeasPop'); if (p && !p.hidden) { p.hidden = true; return true; } return false; }
+
+// ---------- v273 (his words: «فكرة في كتاب من مؤلفاتي لا يظهر شيئا / وأريدك أن تضيف ضمن الفائدة ما هو موجود في فكرة كتابية
+// لأن بعضها قد ترتبط باقتباس معين، كما أريدك أن تجعل فيهما سجل للسابق أختار منه وأضيف فيه» then «لا تحصر الربط بالكتب، بل
+// اجعله متاحا لعناوين المقالات والمنشورات», his choice «أ: نعم، نفذه وانشره» after the picture): one form, in the benefit and in
+// the reader: a new idea (kind, title, points, and a work of that kind if he names one), or one of his ideas before, picked
+// from the list (kind filter, search in the titles), what he writes added at the end of its details.
+const WRI_NONE = { book: 'لا كتاب بعينه', article: 'لا مقالة بعينها', post: 'لا منشور بعينه' };
+const WRI_FOR = { book: 'لهذا الكتاب', article: 'لهذه المقالة', post: 'لهذا المنشور' };
+const wrIdeaTitle = (x) => x.title || excerpt(x.text.split('\n')[0], 60) || 'فكرة بلا عنوان';
+const wrWorkTitle = (w) => w.title || excerpt(String(w.text || '').replace(/<[^>]+>/g, ' '), 40) || WR_KINDS[w.kind].none;
+// his works: this device's list at once, then again when the cloud has brought back what this device lacked (the books
+// written on another device came only on opening «مؤلفاتي» here: the empty list he saw)
+async function wrWorks(then) {
+  let l = [];
+  try { l = await lbSumBooks(); } catch {}
+  then(l || []);
+  if (typeof WrCloud === 'undefined') return;
+  const n = (wrUi.list || []).length;
+  try { await WrCloud.pull(); } catch {}
+  if (wrUi.list && wrUi.list.length !== n) then(wrUi.list);
+}
+function wrWorkOpts(list, kind, cur) {
+  const l = (list || []).filter((w) => w.kind === kind);
+  return `<option value="">${WRI_NONE[kind]}</option>${l.map((w) => `<option value="${esc(w.id)}"${w.id === cur ? ' selected' : ''}>${esc(wrWorkTitle(w))}</option>`).join('')}${cur && !l.some((w) => w.id === cur) ? `<option value="${esc(cur)}" selected>${WRI_KIND[kind]} ليس في هذا الجهاز بعد</option>` : ''}`;
+}
+// o: { modes: [['no','لا'], ['new','فكرة جديدة'], ['old','أضفها إلى فكرة سابقة']], mode, kind, title, text, work, tPh, xPh, aPh }
+function wriFormHTML(p, o) {
+  const seg = (attr, list, on) => `<div class="seg wri-kinds" role="group">${list.map(([v, t]) => `<button type="button" data-wf="${attr}" data-v="${v}" aria-pressed="${on === v}">${t}</button>`).join('')}</div>`;
+  return `<div class="wri-form" id="${p}W" data-p="${p}" data-mode="${o.mode}" data-k="${o.kind}" data-fk="" data-pick="" data-work="${esc(o.work || '')}">
+    ${o.modes.length > 1 ? seg('mode', o.modes, o.mode) : ''}
+    <div class="wri-new"${o.mode === 'new' ? '' : ' hidden'}>
+      <div class="field"><span>اكتب في</span>${seg('k', Object.entries(WRI_KIND), o.kind)}</div>
+      <label class="field"><span>عنوان الفكرة</span><input type="text" id="${p}T" value="${esc(o.title || '')}" autocomplete="off" placeholder="${esc(o.tPh || 'الفكرة في سطر')}" dir="rtl"></label>
+      <div class="field"><span class="row-between"><span>التفاصيل (اختياري)</span><button type="button" class="ghost sm" data-action="wri-dot" data-v="${p}X" aria-label="نقطة جديدة">• نقطة</button></span><textarea id="${p}X" rows="4" dir="rtl" placeholder="${esc(o.xPh || 'اكتب ما تشاء…')}">${esc(o.text || '')}</textarea></div>
+      <label class="field"><span>اربطها بعمل قائم في «مؤلفاتي» (اختياري)</span><select id="${p}B">${wrWorkOpts(wrUi.list, o.kind, o.work)}</select></label>
+    </div>
+    <div class="wri-old"${o.mode === 'old' ? '' : ' hidden'}>
+      <div class="field"><span>أفكارك السابقة</span>${seg('fk', [['', 'الكل'], ...Object.entries(WRI_KIND)], '')}
+        <input type="search" id="${p}Q" class="wri-q" placeholder="🔍 ابحث في العناوين" autocomplete="off" dir="rtl">
+        <div class="wri-plist" id="${p}L"></div></div>
+      <div class="field"><span class="row-between"><span>ما تضيفه إليها (اختياري)</span><button type="button" class="ghost sm" data-action="wri-dot" data-v="${p}A" aria-label="نقطة جديدة">• نقطة</button></span><textarea id="${p}A" rows="3" dir="rtl" placeholder="${esc(o.aPh || 'تعليقك…')}"></textarea></div>
+    </div>
+  </div>`;
+}
+// the list of his ideas before: not done first, newest first
+function wriPickList(p) {
+  const W = $(`${p}W`), L = $(`${p}L`);
+  if (!W || !L) return;
+  const fk = W.dataset.fk, q = benKey($(`${p}Q`) ? $(`${p}Q`).value : ''), pick = W.dataset.pick;
+  const l = S.wrIdeas.filter((x) => (!fk || x.kind === fk) && (!q || benKey(wrIdeaTitle(x)).includes(q)))
+    .sort((a, b) => !!a.done - !!b.done || b.updated - a.updated);
+  L.innerHTML = l.length ? l.map((x) => {
+    const pts = x.text.split('\n').filter((t) => /^\s*•\s*\S/.test(t)).length;
+    return `<button type="button" class="wri-pick" data-wf="pick" data-v="${x.id}" aria-pressed="${x.id === pick}">${x.id === pick ? '✓ ' : ''}<b>${esc(wrIdeaTitle(x))}</b> ${wrIdeaTag(x)}${x.done ? ' <span class="wri-kind">تم</span>' : ''}<small>${pts ? `${plural(pts, 'نقطة', 'نقطتان', 'نقاط', 'نقطة')} | ` : ''}${esc(relDate(iso(new Date(x.updated))))}</small></button>`;
+  }).join('') : `<p class="note-text">${S.wrIdeas.length ? 'لا فكرة بهذا.' : 'لا أفكار سابقة بعد.'}</p>`;
+}
+function wriWorksFill(p, list) {
+  const W = $(`${p}W`), sel = $(`${p}B`);
+  if (!W || !sel) return;
+  const cur = sel.value || W.dataset.work;
+  sel.innerHTML = wrWorkOpts(list || wrUi.list, W.dataset.k, cur);
+}
+// after the form is in the page: the list, and his works (from the cloud too)
+function wriFormReady(p) {
+  wriPickList(p);
+  wrWorks((l) => wriWorksFill(p, l));
+}
+function wriRead(p) {
+  const W = $(`${p}W`);
+  if (!W) return null;
+  const v = (id) => ($(id) ? $(id).value : '');
+  const clean = (t) => t.replace(/\n[ \t]*•[ \t]*$/, '').trim();
+  return { mode: W.dataset.mode, kind: WRI_KIND[W.dataset.k] ? W.dataset.k : 'book', title: v(`${p}T`).trim(), text: clean(v(`${p}X`)), work: v(`${p}B`), pick: W.dataset.pick, add: clean(v(`${p}A`)) };
+}
+// what he adds to an idea before: at the end of its details, after an empty line
+function wrIdeaAppend(x, block) {
+  if (!x || !block) return;
+  x.text = x.text ? `${x.text.replace(/\s+$/, '')}\n\n${block}` : block;
+  x.updated = Date.now();
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-wf]');
+  if (!el) return;
+  const W = el.closest('.wri-form');
+  if (!W) return;
+  const p = W.dataset.p, a = el.dataset.wf, v = el.dataset.v;
+  if (a === 'pick') { W.dataset.pick = W.dataset.pick === v ? '' : v; wriPickList(p); return; }
+  el.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+  if (a === 'mode') {
+    W.dataset.mode = v;
+    W.querySelector('.wri-new').hidden = v !== 'new';
+    W.querySelector('.wri-old').hidden = v !== 'old';
+    if (v === 'old') wriPickList(p);
+  }
+  if (a === 'k') { const sel = $(`${p}B`); if (sel && sel.value) W.dataset.work = ''; W.dataset.k = v; if (sel) sel.innerHTML = wrWorkOpts(wrUi.list, v, ''); }
+  if (a === 'fk') { W.dataset.fk = v; wriPickList(p); }
+});
+document.addEventListener('input', (e) => { if (e.target.classList && e.target.classList.contains('wri-q')) { const W = e.target.closest('.wri-form'); if (W) wriPickList(W.dataset.p); } });

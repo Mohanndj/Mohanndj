@@ -2279,46 +2279,42 @@ function rdIdeaFrom() {
   const n = rdBookPage(b, st.cur);
   return `من «${b.title}»${n ? ` ص ${n}` : ''}`;
 }
-// v272 «أفكار كتابية»: the kind it is headed for (كتاب | مقالة | منشور) is a label in the idea, a book of his may be named
-async function rdIdeaPop() {
+// v272 «أفكار كتابية»: the kind it is headed for (كتاب | مقالة | منشور) is a label in the idea; v273: a work of that kind may be
+// named (the last one kept per kind for this reading book), or what he writes is added to one of his ideas before
+function rdIdeaPop() {
   const st = rdState;
-  const books = (await lbSumBooks()).filter((w) => w.kind === 'book');
-  if (rdState !== st) return;
-  const pick = rdIdeaPick(st.id), k = WRI_KIND[rdIdeaPick(`${st.id}:k`)] ? rdIdeaPick(`${st.id}:k`) : 'book';
+  if (!st) return;
+  const k = WRI_KIND[rdIdeaPick(`${st.id}:k`)] ? rdIdeaPick(`${st.id}:k`) : 'book';
+  const work = rdIdeaPick(k === 'book' ? st.id : `${st.id}:w:${k}`);
   const pop = $('rdPop');
   pop.className = 'rd-pop rd-rem';
   pop.innerHTML = `<b class="rd-ex-h">✍️ فكرة كتابية وأنت تقرأ</b>
-    <div class="rd-remf"><div class="field"><span>اكتب في</span>${wrIdeaKinds(k, 'data-rd-ik')}</div>
-    <label class="field"><span>العنوان</span><input type="text" id="rdIdT" autocomplete="off" placeholder="الفكرة في سطر" dir="rtl"></label>
-    <div class="field"><span class="row-between"><span>التفاصيل (اختياري)</span><button type="button" class="ghost sm" data-action="wri-dot" data-v="rdIdX" aria-label="نقطة جديدة">• نقطة</button></span><textarea id="rdIdX" rows="4" dir="rtl" placeholder="اكتب ما تشاء…"></textarea></div>
-    <label class="field" id="rdIdBF"${k === 'book' ? '' : ' hidden'}><span>كتابك في «مؤلفاتي» (اختياري)</span><select id="rdIdB"><option value="">لا كتاب بعينه</option>${books.map((w) => `<option value="${esc(w.id)}"${w.id === pick ? ' selected' : ''}>${esc(w.title || WR_KINDS.book.none)}</option>`).join('')}</select></label>
+    <div class="rd-remf">${wriFormHTML('rdI', { modes: [['new', 'فكرة جديدة'], ['old', 'أضفها إلى فكرة سابقة']], mode: 'new', kind: k, work })}
     <p class="rd-idfrom">${esc(rdIdeaFrom())}</p></div>
     <p class="note-text explain">تُحفظ في «💡 أفكار كتابية» في «مؤلفاتي»، ومعها اسم الكتاب ورقم الصفحة، ويبقى «القارئ» مفتوحاً.</p>
     <div class="btn-row"><button type="button" class="primary" data-rd="ideasave">احفظ وأكمل القراءة</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
-  pop.dataset.ik = k;
   pop.hidden = false;
-  setTimeout(() => { const x = $('rdIdT'); if (x) x.focus(); }, 50);
+  wriFormReady('rdI');
+  setTimeout(() => { const x = $('rdIT'); if (x && !x.closest('[hidden]')) x.focus(); }, 50);
 }
-document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-rd-ik]');
-  if (!el) return;
-  const pop = $('rdPop'); pop.dataset.ik = el.dataset.rdIk;
-  el.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
-  const f = $('rdIdBF'); if (f) f.hidden = el.dataset.rdIk !== 'book';
-});
 function rdIdeaSave() {
-  const st = rdState, t = $('rdIdT'), x = $('rdIdX'), sel = $('rdIdB');
-  if (!st || !t) return false;
-  const title = t.value.trim(), text = x.value.replace(/\n[ \t]*•[ \t]*$/, '').trim();
-  if (!title && !text) { rdMsg('اكتب الفكرة أولاً.'); return false; }
-  const kind = WRI_KIND[$('rdPop').dataset.ik] ? $('rdPop').dataset.ik : 'book';
-  const book = kind === 'book' && sel ? sel.value : '';
-  if (kind === 'book') rdIdeaPick(st.id, book);
-  rdIdeaPick(`${st.id}:k`, kind);
-  S.wrIdeas.push(normalizeWrIdea({ kind, title, text: [text, rdIdeaFrom()].filter(Boolean).join('\n'), book }));
+  const st = rdState, r = wriRead('rdI');
+  if (!st || !r) return false;
+  if (r.mode === 'old') {
+    const y = getWrIdea(r.pick);
+    if (!y) { rdMsg('اختر الفكرة السابقة أولاً.'); return false; }
+    wrIdeaAppend(y, [r.add, rdIdeaFrom()].filter(Boolean).join('\n'));
+    save();
+    rdMsg(`أُضيفت إلى «${wrIdeaTitle(y)}» ✓`);
+    return true;
+  }
+  if (!r.title && !r.text) { rdMsg('اكتب الفكرة أولاً.'); return false; }
+  rdIdeaPick(r.kind === 'book' ? st.id : `${st.id}:w:${r.kind}`, r.work);
+  rdIdeaPick(`${st.id}:k`, r.kind);
+  S.wrIdeas.push(normalizeWrIdea({ kind: r.kind, title: r.title, text: [r.text, rdIdeaFrom()].filter(Boolean).join('\n'), book: r.work }));
   save();
-  const w = book && wrUi.list ? wrUi.list.find((k) => k.id === book) : null;
-  rdMsg(w ? `حُفظت في «أفكار كتابية» لكتاب «${w.title || WR_KINDS.book.none}» ✓` : `حُفظت في «💡 أفكار كتابية» (${WRI_KIND[kind]}) ✓`);
+  const w = r.work && wrUi.list ? wrUi.list.find((x) => x.id === r.work) : null;
+  rdMsg(w ? `حُفظت في «أفكار كتابية» لـ«${wrWorkTitle(w)}» ✓` : `حُفظت في «💡 أفكار كتابية» (${WRI_KIND[r.kind]}) ✓`);
   return true;
 }
 

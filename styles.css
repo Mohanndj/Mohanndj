@@ -3145,3 +3145,16 @@ dialog.wf-dlg { z-index: 20; }
 .lb-tg-mv button { min-width: 38px; }
 .lb-tg-ren { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 .lb-tg-ren input { flex: 1 1 160px; min-width: 0; }
+/* v273: «✍️ فكرة كتابية» in the benefit and the reader: a new idea, or one before picked from the list */
+.wri-form { display: grid; gap: 8px; }
+.wri-form .wri-new, .wri-form .wri-old { display: grid; gap: 8px; }
+.wri-form [hidden] { display: none !important; }
+.wri-q { margin: 6px 0; }
+.wri-plist { display: grid; max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.wri-pick { display: block; width: 100%; text-align: start; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 8px 10px; color: var(--fg); font: inherit; line-height: 1.5; }
+.wri-pick:first-child { border-top: 0; }
+.wri-pick[aria-pressed="true"] { background: var(--accent-soft); }
+.wri-pick small { display: block; color: var(--muted); font-size: .82rem; }
+.wri-plist .note-text { padding: 8px 10px; margin: 0; }
+.rd-pop .wri-plist { max-height: 180px; }
+.wri-form .seg button { white-space: normal; line-height: 1.3; }
