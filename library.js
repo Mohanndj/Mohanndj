@@ -595,7 +595,7 @@ const benIdeaOf = (id) => (id ? S.wrIdeas.find((x) => x.ben === id) : null);
 function benIdeaFieldHTML(id) {
   const x = benIdeaOf(id);
   return `<label class="field"><span>💡 فكرة في كتاب من «مؤلفاتي»</span><select id="lIdeaBook" data-was="${esc(x ? x.book || '-' : '')}"><option value="">لا ترتبط بكتاب</option>${x ? `<option value="${esc(x.book || '-')}" selected>…</option>` : ''}</select>
-    <small class="hint explain">تظهر في «💡 أفكار» ذلك الكتاب وضوئه الأصفر في محرره: عنوانها عنوان الفائدة، وتفاصيلها نصها وما يُستفاد منها ومن أين هي.</small></label>`;
+    <small class="hint explain">تظهر في «💡 أفكار كتابية» وفي ضوئها الأصفر في محرره: عنوانها عنوان الفائدة، وتفاصيلها نصها وما يُستفاد منها ومن أين هي.</small></label>`;
 }
 // his books are in the device's own store (not in S): the list comes when they are read
 function benIdeaFill(id) {

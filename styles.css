@@ -2283,7 +2283,7 @@ li.sel .sel-box { background: var(--high); }
 
 /* v156: «مؤلفاتي» — three tabs, all the tools, focus mode with a bubble and a floating button, a focus timer */
 .wr-tabs { margin: 4px 0 8px; }
-.wr-tabs button { padding: 7px 4px; min-width: 0; }
+.wr-tabs button { padding: 7px 4px; min-width: 0; white-space: normal; line-height: 1.35; }
 .wr-item { display: grid; gap: 6px; }
 .wr-acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .wr-st[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
@@ -2477,6 +2477,14 @@ li.sel .sel-box { background: var(--high); }
 .wri-text { color: var(--muted); font-size: .92rem; display: block; white-space: pre-line; overflow-wrap: anywhere; }
 .wri-body small { color: var(--muted); }
 .wri-card.done .wri-body b { text-decoration: line-through; color: var(--muted); }
+.wr-tabs .wr-itab[aria-pressed="true"] { background: #fef3c7; color: #713f12; border-color: #eab308; }
+/* v272 «أفكار كتابية»: the kind label, the filters, and the light's titles */
+.wri-kind { display: inline-block; font-size: .78rem; font-weight: 400; padding: 0 7px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); vertical-align: middle; text-decoration: none; }
+.wri-filter { margin: 0 0 10px; }
+.wri-filter button, .wri-kinds button { padding: 6px 4px; min-width: 0; }
+.wri-pfilter { margin: 8px 8px 0; }
+.wri-ptitle { display: block; width: 100%; text-align: start; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; }
+.wri-put { justify-self: start; margin-top: 4px; }
 
 /* the benefits as a PDF (v179, benPdf in benplus.js): as many A4 pages as it takes */
 .bk-bens-x { margin: 10px 0; align-items: center; }

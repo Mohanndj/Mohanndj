@@ -9,7 +9,14 @@
 // that book's editor a yellow light floats, opening its ideas beside the text; the details are written right to left,
 // with a button for points «• ».
 
-wrUi.ideas = false;
+// v272 (his words: «أريد أن تضع لي خيار اكتب في قلب القراءة اسمها أفكار كتابية العنوان والتفاصيل ونصوص منقطة وأجعلني أقدر
+// أختار مقالة أو كتاب أو منشور واجعل الأفكار الكتابية في تبويب داخل كتاباتي كما لي القدرة على فتحها سريعا وأنا أكتب والاطلاع
+// على العناوين» then «كونها مقالة أو كتاب أو منشور فهذا يبقى داخل المربع يعني أعرف ما منتهى المادة وليس بالضرورة أن ترتبط»):
+// all the ideas in one tab «💡 أفكار كتابية» (in place of each tab's own page); an idea's kind is a label of where it is
+// headed, chosen in the idea itself; a book may still be named. In every editor the light opens their titles.
+wrUi.ideas = (() => { try { return localStorage.getItem('mahami-wrtab') === 'ideas'; } catch { return false; } })();
+wrUi.ik = ''; // the tab's filter: '' all | a kind
+const WRI_KIND = { book: 'كتاب', article: 'مقالة', post: 'منشور' };
 
 function normalizeWrIdea(x) {
   return {
@@ -18,31 +25,37 @@ function normalizeWrIdea(x) {
   };
 }
 const getWrIdea = (id) => S.wrIdeas.find((x) => x.id === id);
-const wrIdeasOf = (k) => S.wrIdeas.filter((x) => x.kind === k);
+const wrIdeasOf = (k) => S.wrIdeas.filter((x) => !k || x.kind === k);
 
-// the button in each tab
-function wrIdeasBtn(k) {
-  const l = wrIdeasOf(k), left = l.filter((x) => !x.done).length, done = l.length - left;
-  return `<button type="button" class="wr-book wr-ideas-btn" data-action="wri-page"><b>💡 أفكار</b><span class="book-line">${l.length ? `باقية: ${left ? left : 'لا شيء'}${done ? ` | تم: ${done}` : ''}` : 'لا أفكار بعد'}</span></button>`;
+// the fourth tab of «مؤلفاتي»
+function wrIdeasTab() {
+  const left = S.wrIdeas.filter((x) => !x.done).length;
+  return `<button type="button" class="wr-itab" data-action="wri-page" aria-pressed="${!!wrUi.ideas}">💡 أفكار كتابية${left ? ` (${left})` : ''}</button>`;
 }
+// «مقالة» or «كتاب: عنوانه» on an idea
+const wrIdeaTag = (x) => { const b = wrIdeaBook(x); return `<span class="wri-kind">${WRI_KIND[x.kind]}${b ? `: ${esc(b.title || WR_KINDS.book.none)}` : ''}</span>`; };
+// a kind chosen with buttons (the idea's window and the reader's)
+const wrIdeaKinds = (k, attr) => `<div class="seg wri-kinds" role="group" aria-label="اكتب في">${Object.entries(WRI_KIND).map(([v, t]) => `<button type="button" ${attr}="${v}" aria-pressed="${k === v}">${t}</button>`).join('')}</div>`;
 
-// the page
+// the tab
 function wrIdeasHTML() {
-  const k = wrUi.tab, l = wrIdeasOf(k);
+  const f = wrUi.ik, l = wrIdeasOf(f);
   const open = l.filter((x) => !x.done).sort((a, b) => b.created - a.created);
   const done = l.filter((x) => x.done).sort((a, b) => b.done.localeCompare(a.done) || b.updated - a.updated);
   const card = (x) => `<div class="wri-card${x.done ? ' done' : ''}">
       <button type="button" class="wri-tick" data-action="wri-tick" data-v="${x.id}" aria-pressed="${!!x.done}" aria-label="${esc(x.done ? `أعد «${x.title || 'الفكرة'}»` : `انتهيت من «${x.title || 'الفكرة'}»`)}">${x.done ? '✓' : ''}</button>
-      <button type="button" class="wri-body" data-action="wri-open" data-v="${x.id}"><b>${esc(x.title || excerpt(x.text.split('\n')[0], 60) || 'فكرة بلا عنوان')}</b>
+      <button type="button" class="wri-body" data-action="wri-open" data-v="${x.id}"><b>${esc(x.title || excerpt(x.text.split('\n')[0], 60) || 'فكرة بلا عنوان')} ${wrIdeaTag(x)}</b>
         ${x.text && x.title ? `<span class="wri-text">${esc(x.text)}</span>` : ''}
-        <small>${esc([wrIdeaBook(x) ? `الكتاب: ${wrIdeaBook(x).title || WR_KINDS.book.none}` : '', x.done ? `انتهيت منها: ${relDate(x.done)}` : relDate(iso(new Date(x.created)))].filter(Boolean).join(' | '))}</small></button>
+        <small>${esc(x.done ? `انتهيت منها: ${relDate(x.done)}` : relDate(iso(new Date(x.created))))}</small></button>
     </div>`;
+  const all = S.wrIdeas.length;
   return `${moreCrumb()}
   <section class="panel">
-    <button type="button" class="ghost sm wri-back" data-action="wri-back">‹ رجوع إلى «${esc(WR_KINDS[k].tab)}»</button>
-    <div class="section-head"><h2>أفكار: ${esc(WR_KINDS[k].tab)}</h2></div>
+    <div class="section-head"><h2>${esc(pageName('writing'))}</h2></div>
+    ${wrTabsHTML()}
+    <div class="seg wri-filter" role="group" aria-label="اعرض">${[['', 'الكل'], ...Object.entries(WRI_KIND)].map(([v, t]) => `<button type="button" data-action="wri-f" data-v="${v}" aria-pressed="${f === v}">${t}</button>`).join('')}</div>
     <button type="button" class="primary wri-new" data-action="wri-new">${icon('plus')} فكرة جديدة</button>
-    ${open.length ? `<div class="wri-list">${open.map(card).join('')}</div>` : `<p class="note-text">${l.length ? 'انتهيت من كل أفكارك ✓' : 'لا أفكار بعد. اضغط «فكرة جديدة» واكتبها قبل أن تنساها.'}</p>`}
+    ${open.length ? `<div class="wri-list">${open.map(card).join('')}</div>` : `<p class="note-text">${!all ? 'لا أفكار بعد. اضغط «فكرة جديدة» واكتبها قبل أن تنساها.' : l.length ? 'انتهيت من كل أفكارك ✓' : 'لا أفكار من هذا النوع.'}</p>`}
     ${done.length ? `<details class="shop-done"><summary>تم (${done.length}) | اضغط الدائرة لتعيد الفكرة</summary><div class="wri-list">${done.map(card).join('')}</div></details>` : ''}
     ${wrRestoreHTML()}
   </section>`;
@@ -98,14 +111,15 @@ async function wrRestoreScan() {
 
 // one idea, to write in detail
 function openWrIdea(id) {
-  const x = id ? getWrIdea(id) : normalizeWrIdea({ kind: wrUi.tab });
+  const x = id ? getWrIdea(id) : normalizeWrIdea({ kind: wrUi.ik || 'book' });
   if (!x) return;
   ldraft = { kind: 'wridea', id: x.id, isNew: !id, wk: x.kind };
-  const books = x.kind === 'book' && wrUi.list ? wrUi.list.filter((b) => b.kind === 'book') : [];
-  $('libForm').innerHTML = `${sheetHead(id ? 'فكرة' : 'فكرة جديدة')}
+  const books = wrUi.list ? wrUi.list.filter((b) => b.kind === 'book') : [];
+  $('libForm').innerHTML = `${sheetHead(id ? 'فكرة كتابية' : 'فكرة كتابية جديدة')}
+    <div class="field"><span>اكتب في</span>${wrIdeaKinds(x.kind, 'data-wri-k')}</div>
     <label class="field"><span>العنوان</span><input type="text" id="wriTitle" value="${esc(x.title)}" autocomplete="off" placeholder="الفكرة في سطر" dir="rtl"></label>
-    ${x.kind === 'book' ? `<label class="field"><span>الكتاب</span><select id="wriBook"><option value="">بلا كتاب</option>${books.map((b) => `<option value="${b.id}"${b.id === x.book ? ' selected' : ''}>${esc(b.title || WR_KINDS.book.none)}</option>`).join('')}${x.book && !books.some((b) => b.id === x.book) ? `<option value="${esc(x.book)}" selected>كتاب ليس في هذا الجهاز</option>` : ''}</select></label>` : ''}
-    <div class="field"><span class="row-between"><span>التفاصيل</span><button type="button" class="ghost sm" data-action="wri-dot" aria-label="نقطة جديدة">• نقطة</button></span><textarea id="wriText" rows="14" dir="rtl" placeholder="اكتب ما تشاء…">${esc(x.text)}</textarea></div>
+    <label class="field" id="wriBookF"${x.kind === 'book' ? '' : ' hidden'}><span>كتابك في «مؤلفاتي» (اختياري)</span><select id="wriBook"><option value="">لا كتاب بعينه</option>${books.map((b) => `<option value="${b.id}"${b.id === x.book ? ' selected' : ''}>${esc(b.title || WR_KINDS.book.none)}</option>`).join('')}${x.book && !books.some((b) => b.id === x.book) ? `<option value="${esc(x.book)}" selected>كتاب ليس في هذا الجهاز</option>` : ''}</select></label>
+    <div class="field"><span class="row-between"><span>التفاصيل</span><button type="button" class="ghost sm" data-action="wri-dot" data-v="wriText" aria-label="نقطة جديدة">• نقطة</button></span><textarea id="wriText" rows="14" dir="rtl" placeholder="اكتب ما تشاء…">${esc(x.text)}</textarea></div>
     <div class="sheet-actions"><button type="submit" class="primary">حفظ</button>${id ? `<button type="button" class="ghost" data-action="wri-done">${x.done ? '↩ أعدها' : '✓ انتهيت منها'}</button><button type="button" class="danger" data-action="wri-del">حذف</button>` : ''}</div>`;
   showLib();
   $('libForm').scrollTop = 0;
@@ -114,8 +128,8 @@ function openWrIdea(id) {
 function wrIdeaKeep() { // what is in the window, into the idea (false: nothing written)
   const title = $('wriTitle').value.trim(), text = $('wriText').value.replace(/\n[ \t]*•[ \t]*$/, '').trim();
   if (!title && !text) return false;
-  const old = getWrIdea(ldraft.id);
-  const x = normalizeWrIdea({ ...(old || { kind: ldraft.wk }), id: ldraft.id, title, text, ...($('wriBook') ? { book: $('wriBook').value } : {}), updated: Date.now() });
+  const old = getWrIdea(ldraft.id), kind = ldraft.wk;
+  const x = normalizeWrIdea({ ...(old || {}), id: ldraft.id, kind, title, text, book: kind === 'book' && $('wriBook') ? $('wriBook').value : '', updated: Date.now() });
   if (old) Object.assign(old, x); else S.wrIdeas.push(x);
   return old || x;
 }
@@ -129,7 +143,11 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action^="wri-"]');
   if (!el) return;
   const a = el.dataset.action, v = el.dataset.v;
-  if (a === 'wri-page') { wrUi.ideas = true; render(); scrollTo(0, 0); return; }
+  if (a === 'wri-page') { wrUi.ideas = true; try { localStorage.setItem('mahami-wrtab', 'ideas'); } catch {} render(); return; }
+  if (a === 'wri-f') { wrUi.ik = WRI_KIND[v] ? v : ''; render(); return; }
+  if (a === 'wri-pf') { wrUi.pk = WRI_KIND[v] ? v : ''; wrUi.popOpen = ''; wrIdeasPop(true); return; }
+  if (a === 'wri-pt') { wrUi.popOpen = wrUi.popOpen === v ? '' : v; wrIdeasPop(true); return; }
+  if (a === 'wri-put') { wrIdeaPut(v); return; }
   if (a === 'wri-back') { wrUi.ideas = false; wrUi.restore = null; render(); return; }
   if (a === 'wri-rs') { if (wrUi.restore !== 'busy') wrRestoreScan(); return; }
   if (a === 'wri-rs-close') { wrUi.restore = null; render(); return; }
@@ -161,7 +179,7 @@ document.addEventListener('click', (e) => {
     toast(x.done ? 'انتهيت منها ✓' : 'أُعيدت إلى أفكارك');
     return;
   }
-  if (a === 'wri-dot') { wrIdeaDot(); return; }
+  if (a === 'wri-dot') { wrIdeaDot(v); return; }
   if (a === 'wri-light') { wrIdeasPop(!$('wrIdeasPop') || $('wrIdeasPop').hidden); return; }
   if (a === 'wri-ltick') {
     const x = getWrIdea(v);
@@ -181,9 +199,10 @@ document.addEventListener('click', (e) => {
 
 const wrIdeaBook = (x) => (x.kind === 'book' && x.book && wrUi.list ? wrUi.list.find((b) => b.id === x.book && b.kind === 'book') : null);
 
-// «• نقطة»: a point at the start of the line (a new line first, when the line has text)
-function wrIdeaDot() {
-  const t = $('wriText');
+// «• نقطة»: a point at the start of the line (a new line first, when the line has text); the idea's window and the reader's (v272)
+const WRI_DOTS = ['wriText', 'rdIdX'];
+function wrIdeaDot(id) {
+  const t = $(WRI_DOTS.includes(id) ? id : 'wriText');
   if (!t) return;
   const v = t.value, at = t.selectionStart ?? v.length, start = v.lastIndexOf('\n', at - 1) + 1;
   const line = v.slice(start, at);
@@ -194,7 +213,7 @@ function wrIdeaDot() {
 }
 // Enter after a point: the next line starts with a point; Enter on an empty point ends the points
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.target.id !== 'wriText' || e.shiftKey) return;
+  if (e.key !== 'Enter' || !WRI_DOTS.includes(e.target.id) || e.shiftKey) return;
   const t = e.target, v = t.value, at = t.selectionStart;
   if (at !== t.selectionEnd) return;
   const start = v.lastIndexOf('\n', at - 1) + 1, line = v.slice(start, at);
@@ -205,7 +224,7 @@ document.addEventListener('keydown', (e) => {
 });
 // on a phone the keyboard may not send «Enter» as a key: the new line is read after it is written
 document.addEventListener('input', (e) => {
-  if (e.target.id !== 'wriText' || e.inputType !== 'insertLineBreak' && !(e.inputType === 'insertText' && e.data === null)) return;
+  if (!WRI_DOTS.includes(e.target.id) || e.inputType !== 'insertLineBreak' && !(e.inputType === 'insertText' && e.data === null)) return;
   const t = e.target, v = t.value, at = t.selectionStart;
   if (v[at - 1] !== '\n') return;
   const prev = v.lastIndexOf('\n', at - 2) + 1, line = v.slice(prev, at - 1);
@@ -213,28 +232,75 @@ document.addEventListener('input', (e) => {
   if (/^\s*•\s*$/.test(line)) t.setRangeText('', prev, at, 'end');
   else t.setRangeText('• ', at, at, 'end');
 });
+// the kind buttons in the idea's window: the book field only for «كتاب»
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-wri-k]');
+  if (!el || !ldraft || ldraft.kind !== 'wridea') return;
+  ldraft.wk = el.dataset.wriK;
+  el.parentNode.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+  const f = $('wriBookF'); if (f) f.hidden = ldraft.wk !== 'book';
+});
 
-// the yellow light in a book's editor: there when the book has ideas not done; it opens them beside the text
-const wrBookIdeas = (id) => S.wrIdeas.filter((x) => x.kind === 'book' && x.book === id && !x.done).sort((a, b) => b.created - a.created);
+// the yellow light in every editor (v272; was a book's own ideas, v181): it opens the titles of the ideas not done, of this
+// work's kind first (a book's own ideas at the top), a title opens its details, and «انقلها إلى النص» puts them where he writes
+wrUi.pk = null; wrUi.popOpen = '';
+const wrOpenIdeas = (k) => S.wrIdeas.filter((x) => !x.done && (!k || x.kind === k)).sort((a, b) => b.created - a.created);
 function wrIdeaLight() {
   const d = $('wrEditor');
   if (!d) return;
-  if (!$('wrIdeasBtn')) d.insertAdjacentHTML('beforeend', `<button type="button" class="wr-light" id="wrIdeasBtn" data-action="wri-light" aria-label="أفكار هذا الكتاب" hidden>💡<span id="wrIdeasN"></span></button><div class="wr-ideas" id="wrIdeasPop" hidden></div>`);
-  const b = wrState && wrState.book, l = b && b.kind === 'book' ? wrBookIdeas(b.id) : [];
-  $('wrIdeasBtn').hidden = !l.length;
-  $('wrIdeasN').textContent = l.length ? digitsOut(String(l.length)) : '';
-  if (!l.length) { $('wrIdeasPop').hidden = true; return; }
+  if (!$('wrIdeasBtn')) d.insertAdjacentHTML('beforeend', `<button type="button" class="wr-light" id="wrIdeasBtn" data-action="wri-light" aria-label="أفكار كتابية" hidden>💡<span id="wrIdeasN"></span></button><div class="wr-ideas" id="wrIdeasPop" hidden></div>`);
+  const all = S.wrIdeas.filter((x) => !x.done).length, k = wrState && wrState.book ? wrState.book.kind : '';
+  const n = k ? wrOpenIdeas(k).length : all;
+  $('wrIdeasBtn').hidden = !all;
+  $('wrIdeasN').textContent = n ? digitsOut(String(n)) : '';
+  if (!all) { $('wrIdeasPop').hidden = true; return; }
   if (!$('wrIdeasPop').hidden) wrIdeasPop(true);
 }
 function wrIdeasPop(open) {
   const pop = $('wrIdeasPop');
   if (!pop) return;
   if (!open) { pop.hidden = true; return; }
-  const l = wrState ? wrBookIdeas(wrState.book.id) : [];
-  pop.innerHTML = `<div class="wr-ideas-head"><b>💡 أفكار هذا الكتاب</b><button type="button" class="icon-btn" data-action="wri-light" aria-label="إغلاق">✕</button></div>
-    <div class="wr-ideas-list">${l.map((x) => `<div class="wri-card"><button type="button" class="wri-tick" data-action="wri-ltick" data-v="${x.id}" aria-label="${esc(`انتهيت من «${x.title || 'الفكرة'}»`)}"></button>
-      <div class="wri-body"><b>${esc(x.title || 'فكرة بلا عنوان')}</b>${x.text ? `<span class="wr-ideas-text">${esc(x.text)}</span>` : ''}</div></div>`).join('')}</div>`;
+  const w = wrState && wrState.book;
+  if (wrUi.pk === null || pop.hidden) { wrUi.pk = w ? w.kind : ''; if (pop.hidden) wrUi.popOpen = ''; }
+  const mine = (x) => !!(w && w.kind === 'book' && x.book === w.id);
+  const l = wrOpenIdeas(wrUi.pk).sort((a, b) => mine(b) - mine(a));
+  const row = (x) => {
+    const on = wrUi.popOpen === x.id;
+    return `<div class="wri-card wri-pcard"><button type="button" class="wri-tick" data-action="wri-ltick" data-v="${x.id}" aria-label="${esc(`انتهيت من «${x.title || 'الفكرة'}»`)}"></button>
+      <div class="wri-body"><button type="button" class="wri-ptitle" data-action="wri-pt" data-v="${x.id}" aria-expanded="${on}"><b>${esc(x.title || excerpt(x.text.split('\n')[0], 60) || 'فكرة بلا عنوان')}</b> ${mine(x) ? '<span class="wri-kind">لهذا الكتاب</span>' : wrUi.pk ? '' : wrIdeaTag(x)} <span aria-hidden="true">${on ? '▴' : '▾'}</span></button>
+      ${on ? `${x.text ? `<span class="wr-ideas-text">${esc(x.text)}</span>` : ''}<button type="button" class="ghost sm wri-put" data-action="wri-put" data-v="${x.id}">↧ انقلها إلى النص</button>` : ''}</div></div>`;
+  };
+  pop.innerHTML = `<div class="wr-ideas-head"><b>💡 أفكار كتابية</b><button type="button" class="icon-btn" data-action="wri-light" aria-label="إغلاق">✕</button></div>
+    <div class="seg wri-filter wri-pfilter" role="group" aria-label="اعرض">${[['', 'الكل'], ...Object.entries(WRI_KIND)].map(([v, t]) => `<button type="button" data-action="wri-pf" data-v="${v}" aria-pressed="${wrUi.pk === v}">${t}</button>`).join('')}</div>
+    <div class="wr-ideas-list">${l.length ? l.map(row).join('') : '<p class="note-text">لا أفكار من هذا النوع.</p>'}</div>`;
   pop.hidden = false;
+}
+// «انقلها إلى النص»: the idea's title and details after the line he is on (his points as a list), in the text not a footnote
+function wrIdeaPut(id) {
+  const x = getWrIdea(id), body = $('wrBody');
+  if (!x || !body || !wrState) return;
+  const r = wrState.range;
+  let top = r && body.contains(r.startContainer) ? r.startContainer : null;
+  while (top && top.parentNode !== body) top = top.parentNode;
+  const nodes = [], lines = x.text.split('\n').map((t) => t.trim()).filter((t) => t && !/^•\s*$/.test(t));
+  if (x.title) { const p = document.createElement('p'); p.textContent = x.title; nodes.push(p); }
+  let ul = null;
+  for (const t of lines) {
+    if (/^•/.test(t)) { if (!ul) { ul = document.createElement('ul'); nodes.push(ul); } const li = document.createElement('li'); li.textContent = t.replace(/^•\s*/, ''); ul.append(li); }
+    else { ul = null; const p = document.createElement('p'); p.textContent = t; nodes.push(p); }
+  }
+  if (!nodes.length) return;
+  wrState.noteEd = null;
+  if (top && top.nodeType === 1 && top.nodeName === 'P' && !top.textContent.trim() && !top.querySelector('img, sup.fn, table, hr')) top.replaceWith(...nodes);
+  else if (top) top.after(...nodes);
+  else body.append(...nodes);
+  const last = nodes[nodes.length - 1], end = last.lastChild || last;
+  const sel = getSelection(), rr = document.createRange(); rr.selectNodeContents(end); rr.collapse(false);
+  sel.removeAllRanges(); sel.addRange(rr); wrState.range = rr.cloneRange();
+  wrDirty();
+  $('wrIdeasPop').hidden = true;
+  nodes[0].scrollIntoView({ block: 'center' });
+  toast('نُقلت الفكرة إلى النص ✓');
 }
 // back (and Escape) closes the ideas before the editor
 function wrIdeasClose() { const p = $('wrIdeasPop'); if (p && !p.hidden) { p.hidden = true; return true; } return false; }

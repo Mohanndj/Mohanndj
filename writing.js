@@ -678,8 +678,8 @@ const wrReadMin = (n) => Math.max(1, Math.round(n / 180)); // (reading time: abo
 function wrTabsHTML() {
   return `<div class="seg wr-tabs" role="group" aria-label="${esc(pageName('writing'))}">${Object.entries(WR_KINDS).map(([k, v]) => {
     const n = wrOf(k).length;
-    return `<button type="button" data-action="wr-tab" data-v="${k}" aria-pressed="${wrUi.tab === k}">${v.tab}${n ? ` (${n})` : ''}</button>`;
-  }).join('')}</div>`;
+    return `<button type="button" data-action="wr-tab" data-v="${k}" aria-pressed="${!wrUi.ideas && wrUi.tab === k}">${v.tab}${n ? ` (${n})` : ''}</button>`;
+  }).join('')}${wrIdeasTab()}</div>`;
 }
 function wrListHTML() {
   const k = wrUi.tab, K = WR_KINDS[k], l = wrOf(k);
@@ -705,7 +705,6 @@ function wrListHTML() {
   <section class="panel">
     <div class="section-head"><h2>${esc(pageName('writing'))}</h2></div>
     ${wrTabsHTML()}
-    ${wrIdeasBtn(k)}
     ${form}
     ${l.length ? `<div class="wr-books">${l.map(row).join('')}</div>`
     : `<p class="note-text">${k === 'book' ? 'لا كتب بعد. اكتب عنوان كتابك ثم «كتاب جديد».' : k === 'article' ? 'لا مقالات بعد. اكتب عنوانها ثم «مقالة جديدة».' : 'لا منشورات بعد. اضغط «منشور جديد».'}</p>`}
@@ -801,7 +800,7 @@ document.addEventListener('click', (e) => {
   if (!t) return;
   const a = t.dataset.action, v = t.dataset.v;
   if (!['wr-ch-del', 'wr-book-del', 'wr-del', 'wr-merge'].includes(a)) wrUi.armed = '';
-  if (a === 'wr-tab') { wrUi.tab = WR_KINDS[v] ? v : 'book'; try { localStorage.setItem('mahami-wrtab', wrUi.tab); } catch {} render(); return; }
+  if (a === 'wr-tab') { wrUi.ideas = false; wrUi.restore = null; wrUi.tab = WR_KINDS[v] ? v : 'book'; try { localStorage.setItem('mahami-wrtab', wrUi.tab); } catch {} render(); return; }
   if (a === 'wr-cloud-set') { go('settings'); return; }
   if (a === 'wr-cloud-now') { WrCloud.soon(0); return; }
   const w = v && wrBook(v);
