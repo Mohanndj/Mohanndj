@@ -253,10 +253,52 @@ function wrIdeaLight() {
   if (!$('wrIdeasBtn')) d.insertAdjacentHTML('beforeend', `<button type="button" class="wr-light" id="wrIdeasBtn" data-action="wri-light" aria-label="أفكار كتابية" hidden>💡<span id="wrIdeasN"></span></button><div class="wr-ideas" id="wrIdeasPop" hidden></div>`);
   const all = S.wrIdeas.filter((x) => !x.done).length, k = wrState && wrState.book ? wrState.book.kind : '';
   const n = k ? wrOpenIdeas(k).length : all;
+  wrLightDrag($('wrIdeasBtn'));
   $('wrIdeasBtn').hidden = !all;
   $('wrIdeasN').textContent = n ? digitsOut(String(n)) : '';
   if (!all) { $('wrIdeasPop').hidden = true; return; }
   if (!$('wrIdeasPop').hidden) wrIdeasPop(true);
+}
+// (v274, his words «اجعل لي القدرة بنقل أيقونة الأفكار واجعلها أصغر قليلًا»): a finger moves the light anywhere, and it
+// stays there on this device (mahami-wrlight: its middle, as a share of the screen); a tap still opens the ideas
+function wrLightAt(el, x, y) {
+  const h = el.offsetWidth / 2 || 19;
+  x = Math.min(Math.max(x, h + 8), innerWidth - h - 8);
+  y = Math.min(Math.max(y, h + 8), innerHeight - h - 8);
+  el.style.left = (x - h) + 'px'; el.style.top = (y - h) + 'px'; el.style.right = 'auto';
+}
+function wrLightDrag(el) {
+  if (!el || el.dataset.wired) return;
+  el.dataset.wired = '1';
+  let at = null;
+  try { at = JSON.parse(localStorage.getItem('mahami-wrlight') || 'null'); } catch {}
+  if (Array.isArray(at) && at.length === 2 && at.every((v) => v >= 0 && v <= 1)) requestAnimationFrame(() => wrLightAt(el, at[0] * innerWidth, at[1] * innerHeight));
+  el.addEventListener('pointerdown', (e) => {
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    const r = el.getBoundingClientRect();
+    el.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: e.clientX - (r.left + r.width / 2), dy: e.clientY - (r.top + r.height / 2), moved: false };
+  });
+  el.addEventListener('pointermove', (e) => {
+    const d = el.drag;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+    d.moved = true; e.preventDefault();
+    wrLightAt(el, e.clientX - d.dx, e.clientY - d.dy);
+  });
+  const up = (e) => {
+    const d = el.drag;
+    if (!d || d.id !== e.pointerId) return;
+    el.drag = null;
+    if (!d.moved) return;
+    el.swallow = Date.now();
+    const r = el.getBoundingClientRect();
+    try { localStorage.setItem('mahami-wrlight', JSON.stringify([(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight].map((v) => Math.round(v * 1000) / 1000))); } catch {}
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  // a drag is not a tap: the click after it does not open the ideas
+  el.addEventListener('click', (e) => { if (el.swallow && Date.now() - el.swallow < 600) { el.swallow = 0; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener('resize', () => { if (el.style.left) { const r = el.getBoundingClientRect(); wrLightAt(el, r.left + r.width / 2, r.top + r.height / 2); } });
 }
 function wrIdeasPop(open) {
   const pop = $('wrIdeasPop');
