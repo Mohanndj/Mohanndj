@@ -644,7 +644,7 @@ function wrNoteRead(ed) {
   if (!wrState || !ed || !ed.isConnected) return;
   const c = wrState.ch, id = ed.dataset.fn;
   if (!id || !(id in c.notes)) return;
-  const h = wrNoteSafe(ed.innerHTML);
+  const h = wrNoteSafe(wrKeepOff(ed.innerHTML));
   c.notes[id] = wrNoteText(h);
   if (!c.nhtml) c.nhtml = {};
   if (h && /<(b|i|u|s|span|ul|ol)\b|style=|data-ind/.test(h)) c.nhtml[id] = h; else delete c.nhtml[id];
@@ -1389,7 +1389,7 @@ function wrSaveNow() {
   if (b.kind !== 'book') b.title = $('wrTitle').value.trim(); else if (!c.main) c.title = $('wrTitle').value.trim();
   wrEmSizes();
   wrBmkKeep();
-  c.html = wrSafe($('wrBody').innerHTML);
+  c.html = wrSafe(wrKeepOff($('wrBody').innerHTML));
   c.updated = Date.now();
   wrState.dirty = false;
   wrSave(b).then(() => wrStatus('حُفظ ✓'));
@@ -1567,17 +1567,62 @@ function wrFontBar() {
     for (const b of host.querySelectorAll('[data-wsize]')) b.classList.toggle('on', Number(b.dataset.wsize) === pt);
   }
 }
+// (v279, «إذا وضعت المؤشر هنا لا يستجيب تغيير النوع والحجم»): with only the cursor, as in Word: inside a word, that word
+// is selected for the change; elsewhere (an empty line, beside a space, a line's end) an empty span of the look chosen
+// holds the cursor, and what is typed next goes into it
+function wrCaretWord() {
+  const sel = getSelection(), t = sel.anchorNode, o = sel.anchorOffset;
+  if (!t || t.nodeType !== 3) return false;
+  const s = t.textContent, isW = (c) => /[\p{L}\p{N}\p{M}_]/u.test(c || '');
+  let a = o, z = o; while (a > 0 && isW(s[a - 1])) a--; while (z < s.length && isW(s[z])) z++;
+  if (a === z) return false;
+  const wr = document.createRange(); wr.setStart(t, a); wr.setEnd(t, z); sel.removeAllRanges(); sel.addRange(wr);
+  wrState.wordK = o - a;
+  return true;
+}
+// after the change, the cursor back where it stood in that word (left selected, what he typed next took its place)
+function wrWordBack() {
+  const k = wrState.wordK; wrState.wordK = null;
+  if (k == null) return;
+  const sel = getSelection(); if (!sel.rangeCount) return;
+  sel.collapseToStart(); for (let i = 0; i < k; i++) sel.modify('move', 'forward', 'character');
+}
+function wrCaretSpan() {
+  const sel = getSelection(), r = sel.getRangeAt(0), ed = wrEd();
+  let n = r.startContainer; if (n.nodeType !== 1) n = n.parentNode;
+  const old = n && n.closest('span[data-keep]');
+  if (old && ed.contains(old) && !old.textContent.replace(/\u200B/g, '')) return old; // the one just made: both a font and a size
+  const sp = document.createElement('span'); sp.dataset.keep = '1';
+  const blk = n && n.closest('p, h2, h3, li, blockquote, td, th, div');
+  const put = (node, off) => { const nr = document.createRange(); nr.setStart(node, off); nr.collapse(true); sel.removeAllRanges(); sel.addRange(nr); };
+  if (blk && blk !== ed && ed.contains(blk) && !blk.textContent.trim() && !blk.querySelector('img, table, sup.fn, br ~ br')) {
+    sp.append(document.createElement('br')); blk.replaceChildren(sp); put(sp, 0); // an empty line (as «wrKeepSize»)
+  } else {
+    sp.append('\u200B'); r.insertNode(sp); put(sp.firstChild, 1); // among text: a mark no one sees, taken off when he types
+  }
+  return sp;
+}
+// the cursor's spans, once it goes elsewhere: the unseen mark off, and a span left empty gone
+const wrKeepOff = (h) => h.replace(/(<span[^>]*data-keep="1"[^>]*>)\u200B/g, '$1'); // the unseen mark is never saved
+function wrKeepTidy() {
+  const sel = getSelection(), ed = wrEd && wrState && wrEd();
+  if (!ed || !sel.rangeCount || !ed.contains(sel.anchorNode)) return;
+  for (const sp of [...ed.querySelectorAll('span[data-keep]')]) {
+    if (sp.contains(sel.anchorNode)) continue; // (not under the cursor: the phone's keyboard may be writing there)
+    for (const t of [...sp.childNodes]) if (t.nodeType === 3 && t.textContent !== '\u200B') t.textContent = t.textContent.replace(/\u200B/g, '');
+    if (!sp.textContent.replace(/\u200B/g, '')) { if (sp.querySelector('br')) sp.replaceWith(document.createElement('br')); else sp.remove(); }
+    else delete sp.dataset.keep;
+  }
+}
 // the selected text at a size (Word's points), or one point larger or smaller (d); with only the cursor, the word it is in
 function wrResize(d, pt) {
   const body = wrEd(), sel = getSelection();
   if (!sel.rangeCount || !body.contains(sel.anchorNode)) { toast('حدّد النص الذي تريد تكبيره أو تصغيره'); return false; }
-  if (sel.isCollapsed) {
-    const t = sel.anchorNode, o = sel.anchorOffset;
-    if (t.nodeType !== 3) { toast('حدّد النص الذي تريد تكبيره أو تصغيره'); return false; }
-    const s = t.textContent, isW = (c) => /[\p{L}\p{N}\p{M}_]/u.test(c || '');
-    let a = o, z = o; while (a > 0 && isW(s[a - 1])) a--; while (z < s.length && isW(s[z])) z++;
-    if (a === z) { toast('حدّد النص الذي تريد تكبيره أو تصغيره'); return false; }
-    const wr = document.createRange(); wr.setStart(t, a); wr.setEnd(t, z); sel.removeAllRanges(); sel.addRange(wr);
+  if (sel.isCollapsed && !wrCaretWord()) { // (v279) an empty line, a space, a line's end: what is typed there next
+    const sp = wrCaretSpan(), to = Math.min(72, Math.max(8, pt || wrPtOf(sp) + d));
+    const em = Math.min(4, Math.max(0.5, ((to / 16) * wrPx(body)) / wrPx(sp.parentNode)));
+    sp.style.fontSize = Math.abs(em - 1) < 0.005 ? '' : `${Math.round(em * 1000) / 1000}em`;
+    return true;
   }
   const el = wrCaretEl() || body;
   const cur = wrPtOf(el);
@@ -1594,6 +1639,7 @@ function wrResize(d, pt) {
   }
   for (const sp of made) { const em = Math.min(4, Math.max(0.5, want / wrPx(sp.parentNode))); sp.style.fontSize = Math.abs(em - 1) < 0.005 ? '' : `${Math.round(em * 1000) / 1000}em`; if (!sp.style.length) sp.removeAttribute('style'); }
   if (made.length) { const nr = document.createRange(); nr.setStartBefore(made[0]); nr.setEndAfter(made[made.length - 1]); sel.removeAllRanges(); sel.addRange(nr); }
+  wrWordBack();
   return true;
 }
 // a list made of the paragraphs selected, or (on a list of the same kind) undone: by hand, as the browser's own put the
@@ -1838,7 +1884,7 @@ let wrSelT = 0;
 document.addEventListener('selectionchange', () => {
   if (!wrState) return;
   cancelAnimationFrame(wrSelT);
-  wrSelT = requestAnimationFrame(() => { wrKeep(); wrBubble(); wrFontBar(); });
+  wrSelT = requestAnimationFrame(() => { wrKeepTidy(); wrKeep(); wrBubble(); wrFontBar(); });
 });
 
 // find and replace in this chapter (a match inside one stretch of text)
@@ -1937,11 +1983,11 @@ document.addEventListener('click', (e) => {
   if (t.dataset.wcmd) { const fab = t.closest('#wrFabMenu'); wrCmd(t.dataset.wcmd); if (fab && !t.dataset.wcmd.startsWith('pal:')) $('wrFabMenu').hidden = true; return; }
   // (v157, «اجعل مدخلات التحرير تبقى إذا ضغطتها … ليتسنى لي التنقل بينها»: a font, colour, highlight, alignment or spacing
   // palette stays open with the text still selected, to try one after another; the table's closes)
-  const style = (fn, close) => { wrBack(); wrMark(); fn(); if (close) wrPopsClose(); wrRenumber(); wrDirty(); wrMark(); wrBubble(); };
+  const style = (fn, close) => { wrBack(); wrMark(); if (wrState) wrState.wordK = null; fn(); if (close) wrPopsClose(); wrRenumber(); wrDirty(); wrMark(); wrBubble(); wrFontBar(); };
   if (t.dataset.wcpick) { wrKeep(); const i = $('wrColorIn'); i.value = '#000001'; i.click(); return; }
   if (t.dataset.wcolor !== undefined) { const c = t.dataset.wcolor; style(() => { if (c) wrExec('foreColor', c, true); else { wrExec('foreColor', '#010203', true); wrUnstyle('color', (sp) => /rgb\(1, 2, 3\)|#010203/i.test(sp.style.color || sp.getAttribute('color') || '')); } }); return; }
   if (t.dataset.whi !== undefined) { const c = t.dataset.whi; style(() => { if (c) wrExec('hiliteColor', c, true); else { wrExec('hiliteColor', '#010203', true); wrUnstyle('backgroundColor', (sp) => /rgb\(1, 2, 3\)/.test(sp.style.backgroundColor)); } }); return; }
-  if (t.dataset.wfont !== undefined) { const f = t.dataset.wfont; style(() => { if (f) wrExec('fontName', f, true); else { wrExec('fontName', 'wr-reset', true); wrUnstyle('fontFamily', (sp) => /wr-reset/.test(sp.style.fontFamily || sp.getAttribute('face') || '')); } }); return; }
+  if (t.dataset.wfont !== undefined) { const f = t.dataset.wfont; style(() => { const sel = getSelection(); if (sel.rangeCount && sel.isCollapsed && wrEd().contains(sel.anchorNode) && !wrCaretWord()) { const sp = wrCaretSpan(); sp.style.fontFamily = f ? `"${f}"` : ''; if (!f && wrFontAt(sp)) sp.style.fontFamily = getComputedStyle(wrEd()).fontFamily; return; } if (f) wrExec('fontName', f, true); else { wrExec('fontName', 'wr-reset', true); wrUnstyle('fontFamily', (sp) => /wr-reset/.test(sp.style.fontFamily || sp.getAttribute('face') || '')); } wrWordBack(); }); return; }
   if (t.dataset.wsize) { style(() => wrResize(0, Number(t.dataset.wsize))); return; }
   if (t.dataset.walign) { style(() => { for (const b of wrBlocks()) b.style.textAlign = t.dataset.walign; }); return; }
   if (t.dataset.wlh) { style(() => { for (const b of wrBlocks()) b.style.lineHeight = t.dataset.wlh === '1.15' ? '1.15' : t.dataset.wlh; }); return; }
