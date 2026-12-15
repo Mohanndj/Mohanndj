@@ -2286,7 +2286,17 @@ li.sel .sel-box { background: var(--high); }
 .wr-tabs button { padding: 7px 4px; min-width: 0; white-space: normal; line-height: 1.35; }
 .wr-item { display: grid; gap: 6px; }
 .wr-acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.wr-st[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+/* v277 «علامة لا شطب»: an article or post he marked published stays, its card green with «✓ نُشر»; buttons inside the card */
+.wr-item { position: relative; gap: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.wr-item .wr-book { border: 0; border-radius: 0; background: transparent; }
+.wr-item .wr-acts { flex-wrap: nowrap; gap: 4px; margin: 0 14px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+.wr-item .wr-acts > button { flex: 1 1 auto; white-space: nowrap; min-width: 0; background: transparent; border-color: transparent; color: var(--accent); }
+.wr-item .wr-acts > button.danger-text { color: var(--danger, #b42318); }
+.wr-item .wr-acts > .wr-st { flex: 1.6 1 auto; border: 1px solid var(--accent); color: var(--accent); background: transparent; }
+.wr-item.pub { background: var(--accent-soft); border-color: var(--accent); border-inline-start-width: 5px; }
+.wr-item.pub .wr-book b { padding-inline-end: 66px; }
+.wr-pubtag { position: absolute; top: 10px; inset-inline-end: 10px; z-index: 1; pointer-events: none; background: var(--accent); color: var(--card); border-radius: 999px; padding: 6px 13px; line-height: 1.6; font-size: .78rem; font-weight: 700; }
+.wr-grp { font-size: .95rem; color: var(--muted); margin: 14px 4px 6px; }
 .wr-cloud { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .wr-cloud .note-text { margin: 0; flex: 1 1 200px; }
 .wr-body u { text-decoration: underline; }

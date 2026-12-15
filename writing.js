@@ -115,8 +115,8 @@ const WR_FN = [['fnc', 'لون الحواشي:', WR_FNC, 'بلا لون'], ['fnb
 // the three tabs (v156): a book of chapters, an article, a post
 const WR_KINDS = {
   book: { tab: 'الكتب', one: 'كتاب', none: 'كتاب بلا عنوان' },
-  article: { tab: 'المقالات', one: 'مقالة', none: 'مقالة بلا عنوان', pub: 'منشورة' },
-  post: { tab: 'المنشورات', one: 'منشور', none: 'منشور', pub: 'منشور ✓' },
+  article: { tab: 'المقالات', one: 'مقالة', none: 'مقالة بلا عنوان', pub: 'منشورة', pubs: 'منشورة' },
+  post: { tab: 'المنشورات', one: 'منشور', none: 'منشور', pub: 'منشور ✓', pubs: 'منشورة' },
 };
 // (v210, his words: «أريد فصول الكتاب تكون مدمجة ببعض… واجعل لي خيار دمج الفصل… والكتاب المجموع في الأعلى وما دمج
 // إليه لم يظهر خارجه»; and «ضع لي خانة أضع فيها عنوان وأختار هل هو فصل أم باب أم مسألة أم مبحث ويرتبها من الأكبر للأصغر
@@ -692,10 +692,11 @@ function wrListHTML() {
     if (k === 'book') return `<button type="button" class="wr-book" data-action="wr-open" data-v="${b.id}"><b>${esc(b.title || K.none)}</b><span class="book-line">الفصول: ${b.chapters.length} | الكلمات: ${wrBookWords(b)} | ${when(b)}</span></button>`;
     const c = b.chapters[0], n = wrChWords(c);
     const name = b.title || (k === 'post' ? excerpt(wrPlain(c.html).trim(), 60) : '') || K.none;
-    return `<div class="wr-item">
+    const pub = b.status === 'pub';
+    return `<div class="wr-item${pub ? ' pub' : ''}">${pub ? '<span class="wr-pubtag">✓ نُشر</span>' : ''}
       <button type="button" class="wr-book" data-action="wr-edit" data-v="${b.id}"><b>${esc(name)}</b><span class="book-line">الكلمات: ${n}${k === 'article' ? ` | وقت القراءة: ${wrReadMin(n)} د` : ''} | ${when(b)}</span></button>
       <div class="wr-acts">
-        <button type="button" class="chip wr-st" data-action="wr-status" data-v="${b.id}" aria-pressed="${b.status === 'pub'}">${b.status === 'pub' ? `✓ ${K.pub}` : 'مسودة'}</button>
+        <button type="button" class="chip wr-st" data-action="wr-status" data-v="${b.id}" aria-pressed="${pub}">${pub ? '↩ اجعله مسودة' : '✓ علّمه منشوراً'}</button>
         <button type="button" class="ghost sm" data-action="wr-copy" data-v="${b.id}">نسخ</button>${k === 'post' ? `
         <button type="button" class="ghost sm" data-action="wr-pimg" data-v="${b.id}">🖼 صورة</button>` : ''}
         <button type="button" class="ghost sm danger-text" data-action="wr-del" data-v="${b.id}">${wrUi.armed === `w:${b.id}` ? 'متأكد؟' : 'حذف'}</button>
@@ -706,7 +707,8 @@ function wrListHTML() {
     <div class="section-head"><h2>${esc(pageName('writing'))}</h2></div>
     ${wrTabsHTML()}
     ${form}
-    ${l.length ? `<div class="wr-books">${l.map(row).join('')}</div>`
+    ${l.length ? (k === 'book' ? `<div class="wr-books">${l.map(row).join('')}</div>`
+      : [['draft', 'مسودات'], ['pub', K.pubs]].map(([st, h]) => { const g = l.filter((b) => b.status === st); return g.length ? `<h3 class="wr-grp">${h} (${g.length})</h3><div class="wr-books">${g.map(row).join('')}</div>` : ''; }).join(''))
     : `<p class="note-text">${k === 'book' ? 'لا كتب بعد. اكتب عنوان كتابك ثم «كتاب جديد».' : k === 'article' ? 'لا مقالات بعد. اكتب عنوانها ثم «مقالة جديدة».' : 'لا منشورات بعد. اضغط «منشور جديد».'}</p>`}
     ${WrCloud.html()}
   </section>`;
