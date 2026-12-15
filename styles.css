@@ -2318,6 +2318,14 @@ li.sel .sel-box { background: var(--high); }
 .wr-pal { align-items: center; }
 .wr-fonts { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; max-width: 100%; }
 .wr-fonts button { flex: none; padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--fg); font-size: 1.05rem; }
+.wr-fonts button.on { background: var(--accent); border-color: var(--accent); color: var(--card); } /* (v278) the font and size where the cursor stands */
+.wr-sizes { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; flex: 1 1 100%; }
+.wr-sizes button { min-width: 40px; height: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font-weight: 700; line-height: 1; }
+.wr-sizes button.on { background: var(--accent); border-color: var(--accent); color: var(--card); }
+#wrTools .wr-font-v { font-weight: 700; border: 1.5px solid var(--accent); border-radius: 9px; padding: 0 8px; white-space: nowrap; flex: none; }
+#wrTools .wr-size { display: inline-flex; flex: none; align-items: stretch; border: 1.5px solid var(--accent); border-radius: 9px; overflow: hidden; margin: 0 3px; }
+#wrTools .wr-size button { min-width: 32px; padding: 0 6px; border: 0; border-radius: 0; color: var(--accent); font-size: 1.05rem; }
+#wrTools .wr-size #wrSizeV { min-width: 38px; color: var(--fg); font-weight: 800; border-inline: 1px solid var(--line); background: var(--card); }
 .wr-num { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; }
 .wr-num input { width: 3.2em; text-align: center; }
 .wr-num select { width: auto; padding: 6px 8px; }

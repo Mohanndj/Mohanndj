@@ -866,6 +866,10 @@ const WR_TOOLS = [
   ['undo', wrSvg('undo'), 'تراجع'], ['redo', wrSvg('redo'), 'إعادة'],
 ];
 const wrToolBtn = ([c, face, name]) => `<button type="button" data-wcmd="${c}" aria-label="${name}" title="${name}">${face}</button>`;
+// (v278, «أريد تكبير الحجم وتصغيره بالأرقام كالوورد… يظهر لي النوع المحدد والحجم»): in the bar, the font button says the
+// font where the cursor stands, and «أ+»/«أ−» are one box «− ١٦ +» with its size in Word's points
+const wrBarBtn = (t) => t[0] === 'smaller' ? '' : t[0] === 'pal:font' ? '<button type="button" data-wcmd="pal:font" id="wrFontV" class="wr-font-v" aria-label="نوع الخط" title="نوع الخط">الخط ▾</button>'
+  : t[0] === 'bigger' ? '<span class="wr-size" role="group" aria-label="حجم الخط"><button type="button" data-wcmd="smaller" aria-label="صغّر الخط رقماً" title="صغّر الخط رقماً">−</button><button type="button" data-wcmd="pal:font" id="wrSizeV" aria-label="حجم الخط" title="حجم الخط">١٦</button><button type="button" data-wcmd="bigger" aria-label="كبّر الخط رقماً" title="كبّر الخط رقماً">+</button></span>' : wrToolBtn(t);
 // in focus: what a selection needs (the bubble), and what needs none (the floating button)
 const WR_BUBBLE = ['bold', 'italic', 'underline', 'strike', 'pal:color', 'pal:hi', 'pal:font', 'bigger', 'smaller', 'clear', 'mk:hl', 'mk:ul', 'mk:cr', 'mk:x'];
 const WR_FAB = ['h2', 'h3', 'p', 'pal:head', 'ayah', 'quote', 'note', 'dline', 'ul', 'ol', 'pal:align', 'pal:lh', 'pal:table', 'image', 'pgbreak', 'hr', 'stars', 'undo', 'redo'];
@@ -892,7 +896,7 @@ function wrDialog() {
       <button type="button" class="icon-btn" data-wr="find" aria-label="بحث واستبدال">${wrSvg('find')}</button>
       <button type="button" class="icon-btn" data-wr="focus" aria-label="وضع التركيز">${wrSvg('focus')}</button>
     </div>
-    <div class="me-tools" id="wrTools" role="toolbar" aria-label="أدوات الكتابة">${WR_TOOLS.map((t) => (t === '|' ? '<span class="sep"></span>' : t === '¦' ? '<span class="sep wr-mk-sep"></span>' : wrToolBtn(t))).join('')}</div>
+    <div class="me-tools" id="wrTools" role="toolbar" aria-label="أدوات الكتابة">${WR_TOOLS.map((t) => (t === '|' ? '<span class="sep"></span>' : t === '¦' ? '<span class="sep wr-mk-sep"></span>' : wrBarBtn(t))).join('')}</div>
     <div class="me-pal wr-pal" id="wrPal" hidden></div>
     <div class="me-pal wr-find" id="wrFind" hidden>
       <input id="wrQ" placeholder="ابحث عن" aria-label="ابحث عن" autocomplete="off">
@@ -1529,16 +1533,56 @@ function wrUnstyle(prop, test) {
     if (!sp.getAttribute('style') || !sp.style.length) { if (sp.nodeName === 'SPAN' || !sp.attributes.length) sp.replaceWith(...sp.childNodes); }
   }
 }
-// the selected text larger or smaller: a step of 15%, between 0.6 and 3 times its paragraph's size
-function wrResize(f) {
-  const body = wrEd(), sel = getSelection();
-  if (!sel.rangeCount || sel.isCollapsed || !body.contains(sel.anchorNode)) { toast('حدّد النص الذي تريد تكبيره أو تصغيره'); return false; }
+// (v278) sizes in Word's points: the editor's plain text is 16, as in the Word file (Normal 16pt); the rest by its size
+// on the screen against that text
+const WR_SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40, 48, 56, 64, 72];
+const wrPx = (e) => parseFloat(getComputedStyle(e).fontSize) || 16;
+const wrPtOf = (el) => Math.round((wrPx(el) / wrPx(wrEd())) * 16);
+// the element the cursor (or the selection's start) is in, inside the text being written
+function wrCaretEl() {
+  const sel = getSelection(), body = wrState && wrEd();
+  if (!body || !sel.rangeCount || !body.contains(sel.anchorNode)) return null;
   const r = sel.getRangeAt(0);
   let el = r.startContainer.nodeType === 3 ? r.startContainer.parentNode : r.startContainer.childNodes[r.startOffset] || r.startContainer;
-  if (el.nodeType !== 1) el = el.parentNode;
-  const blk = el.closest('p, h2, h3, blockquote, li, td, th') || body;
-  const px = (e) => parseFloat(getComputedStyle(e).fontSize) || 16;
-  const bp = px(blk), want = Math.min(bp * 3, Math.max(bp * 0.6, px(el) * f));
+  if (el && el.nodeType !== 1) el = el.parentNode;
+  if (el && el.nodeName === 'BR') el = el.parentNode;
+  return el && body.contains(el) ? el : body;
+}
+// the font chosen for that place (none: the editor's own), and its size
+function wrFontAt(el) {
+  for (let n = el; n && n !== wrEd(); n = n.parentNode) { const f = wrFontOf((n.style && n.style.fontFamily) || (n.nodeName === 'FONT' ? n.getAttribute('face') : '')); if (f) return f; }
+  return '';
+}
+function wrFontBar() {
+  const el = wrCaretEl(), fb = $('wrFontV'), sb = $('wrSizeV');
+  if (!el || !fb) return;
+  const f = wrFontAt(el), own = wrFontOf(getComputedStyle(wrEd()).fontFamily);
+  const name = (WR_FONTS.find((x) => x[0] === (f || own)) || WR_FONTS[0])[1];
+  const pt = wrPtOf(el);
+  if (fb.textContent !== `${name} ▾`) fb.textContent = `${name} ▾`;
+  if (sb.dataset.pt !== String(pt)) { sb.dataset.pt = String(pt); sb.textContent = wrNum(pt); }
+  const host = [$('wrPal'), $('wrFloat')].find((h) => h && !h.hidden && h.dataset.k === 'font');
+  if (host) {
+    for (const b of host.querySelectorAll('[data-wfont]')) b.classList.toggle('on', b.dataset.wfont === f);
+    for (const b of host.querySelectorAll('[data-wsize]')) b.classList.toggle('on', Number(b.dataset.wsize) === pt);
+  }
+}
+// the selected text at a size (Word's points), or one point larger or smaller (d); with only the cursor, the word it is in
+function wrResize(d, pt) {
+  const body = wrEd(), sel = getSelection();
+  if (!sel.rangeCount || !body.contains(sel.anchorNode)) { toast('حدّد النص الذي تريد تكبيره أو تصغيره'); return false; }
+  if (sel.isCollapsed) {
+    const t = sel.anchorNode, o = sel.anchorOffset;
+    if (t.nodeType !== 3) { toast('حدّد النص الذي تريد تكبيره أو تصغيره'); return false; }
+    const s = t.textContent, isW = (c) => /[\p{L}\p{N}\p{M}_]/u.test(c || '');
+    let a = o, z = o; while (a > 0 && isW(s[a - 1])) a--; while (z < s.length && isW(s[z])) z++;
+    if (a === z) { toast('حدّد النص الذي تريد تكبيره أو تصغيره'); return false; }
+    const wr = document.createRange(); wr.setStart(t, a); wr.setEnd(t, z); sel.removeAllRanges(); sel.addRange(wr);
+  }
+  const el = wrCaretEl() || body;
+  const cur = wrPtOf(el);
+  const to = Math.min(72, Math.max(8, pt || cur + d));
+  const want = (to / 16) * wrPx(body);
   wrExec('fontSize', '7');
   const made = [];
   for (const ft of [...body.querySelectorAll('font[size="7"]')]) {
@@ -1548,7 +1592,7 @@ function wrResize(f) {
     ft.replaceWith(sp);
     made.push(sp);
   }
-  for (const sp of made) sp.style.fontSize = `${Math.round((want / px(sp.parentNode)) * 100) / 100}em`;
+  for (const sp of made) { const em = Math.min(4, Math.max(0.5, want / wrPx(sp.parentNode))); sp.style.fontSize = Math.abs(em - 1) < 0.005 ? '' : `${Math.round(em * 1000) / 1000}em`; if (!sp.style.length) sp.removeAttribute('style'); }
   if (made.length) { const nr = document.createRange(); nr.setStartBefore(made[0]); nr.setEndAfter(made[made.length - 1]); sel.removeAllRanges(); sel.addRange(nr); }
   return true;
 }
@@ -1634,7 +1678,7 @@ function wrCmd(cmd) {
   if (cmd.startsWith('mk:')) { if (!wrMk(cmd.slice(3), body)) return; } // (v212) a post's hand-drawn marks
   else if (cmd === 'bold' || cmd === 'italic' || cmd === 'underline') wrExec(cmd);
   else if (cmd === 'strike') wrExec('strikeThrough');
-  else if (cmd === 'bigger' || cmd === 'smaller') { if (!wrResize(cmd === 'bigger' ? 1.15 : 1 / 1.15)) return; }
+  else if (cmd === 'bigger' || cmd === 'smaller') { if (!wrResize(cmd === 'bigger' ? 1 : -1)) return; }
   else if (cmd === 'ul' || cmd === 'ol') wrList(cmd);
   else if (cmd === 'indent' || cmd === 'outdent') wrIndent(cmd === 'indent' ? 1 : -1);
   else if (cmd === 'pgbreak') wrExec('insertHTML', '<div class="pgbreak" contenteditable="false">صفحة جديدة</div><p><br></p>');
@@ -1726,7 +1770,11 @@ function wrPalHTML(k) {
       + '<span class="wr-pal-br"></span><button type="button" class="wr-thb wr-more-c" data-wcpick="1"><i></i>لون آخر…</button>';
   }
   if (k === 'hi') return NOTE_HIGHLIGHTS.map(([c, n]) => `<button type="button" class="pal" data-whi="${c}" title="${n}" aria-label="تظليل ${n}" style="${c ? `background:${c}` : ''}">${c ? '' : '✕'}</button>`).join('');
-  if (k === 'font') return `<div class="wr-fonts">${WR_FONTS.map(([f, n]) => `<button type="button" data-wfont="${f}" style="${f ? `font-family:'${f}'` : ''}">${n}</button>`).join('')}</div>`;
+  if (k === 'font') { // (v278) the font and size where the cursor stands marked
+    const el = wrCaretEl(), on = el ? wrFontAt(el) : '', pt = el ? wrPtOf(el) : 16;
+    return `<div class="wr-fonts">${WR_FONTS.map(([f, n]) => `<button type="button" class="${f === on ? 'on' : ''}" data-wfont="${f}" style="${f ? `font-family:'${f}'` : ''}">${n}</button>`).join('')}</div>`
+      + `<div class="wr-sizes"><span class="wr-ayc-l">الحجم:</span>${WR_SIZES.map((n) => `<button type="button" class="${n === pt ? 'on' : ''}" data-wsize="${n}">${wrNum(n)}</button>`).join('')}</div>`;
+  }
   if (k === 'ayc') { const on = (wrState && wrState.book.ayc) || ''; return '<span class="wr-ayc-l">لون الآيات:</span>' + [['', 'بلا لون'], ...Object.entries(WR_AYC).map(([v, [n]]) => [v, n])].map(([v, n]) => `<button type="button" class="wr-thb${v === on ? ' on' : ''}" data-wayc="${v}"${v ? ` data-ayc="${v}"` : ''}>${n}</button>`).join(''); }
   if (k === 'fnc') return WR_FN.map(([key, lab, vals, none]) => { // (v197, v198) colour, background, marker and size
     const on = (wrState && wrState.book[key]) || '', o = Object.entries(vals).map(([v, [n]]) => [v, n]);
@@ -1762,6 +1810,7 @@ function wrPal(k) {
   if (focus) $('wrFabMenu').hidden = true;
   if (k === 'dline') wrDlPreview();
   if (k === 'head' && !wrState.hd.t) $('wrHT').focus();
+  if (k === 'font') { const on = host.querySelector('.wr-fonts .on'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.clientWidth / 2 + on.offsetWidth / 2; }
 }
 // what floats over the text closes (back, Escape, a tool used); true when something was open
 function wrPopsClose() {
@@ -1789,7 +1838,7 @@ let wrSelT = 0;
 document.addEventListener('selectionchange', () => {
   if (!wrState) return;
   cancelAnimationFrame(wrSelT);
-  wrSelT = requestAnimationFrame(() => { wrKeep(); wrBubble(); });
+  wrSelT = requestAnimationFrame(() => { wrKeep(); wrBubble(); wrFontBar(); });
 });
 
 // find and replace in this chapter (a match inside one stretch of text)
@@ -1861,7 +1910,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (!wrState) return;
-  const t = e.target.closest('[data-wcmd], [data-wr], [data-wcolor], [data-whi], [data-wfont], [data-walign], [data-wlh], [data-wtbl], [data-wtm], [data-wtheme], [data-wsheet], [data-wpst], [data-wayc], [data-wfk], [data-wbmk], [data-wdl], [data-whk], [data-wtoc], #wrBody sup.fn');
+  const t = e.target.closest('[data-wcmd], [data-wr], [data-wcolor], [data-whi], [data-wfont], [data-wsize], [data-walign], [data-wlh], [data-wtbl], [data-wtm], [data-wtheme], [data-wsheet], [data-wpst], [data-wayc], [data-wfk], [data-wbmk], [data-wdl], [data-whk], [data-wtoc], #wrBody sup.fn');
   if (!t) return;
   if (t.dataset.whk) { // (v210) the heading's palette
     if (t.dataset.whk === 'go') wrHdPut();
@@ -1893,6 +1942,7 @@ document.addEventListener('click', (e) => {
   if (t.dataset.wcolor !== undefined) { const c = t.dataset.wcolor; style(() => { if (c) wrExec('foreColor', c, true); else { wrExec('foreColor', '#010203', true); wrUnstyle('color', (sp) => /rgb\(1, 2, 3\)|#010203/i.test(sp.style.color || sp.getAttribute('color') || '')); } }); return; }
   if (t.dataset.whi !== undefined) { const c = t.dataset.whi; style(() => { if (c) wrExec('hiliteColor', c, true); else { wrExec('hiliteColor', '#010203', true); wrUnstyle('backgroundColor', (sp) => /rgb\(1, 2, 3\)/.test(sp.style.backgroundColor)); } }); return; }
   if (t.dataset.wfont !== undefined) { const f = t.dataset.wfont; style(() => { if (f) wrExec('fontName', f, true); else { wrExec('fontName', 'wr-reset', true); wrUnstyle('fontFamily', (sp) => /wr-reset/.test(sp.style.fontFamily || sp.getAttribute('face') || '')); } }); return; }
+  if (t.dataset.wsize) { style(() => wrResize(0, Number(t.dataset.wsize))); return; }
   if (t.dataset.walign) { style(() => { for (const b of wrBlocks()) b.style.textAlign = t.dataset.walign; }); return; }
   if (t.dataset.wlh) { style(() => { for (const b of wrBlocks()) b.style.lineHeight = t.dataset.wlh === '1.15' ? '1.15' : t.dataset.wlh; }); return; }
   if (t.dataset.wtbl) {
@@ -2048,6 +2098,45 @@ document.addEventListener('beforeinput', (e) => {
   if (!wrState || !(e.target.id === 'wrBody' || (e.target.matches && e.target.matches('#wrNotes .wr-fn-ed')))) return;
   if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); wrHistory(e.inputType === 'historyUndo' ? -1 : 1); }
   if (e.inputType === 'deleteContentBackward' && e.cancelable && e.target.id === 'wrBody' && wrPgUnbreak(e.target)) e.preventDefault(); // (a keyboard's delete it cannot stop: as it was)
+});
+// (v278, «يتغير حجم النص أو نوعه إذا ذهبت لموضع آخر»): text in another font or size deleted, the browser gave what was
+// typed next its font and size, even on the next line; now what is typed takes the place's own (the selection set anew
+// forgets the deleted text's look)
+const wrLookEl = 'span[style*="font"], font[face], font[size]';
+document.addEventListener('beforeinput', (e) => {
+  if (!wrState || !/^delete/.test(e.inputType || '') || e.isComposing) return;
+  if (!(e.target.id === 'wrBody' || (e.target.matches && e.target.matches('#wrNotes .wr-fn-ed')))) return;
+  const rs = e.getTargetRanges ? e.getTargetRanges() : [];
+  const sel = getSelection();
+  const ranges = rs.length ? rs : sel.rangeCount ? [sel.getRangeAt(0)] : [];
+  wrState.lookGone = ranges.some((sr) => {
+    const r = document.createRange(); try { r.setStart(sr.startContainer, sr.startOffset); r.setEnd(sr.endContainer, sr.endOffset); } catch { return false; }
+    return [...e.target.querySelectorAll(wrLookEl)].some((el) => r.intersectsNode(el));
+  });
+}, true);
+// (and typing over a selection that runs into another line: there too the text takes the place's look)
+document.addEventListener('beforeinput', (e) => {
+  if (!wrState || e.inputType !== 'insertText' || e.isComposing || !e.cancelable || !e.data) return;
+  if (!(e.target.id === 'wrBody' || (e.target.matches && e.target.matches('#wrNotes .wr-fn-ed')))) return;
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return;
+  const r = sel.getRangeAt(0), blk = (n) => { const el = n.nodeType === 1 ? n : n.parentNode; return el && el.closest('p, h2, h3, li, blockquote, td, th'); };
+  if (blk(r.startContainer) === blk(r.endContainer) || ![...e.target.querySelectorAll(wrLookEl)].some((el) => r.intersectsNode(el))) return;
+  e.preventDefault();
+  wrExec('delete');
+  const nr = sel.getRangeAt(0); sel.removeAllRanges(); sel.addRange(nr);
+  document.execCommand('insertText', false, e.data);
+});
+document.addEventListener('input', (e) => {
+  if (!wrState || !wrState.lookGone) return;
+  wrState.lookGone = false;
+  if (!/^delete/.test(e.inputType || '')) return;
+  const sel = getSelection();
+  if (!sel.rangeCount || !sel.isCollapsed) return;
+  const n = sel.anchorNode, el = n && (n.nodeType === 1 ? n : n.parentNode);
+  for (let x = el; x && x !== e.target; x = x.parentNode) if (wrFontOf((x.style && x.style.fontFamily) || (x.nodeName === 'FONT' ? x.getAttribute('face') : '')) || /^[\d.]+em$/.test((x.style && x.style.fontSize) || '')) return; // (still in text of that look: it goes on as it is)
+  if (!el) return;
+  const r = sel.getRangeAt(0); sel.removeAllRanges(); sel.addRange(r);
 });
 // (v202) erasing before the first word after a new page takes the new page away: its words go back on the sheet before
 function wrPgUnbreak(body) {
