@@ -2503,6 +2503,13 @@ li.sel .sel-box { background: var(--high); }
 .wri-pfilter { margin: 8px 8px 0; }
 .wri-ptitle { display: block; width: 100%; text-align: start; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; }
 .wri-put { justify-self: start; margin-top: 4px; }
+.wri-pnew { margin: 8px 8px 0; justify-content: center; }
+.wr-ideas:has(.wri-pform) { overflow-y: auto; max-height: 65vh; }
+.wri-pform { flex: none; display: grid; gap: 6px; margin: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--accent-soft); }
+.wri-pform .field { margin: 0; }
+.wri-pform input[type="text"], .wri-pform textarea { width: 100%; }
+.wri-pform .check-row { display: flex; align-items: center; gap: 6px; font-size: .92rem; }
+.wri-pform .btn-row { display: flex; gap: 8px; }
 
 /* the benefits as a PDF (v179, benPdf in benplus.js): as many A4 pages as it takes */
 .bk-bens-x { margin: 10px 0; align-items: center; }
