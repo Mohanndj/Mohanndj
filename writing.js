@@ -60,7 +60,16 @@ function normalizeWBook(b) {
   const mi = kind === 'book' ? chapters.findIndex((c) => c.main) : -1;
   if (mi > 0) chapters.unshift(chapters.splice(mi, 1)[0]);
   chapters.forEach((c, i) => { if (c.main && (i || mi < 0)) delete c.main; });
-  return { id: b.id || uid(), kind, title: typeof b.title === 'string' ? b.title : '', status: b.status === 'pub' ? 'pub' : 'draft', ayc: WR_AYC[b.ayc] ? b.ayc : '', fnc: WR_FNC[b.fnc] ? b.fnc : '', fnb: WR_FNB[b.fnb] ? b.fnb : '', fnh: WR_FNH[b.fnh] ? b.fnh : '', fns: WR_FNS[b.fns] ? b.fns : '', pst: WR_PST[b.pst] ? b.pst : '', mark: wrMarkOk(b.mark), created: Number(b.created) || Date.now(), updated: Number(b.updated) || Date.now(), chapters };
+  return { id: b.id || uid(), kind, title: typeof b.title === 'string' ? b.title : '', status: b.status === 'pub' ? 'pub' : 'draft', ayc: WR_AYC[b.ayc] ? b.ayc : '', fnc: WR_FNC[b.fnc] ? b.fnc : '', fnb: WR_FNB[b.fnb] ? b.fnb : '', fnh: WR_FNH[b.fnh] ? b.fnh : '', fns: WR_FNS[b.fns] ? b.fns : '', pst: WR_PST[b.pst] ? b.pst : '', mark: wrMarkOk(b.mark), ...wrAimsOk(b), created: Number(b.created) || Date.now(), updated: Number(b.updated) || Date.now(), chapters };
+}
+// (v281) «مقصد الكتاب» and each part's («مقصده»): by its heading's id, or «c:» and a chapter's id
+function wrAimsOk(b) {
+  const out = {};
+  if (typeof b.aim === 'string' && b.aim.trim()) out.aim = b.aim.slice(0, 4000);
+  const aims = {};
+  if (b.aims && typeof b.aims === 'object') for (const [k, v] of Object.entries(b.aims)) if (typeof v === 'string' && v.trim() && /^(c:)?[A-Za-z0-9_-]{1,40}$/.test(k)) aims[k] = v.slice(0, 4000);
+  if (Object.keys(aims).length) out.aims = aims;
+  return out;
 }
 // (v185) the bookmark of a book, «أعرف بها أين توقفت»: its chapter, where it stands in that chapter's text (counted in letters),
 // and the words that follow it (to find it again if text was written before it)
@@ -135,7 +144,10 @@ const wrChName = (b, c) => (c.main ? WR_MAIN : c.title || `فصل ${wrNum(wrOrd(
 // only (his choice «أ: سطر عادي بشكله»): it does not go on with the words under it, nor start a sheet, nor stand in the
 // contents or Word's headings; and a typed heading whose words he cleared starts no sheet and is not in the contents)
 const wrHkOn = (el) => !!el && /^H[23]$/.test(el.nodeName) && !!WR_HK[el.dataset.hk] && /\S/.test(el.textContent);
-const wrBrkHead = (el) => wrHkOn(el) && (el.dataset.hk === 'bab' || el.dataset.hk === 'fasl'); // (from a new page)
+// (from a new page: v210 a «باب» or «فصل»; v281, his words «كل عنوان أنا مخير في أن يضعه صفحة جديدة أو في نفس الصفحة»,
+// that is only what a heading has with no choice of its own, data-np "1" or "0")
+const wrNpDef = (k) => k === 'bab' || k === 'fasl';
+const wrBrkHead = (el) => wrHkOn(el) && (el.dataset.np === '1' || el.dataset.np === '0' ? el.dataset.np === '1' : wrNpDef(el.dataset.hk));
 
 const wrUi = { list: null, loading: false, book: '', armed: '', find: '', imp: null, tab: (() => { try { const t = localStorage.getItem('mahami-wrtab'); return WR_KINDS[t] ? t : 'book'; } catch { return 'book'; } })() };
 const wrBook = (id) => (wrUi.list || []).find((b) => b.id === id);
@@ -267,6 +279,7 @@ function wrSafe(html) {
         if (WR_HID.test(n.dataset.hid || '')) el.dataset.hid = n.dataset.hid;
         if (WR_HID.test(n.dataset.hp || '')) el.dataset.hp = n.dataset.hp;
         if (n.dataset.toc === '0') el.dataset.toc = '0';
+        if (n.dataset.np === '1' || n.dataset.np === '0') el.dataset.np = n.dataset.np; // (v281)
       }
       blockStyle(n, el);
       return kids(n, el);
@@ -500,7 +513,7 @@ function wrHdStart() {
   const conv = !el && top && (top.nodeName === 'P' && !top.className || /^H[23]$/.test(top.nodeName)) && txt && txt.length <= 120 && !top.querySelector('img, table, sup.fn') ? top : null;
   const prev = [...body.querySelectorAll('h2[data-hk], h3[data-hk]')].filter((h) => !top || h === top || (h.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
   const said = !sel.isCollapsed ? String(sel).replace(/\s+/g, ' ').trim() : '';
-  wrState.hd = { top, el, conv, k: el ? el.dataset.hk : prev && WR_HK[prev.dataset.hk] ? prev.dataset.hk : 'bab', t: el || conv ? txt : said.length <= 120 ? said : '', toc: el ? el.dataset.toc !== '0' : true, hp: el ? el.dataset.hp || '' : null };
+  wrState.hd = { top, el, conv, k: el ? el.dataset.hk : prev && WR_HK[prev.dataset.hk] ? prev.dataset.hk : 'bab', t: el || conv ? txt : said.length <= 120 ? said : '', toc: el ? el.dataset.toc !== '0' : true, hp: el ? el.dataset.hp || '' : null, np: el && /^[01]$/.test(el.dataset.np || '') ? el.dataset.np : '' };
 }
 function wrHdPalHTML() {
   const hd = wrState.hd, lv = WR_HK[hd.k][1];
@@ -512,7 +525,8 @@ function wrHdPalHTML() {
     <div class="wr-hd-row"><span class="wr-ayc-l">نوعه:</span>${Object.entries(WR_HK).map(([k, [n]]) => `<button type="button" class="wr-thb${k === hd.k ? ' on' : ''}" data-whk="${k}">${n}</button>`).join('')}</div>
     ${lv ? `<label class="field wr-hd-up"><span>يندرج تحت ${under}</span><select id="wrHUp"><option value="">لا يندرج تحت شيء</option>${ups.map((h) => `<option value="${h.dataset.hid}"${h.dataset.hid === pick ? ' selected' : ''}>${wrHkName(h.dataset.hk)}: ${esc(h.textContent.replace(/\s+/g, ' ').trim().slice(0, 60))}</option>`).join('')}</select></label>` : '<p class="wr-hd-note">الباب أكبر العناوين: لا يندرج تحت شيء.</p>'}
     <label class="wr-hd-toc"><input type="checkbox" id="wrHToc"${hd.toc ? ' checked' : ''}><span>يظهر في الفهرس</span></label>
-    <p class="wr-hd-note">${hd.el ? 'يتغيّر العنوان الذي فيه المؤشر.' : hd.conv ? 'يصير السطر الذي فيه المؤشر عنواناً.' : 'يُضاف العنوان بعد الفقرة التي فيها المؤشر.'}${lv < 2 ? ' ويبدأ من صفحة جديدة في «الورق» وPDF ووورد.' : ''}</p>
+    <label class="wr-hd-toc"><input type="checkbox" id="wrHNp"${(hd.np ? hd.np === '1' : wrNpDef(hd.k)) ? ' checked' : ''}><span>يبدأ صفحة جديدة (في «الورق» وPDF ووورد)</span></label>
+    <p class="wr-hd-note">${hd.el ? 'يتغيّر العنوان الذي فيه المؤشر.' : hd.conv ? 'يصير السطر الذي فيه المؤشر عنواناً.' : 'يُضاف العنوان بعد الفقرة التي فيها المؤشر.'}</p>
     <div class="wr-hd-row"><button type="button" class="primary" data-whk="go">${hd.el ? 'احفظ العنوان' : 'ضع العنوان'}</button><button type="button" class="chip" data-whk="x">إلغاء</button></div>
   </div>`;
 }
@@ -520,14 +534,16 @@ function wrHdPalHTML() {
 function wrHdKind(k, host) {
   const hd = wrState.hd;
   hd.t = ($('wrHT') || {}).value || hd.t; hd.toc = $('wrHToc') ? $('wrHToc').checked : hd.toc;
+  hd.np = wrHdNp(hd.k); // (v281: what he chose stays his; the kind's own way otherwise, for the new kind)
   const up = $('wrHUp'); if (up && hd.upSet && WR_HK[k][1]) hd.hp = up.value; // (only the one he picked himself; else the nearest for the new kind)
   hd.k = k;
   host.innerHTML = wrHdPalHTML();
 }
+const wrHdNp = (k) => { const x = $('wrHNp'); return !x || x.checked === wrNpDef(k) ? '' : x.checked ? '1' : '0'; };
 function wrHdPut() {
   const hd = wrState.hd, t = ($('wrHT').value || '').replace(/\s+/g, ' ').trim();
   if (!t) { toast('اكتب العنوان أولاً'); $('wrHT').focus(); return; }
-  const k = hd.k, up = $('wrHUp'), hp = WR_HK[k][1] && up ? up.value : '', toc = $('wrHToc').checked;
+  const k = hd.k, up = $('wrHUp'), hp = WR_HK[k][1] && up ? up.value : '', toc = $('wrHToc').checked, npOwn = wrHdNp(k);
   const body = $('wrBody');
   wrPopsClose();
   body.focus({ preventScroll: true });
@@ -537,6 +553,7 @@ function wrHdPut() {
   h.dataset.hk = k; h.dataset.hid = hd.el && hd.el.dataset.hid ? hd.el.dataset.hid : uid();
   if (hp) h.dataset.hp = hp;
   if (!toc) h.dataset.toc = '0';
+  if (npOwn) h.dataset.np = npOwn;
   if (old && old.textContent.replace(/\s+/g, ' ').trim() === t) h.append(...old.childNodes); else h.textContent = t; // (its footnotes and formatting kept if its words are)
   if (old) old.replaceWith(h);
   else if (hd.top && hd.top.isConnected && hd.top.nodeName === 'P' && !hd.top.textContent.trim() && !hd.top.querySelector('img, table, sup.fn')) hd.top.replaceWith(h);
@@ -552,12 +569,11 @@ function wrHdPut() {
   toast(`${old ? 'حُفظ' : 'وُضع'} العنوان: ${wrHkName(k)}${toc ? '' : '، ولا يظهر في الفهرس'}`);
 }
 
-// ---------- (v210) «الفهرس» in the editor: the book's table of contents, each heading going to its place
+// ---------- (v210) «الفهرس» in the editor; (v281, his choice «أ: هيكل واحد بأرقامه») the book's structure in its place,
+// each part with its page (`wsPalHTML`, wrstruct.js), each going to its place
 function wrTocPalHTML() {
   if (wrState.dirty) wrSaveNow();
-  const toc = wrToc(wrState.book), L = wrState.lay;
-  if (!toc.length) return '<p class="wr-hd-note">لا عناوين في الفهرس بعد. ضعها من أداة «باب/فصل…».</p>';
-  return `<div class="wr-toc">${toc.map((e) => { const n = wrTocPage(e, L); return `<button type="button" class="wr-toc-e${e.d ? '' : ' top'}" data-wtoc="${e.ch}" data-hid="${e.hid}" style="padding-inline-start:${10 + 16 * e.d}px"><span>${esc(e.t)}</span><small>${n ? wrNum(n) : ''}</small></button>`; }).join('')}</div>${L ? '' : '<p class="wr-hd-note">أرقام الصفحات تظهر بعد لحظات.</p>'}`;
+  return wsPalHTML(wrState.book, wrState.lay);
 }
 function wrTocGo(ch, hid) {
   wrPopsClose();
@@ -669,6 +685,7 @@ function viewWriting() {
   if (wrUi.ideas && !wrUi.book) return wrIdeasHTML(); // (v179: «أفكار عاجلة» of this tab)
   const b = wrUi.book && wrBook(wrUi.book);
   if (wrUi.book && !b) wrUi.book = '';
+  if (b && wrUi.struct && b.kind === 'book') return wsHTML(b); // (v281) «هيكل الكتاب»
   return b ? wrBookHTML(b) : wrListHTML();
 }
 Object.assign(LibraryViews, { writing: viewWriting });
@@ -723,6 +740,7 @@ function wrBookHTML(b) {
     <div class="section-head"><h2>${esc(b.title || 'كتاب بلا عنوان')}</h2><button type="button" class="ghost sm" data-action="wr-rename">${icon('edit')} العنوان</button></div>
     <p class="book-line">الفصول: ${list.length} | الكلمات: ${wrBookWords(b)} | الحواشي: ${notes}</p>
     ${mk ? `<button type="button" class="wr-mk-go" data-action="wr-ch" data-v="${mk.id}"><span aria-hidden="true">🔖</span><span>علامتك: ${esc(wrChName(b, mk))}</span><small>افتح عندها</small></button>` : ''}
+    ${wsLineHTML(b)}
     <div class="wr-main">
       <button type="button" class="wr-ch-open" data-action="wr-main"><b>${mk && mk === main ? '<span class="wr-mk-tag" aria-label="فيه علامتك">🔖</span> ' : ''}📚 ${WR_MAIN}</b><small>${main && main.html ? `الكلمات: ${wrChWords(main)}` : 'لم تدمج فيه فصلاً بعد'}</small></button>
       <p class="wr-main-tip">«ادمجه» بجانب الفصل ينقل نصه وحواشيه إلى آخره عنواناً من نوع «فصل»، ويختفي الفصل من القائمة.</p>
@@ -812,8 +830,8 @@ document.addEventListener('click', (e) => {
   if (a === 'wr-pimg' && w) { piOpen(w); return; } // (v212)
   if (a === 'wr-del' && w) { if (!wrArm(`w:${v}`)) return; wrGone(v); render(); toast(`حُذف ${w.kind === 'article' ? 'المقالة' : 'المنشور'}`); return; }
   const b = wrUi.book && wrBook(wrUi.book);
-  if (a === 'wr-open') { wrUi.book = v; wrUi.find = ''; render(); window.scrollTo(0, 0); }
-  else if (a === 'wr-list') { wrUi.book = ''; render(); }
+  if (a === 'wr-open') { wrUi.book = v; wrUi.find = ''; wrUi.struct = false; render(); window.scrollTo(0, 0); }
+  else if (a === 'wr-list') { wrUi.book = ''; wrUi.struct = false; render(); }
   else if (!b) return;
   else if (a === 'wr-rename') {
     const nt = prompt('عنوان الكتاب', b.title);
@@ -887,7 +905,7 @@ function wrDialog() {
       <input id="wrTitle" placeholder="عنوان الفصل" aria-label="العنوان" autocomplete="off">
       <button type="button" class="icon-btn" data-wr="copy" id="wrCopyBtn" aria-label="نسخ النص" hidden>${wrSvg('copy')}</button>
       <button type="button" class="icon-btn wr-pimg-btn" data-wr="pimg" id="wrPimgBtn" aria-label="صورة المنشور" title="صورة المنشور" hidden>🖼</button>
-      <button type="button" class="icon-btn wr-toc-btn" data-wr="toc" aria-label="الفهرس" title="الفهرس" hidden>📑</button>
+      <button type="button" class="icon-btn wr-toc-btn" data-wr="toc" aria-label="هيكل الكتاب" title="هيكل الكتاب" hidden>📑</button>
       <button type="button" class="icon-btn wr-bmk-btn" data-wr="bmk" aria-label="علامة: أين توقفت" title="علامة: أين توقفت" hidden>🔖</button>
       <button type="button" class="icon-btn wr-paper-btn" data-wr="paper" aria-label="الكتابة في أوراق كالوورد" title="الكتابة في أوراق كالوورد" aria-pressed="false" hidden>📄</button>
       <button type="button" class="icon-btn wr-ayc-btn" data-wr="ayc" aria-label="لون الآيات" title="لون الآيات" hidden>﴿﴾</button>
@@ -916,7 +934,7 @@ function wrDialog() {
   <div class="wr-bubble" id="wrBubble" role="toolbar" aria-label="أدوات النص المحدد" hidden>${WR_BUBBLE.map((c) => wrToolBtn(wrTool(c))).join('')}</div>
   <button type="button" class="wr-fab" id="wrFab" data-wr="fab" aria-label="الأدوات">✎</button>
   <div class="wr-fabmenu" id="wrFabMenu" role="toolbar" aria-label="الأدوات" hidden>${WR_FAB.map((c) => wrToolBtn(wrTool(c))).join('')}
-    <button type="button" data-wr="toc">الفهرس</button><button type="button" data-wr="bmk" class="wr-bmk-fab" aria-label="علامة: أين توقفت">🔖 علامة</button><button type="button" data-wr="paper" aria-pressed="false">📄 الورق</button><button type="button" data-wr="find" aria-label="بحث واستبدال">بحث</button><button type="button" data-wr="focus" class="wr-unfocus">كل الأدوات</button></div>
+    <button type="button" data-wr="toc">📑 الهيكل</button><button type="button" data-wr="bmk" class="wr-bmk-fab" aria-label="علامة: أين توقفت">🔖 علامة</button><button type="button" data-wr="paper" aria-pressed="false">📄 الورق</button><button type="button" data-wr="find" aria-label="بحث واستبدال">بحث</button><button type="button" data-wr="focus" class="wr-unfocus">كل الأدوات</button></div>
   <div class="wr-float" id="wrFloat" hidden></div>
   <div class="wr-tmpop" id="wrTmPop" hidden></div>
   <input type="file" id="wrImgIn" accept="image/*" hidden>
@@ -2038,6 +2056,7 @@ document.addEventListener('click', (e) => {
   else if (a === 'fnc') wrPal('fnc');
   else if (a === 'bmk') wrPal('bmk');
   else if (a === 'toc') { $('wrFabMenu').hidden = true; wrPal('toc'); }
+  else if (a === 'struct') { const b = wrState.book; wrClose(); wrUi.book = b.id; wrUi.struct = true; render(); window.scrollTo(0, 0); } // (v281) the whole page of the structure
   else if (a === 'copy') { wrSaveNow(); wrCopy(wrState.book); }
   else if (a === 'pimg') { wrSaveNow(); wrPopsClose(); piOpen(wrState.book); } // (v212)
   else if (a === 'focus') { $('wrFabMenu').hidden = true; wrSetFocus(!$('wrEditor').classList.contains('wr-focus')); }
