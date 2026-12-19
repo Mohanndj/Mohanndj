@@ -3233,3 +3233,38 @@ dialog.wf-dlg { z-index: 20; }
 .ws-dot.ok { background: #16a34a; } .ws-dot.half { background: #f59e0b; }
 .ws-full { margin-top: 8px; }
 .ws-add .wr-hd-toc { font-size: .9rem; }
+/* v282: «الكتاب بنظرة واحدة» and deleting from the structure */
+.ws-pano { margin: 4px 0 12px; padding: 8px 10px; border: 2px solid var(--accent); border-radius: 14px; background: var(--card); }
+.ws-pano.shut { padding-block: 4px; }
+.ws-pot { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 1.05rem; }
+.ws-pot small { color: var(--accent); font-size: .82rem; }
+.ws-poba { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--accent-soft); color: var(--fg); font: inherit; text-align: start; white-space: pre-wrap; }
+.ws-poba.no { color: var(--muted); font-style: italic; }
+.ws-po { margin-inline-start: calc(var(--d) * 16px); padding: 6px 0 6px; padding-inline-start: 8px; border-top: 1px solid var(--line); }
+.ws-po[style*="--d:0"] { padding-inline-start: 0; }
+.ws-po:not([style*="--d:0"]) { border-inline-start: 2px solid var(--line); }
+.ws-poh { display: flex; align-items: baseline; gap: 6px; padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-weight: 700; text-align: start; overflow-wrap: anywhere; }
+.ws-poh.lv2, .ws-poh.lv3 { font-weight: 400; }
+.ws-poa { margin-top: 2px; color: var(--muted); font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-poa.no { opacity: .7; font-style: italic; }
+.ws-pogrp { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); color: var(--muted); font-size: .8rem; }
+.ws-delb { flex: none; align-self: center; min-width: 32px; height: 30px; padding: 0 6px; border: 1px solid #f1c4c0; border-radius: 8px; background: #fff6f5; color: var(--danger, #b42318); font: inherit; font-size: .85rem; white-space: nowrap; }
+.ws-delb.on { background: #b42318; color: #fff; border-color: #b42318; }
+.ws-dim { position: fixed; inset: 0; z-index: 900; background: rgba(0,0,0,.35); }
+.ws-sheet { position: fixed; z-index: 901; inset-inline: 0; bottom: 0; margin: 0 auto; max-width: 560px; box-sizing: border-box; display: grid; gap: 8px; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; background: var(--card); box-shadow: 0 -6px 24px rgba(0,0,0,.2); }
+.ws-sht { font-size: 1.1rem; overflow-wrap: anywhere; }
+.ws-shs { margin: 0; color: var(--muted); font-size: .9rem; }
+.ws-opt { display: grid; gap: 2px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); font: inherit; text-align: start; }
+.ws-opt span { color: var(--muted); font-size: .88rem; }
+.ws-opt.red { border-color: #e9a39c; background: #fff6f5; }
+.ws-opt.red b { color: #b4231a; }
+.ws-cancel { justify-self: stretch; padding: 10px; }
+/* v282: each kind its own colour, in the structure and its overview (his words «اجعل الألوان… مختلفة عشان يحقق للتمايز البصري») */
+.ws-row.lv0, .ws-poh.lv0 { --wsc: #0f766e; }
+.ws-row.lv1, .ws-poh.lv1 { --wsc: #2563eb; }
+.ws-row.lv2, .ws-poh.lv2 { --wsc: #7c3aed; }
+.ws-row.lv3, .ws-poh.lv3 { --wsc: #b45309; }
+.ws-row.lvc, .ws-poh.lvc { --wsc: #64748b; }
+.ws-row.lv0, .ws-row.lv1, .ws-row.lv2, .ws-row.lv3, .ws-row.lvc { border-inline-start: 4px solid var(--wsc); }
+.ws-row .ws-k, .ws-poh .ws-k { background: var(--wsc); color: #fff; }
+.ws-row .ws-t, .ws-poh { color: var(--wsc); }

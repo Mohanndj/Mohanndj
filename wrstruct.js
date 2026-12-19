@@ -5,7 +5,7 @@
 // The tree is the book's own headings (the chapters apart from the merged book, then the typed headings in each), each
 // under the one it falls under as `wrToc` places it (the printed table of contents is the same tree, its hidden ones
 // folded away); what is written under a heading is what stands after it in the text up to the next heading.
-const wsUi = { add: null, undo: null, open: {} };
+const wsUi = { add: null, undo: null, open: {}, del: null, armed: '', pano: (() => { try { return localStorage.getItem('mahami-wspano') !== '0'; } catch { return true; } })() };
 let wsLayJob = 0;
 const wsLayMemo = { id: '', sig: '', lay: null };
 const wsSig = (b) => `${b.chapters.map((c) => `${c.id}:${c.updated}:${c.html.length}`).join('|')}|${b.pst}|${b.fns}`;
@@ -88,11 +88,12 @@ function wsHTML(b) {
   <div class="crumbs"><button type="button" class="back" data-action="ws-back">${icon('back')} ${esc(b.title || 'كتاب بلا عنوان')}</button></div>
   <section class="panel ws-page">
     <div class="section-head"><h2>🧭 هيكل الكتاب</h2></div>
+    ${wsPanoHTML(b, T)}
     <label class="field ws-aimf"><span>مقصد الكتاب</span><textarea class="ws-aim" data-wsaim="book" rows="2" placeholder="لماذا تكتب هذا الكتاب؟ ولمن؟">${esc(wsAim(b, 'book'))}</textarea></label>
     <p class="book-line">كُتب ${wrNum(T.done)} من ${wrNum(T.leaves)} ${T.leaves === 1 ? 'جزء' : 'أجزاء'} | الكلمات: ${wrNum(wrBookWords(b))}</p>
     <div class="ws-prog" aria-hidden="true"><i style="width:${pct}%"></i></div>
     <p class="explain">الجزء: أصغر عنوان ليس تحته عنوان. «✓ مكتوب» إن كان تحته كلام. الشريط يقارن كلام الجزء بإخوته، والبرتقالي أقل من نصف أطولهم.</p>
-    ${und ? `<button type="button" class="ghost sm ws-undo" data-action="ws-undo">↶ تراجع عن نقل «${esc(und.name)}»</button>` : ''}
+    ${und ? `<button type="button" class="ghost sm ws-undo" data-action="ws-undo">↶ تراجع عن ${und.del ? 'حذف' : 'نقل'} «${esc(und.name)}»</button>` : ''}
     <div class="ws-tree" id="wsTree">
       <div class="ws-grp" data-wsdrop="main"><b>📚 ${WR_MAIN}</b>${main ? `<button type="button" class="ghost sm" data-action="ws-go" data-v="main">افتحه</button>` : ''}</div>
       ${T.roots.length ? rows(T.roots) : `<p class="ws-empty">${main && main.html ? 'لا عناوين فيه بعد.' : 'فارغ: أضف إليه عنواناً من «＋ عنوان في الهيكل»، أو ادمج فيه فصلاً.'}</p>`}
@@ -102,7 +103,7 @@ function wsHTML(b) {
     ${T.all.length > 1 ? '<p class="ws-tip">اسحب ⠿ لتنقل العنوان بكل ما تحته من كلام وعناوين وحواشٍ. الفصل المنفرد يتحرك بين الفصول المنفردة.</p>' : ''}
     ${wsAddHTML(b, T)}
     ${L ? '' : '<p class="ws-tip" id="wsPgWait">أرقام الصفحات تظهر بعد لحظات.</p>'}
-  </section>`;
+  </section>${wsDelHTML(b, T)}`;
 }
 function wsRowHTML(b, n, L, mk) {
   const [sc, st] = wsState(n);
@@ -113,12 +114,74 @@ function wsRowHTML(b, n, L, mk) {
   return `<div class="ws-row lv${n.k === 'ch' ? 'c' : n.lv}" data-wsk="${esc(n.key)}" style="--d:${n.d}">
     <span class="ws-grip" data-wsgrip="${esc(n.key)}" role="button" aria-label="اسحب لتنقل «${esc(n.t)}»">⠿</span>
     <div class="ws-body">
-      <div class="ws-l1"><span class="ws-k">${wsKind(n)}</span><button type="button" class="ws-t" data-action="ws-go" data-v="${esc(n.key)}">${mk === n.key ? '<span aria-label="فيه علامتك">🔖</span> ' : ''}${esc(n.t || wsKind(n))}</button><small class="ws-pg" data-wspg="${esc(n.key)}">${pg ? `ص ${wrNum(pg)}` : ''}</small></div>
+      <div class="ws-l1"><span class="ws-k">${wsKind(n)}</span><button type="button" class="ws-t" data-action="ws-go" data-v="${esc(n.key)}">${mk === n.key ? '<span aria-label="فيه علامتك">🔖</span> ' : ''}${esc(n.t || wsKind(n))}</button><small class="ws-pg" data-wspg="${esc(n.key)}">${pg ? `ص ${wrNum(pg)}` : ''}</small><button type="button" class="ws-delb${wsUi.armed === n.key ? ' on' : ''}" data-action="ws-del" data-v="${esc(n.key)}" aria-label="احذف «${esc(n.t || wsKind(n))}»">${wsUi.armed === n.key ? 'متأكد؟' : '🗑'}</button></div>
       <div class="ws-l2"><span class="ws-st ${sc}">${st}</span>${bar}${head && !n.toc ? '<span class="ws-tag">مخفي من الفهرس</span>' : ''}${head ? `<button type="button" class="chip ws-np" data-action="ws-np" data-v="${esc(n.key)}" aria-pressed="${n.np}">${n.np ? '📄 يبدأ صفحة جديدة' : '↧ في الصفحة نفسها'}</button>` : ''}${aim || open || !(n.hid || n.k === 'ch') ? '' : `<button type="button" class="chip ws-aimb" data-action="ws-aim" data-v="${esc(n.key)}">🧭 مقصده</button>`}</div>
       ${aim || open ? `<label class="ws-aimrow"><span>🧭 مقصده</span><textarea class="ws-aim" data-wsaim="${esc(n.key)}" rows="1" placeholder="ما الذي يقوله هذا الجزء؟">${esc(aim)}</textarea></label>` : ''}
     </div>
   </div>`;
 }
+// (v282) «الكتاب بنظرة واحدة»: his words «أهدف في النظرة البانورامية أن أرى العناوين فقط ولماذا هذا الباب أو الفصل
+// أو المبحث»: the book's aim, then each heading with its kind and its aim, nothing else
+function wsPanoHTML(b, T) {
+  if (!T.all.length) return '';
+  const one = (n) => { const a = wsAim(b, n.key); return `<div class="ws-po" style="--d:${n.d}"><button type="button" class="ws-poh lv${n.k === 'ch' ? 'c' : n.lv}" data-action="ws-pgo" data-v="${esc(n.key)}"><span class="ws-k">${wsKind(n)}</span>${esc(n.t || wsKind(n))}</button>${a ? `<div class="ws-poa">🎯 ${esc(a)}</div>` : n.hid || n.k === 'ch' ? '<div class="ws-poa no">لم تكتب مقصده بعد</div>' : ''}</div>`; };
+  const ba = wsAim(b, 'book');
+  return `<div class="ws-pano${wsUi.pano ? '' : ' shut'}">
+    <button type="button" class="ws-pot" data-action="ws-pano" aria-expanded="${wsUi.pano}"><b>🗺 الكتاب بنظرة واحدة</b><small>${wsUi.pano ? '▲ اطوِها' : '▼ افتحها'}</small></button>
+    ${wsUi.pano ? `<button type="button" class="ws-poba${ba ? '' : ' no'}" data-action="ws-pgo" data-v="book"><b>مقصد الكتاب:</b> ${ba ? esc(ba) : 'لم تكتبه بعد'}</button>
+    ${wsRows(T.roots).map(one).join('')}${T.chs.length ? `<div class="ws-pogrp">فصول منفردة لم تُدمج بعد</div>${wsRows(T.chs).map(one).join('')}` : ''}` : ''}
+  </div>`;
+}
+// (v282) deleting from the structure: his words «لم أجد القدرة على الحذف». A chapter: two taps. A heading: the heading
+// alone (what is under it stays where it is) or the heading with all under it («متأكد؟» first); each can be taken back.
+function wsDelHTML(b, T) {
+  const d = wsUi.del, n = d && d.book === b.id && T.byKey[d.key];
+  if (!n || n.t !== d.t) { if (d) wsUi.del = null; return ''; }
+  const kids = T.all.filter((x) => x !== n && wsUnder(n, x)).length, more = kids || n.words;
+  const wd = n.words ? plural(n.words, 'كلمة واحدة', 'كلمتان', 'كلمات', 'كلمة') : '';
+  const what = [kids ? plural(kids, 'عنوان واحد', 'عنوانان', 'عناوين', 'عنواناً') : '', wd].filter(Boolean).join(' و');
+  return `<div class="ws-dim" data-action="ws-del-x"></div><div class="ws-sheet" role="dialog" aria-label="حذف">
+    <b class="ws-sht">🗑 حذف «${esc(n.t || wsKind(n))}»</b>
+    <p class="ws-shs">${wsKind(n)}${more ? `، وتحته ${what}. ماذا تحذف؟` : '، وليس تحته شيء.'}</p>
+    <button type="button" class="ws-opt" data-action="ws-del-one"><b>${more ? 'العنوان وحده' : 'احذفه'}</b><span>${more ? 'يزول سطر العنوان، ويبقى كل ما تحته من عناوين ونص في مكانه.' : 'يزول سطر العنوان من الكتاب.'}</span></button>
+    ${more ? `<button type="button" class="ws-opt red" data-action="ws-del-all"><b>${d.armed ? 'متأكد؟ اضغط مرة ثانية' : 'العنوان وكل ما تحته'}</b><span>يُحذف ال${wsKind(n)} وما تحته من عناوين ونص وحواشٍ${wd ? ` (${wd})` : ''}. تستطيع التراجع بعده.</span></button>` : ''}
+    <button type="button" class="chip ws-cancel" data-action="ws-del-x">إلغاء</button>
+  </div>`;
+}
+function wsDelDo(b, key, all) {
+  const T = wsTree(b), n = T.byKey[key];
+  if (!n || n.k === 'ch') return false;
+  const c = b.chapters.find((x) => x.id === n.ch); if (!c) return false;
+  const t = wsTpl(c), own = wsOwned(T, t, c.id, n), h = own[0];
+  if (!h || !wrHkOn(h)) return false;
+  const gone = all ? own : [h];
+  const mk = wsMarkIn(b, [c], [t]);
+  // its footnotes go with it
+  for (const s of gone.flatMap((x) => (x.matches('sup.fn') ? [x] : [...x.querySelectorAll('sup.fn')]))) {
+    const f = s.dataset.fn; if (!f) continue;
+    delete c.notes[f]; if (c.nhtml) delete c.nhtml[f];
+  }
+  // the ones that fell under it (heading alone): under the one it fell under
+  if (!all) {
+    const hs = T.all.filter((x) => x.ch === c.id && x.k !== 'ch'); let i = 0;
+    for (const el of t.content.children) {
+      if (!wrHkOn(el)) continue;
+      const x = hs[i++];
+      if (!x || x.up !== n) continue;
+      if (n.up && n.up.hid) el.dataset.hp = n.up.hid; else delete el.dataset.hp;
+    }
+  }
+  // the aims of what went
+  const dead = all ? T.all.filter((x) => wsUnder(n, x)) : [n];
+  if (b.aims) { for (const x of dead) delete b.aims[x.key]; if (!Object.keys(b.aims).length) delete b.aims; }
+  if (!all && mk && h.contains(mk)) h.before(mk); // (his bookmark on the heading's line stays, before what was under it)
+  const markGone = mk && gone.some((x) => x === mk || x.contains(mk));
+  for (const x of gone) x.remove();
+  if (markGone) b.mark = null; else wsMarkOut(b, mk, [c], [t]);
+  wsWrite(c, t);
+  return true;
+}
+
 // «＋ عنوان في الهيكل»: its kind, its title, what it falls under, a new page or not
 function wsAddHTML(b, T) {
   const a = wsUi.add;
@@ -279,7 +342,7 @@ function wsWhereText(src, w) {
   return w.how === 'end' ? `في آخر «${WR_MAIN}»` : w.how === 'in' ? `في آخر ${nm(w.to)}` : w.how === 'before' ? `قبل ${nm(w.to)}` : `بعد ${nm(w.to)}`;
 }
 // the snapshot to take a move back
-const wsSnap = (b, name) => ({ book: b.id, name, chapters: JSON.parse(JSON.stringify(b.chapters)), mark: b.mark ? { ...b.mark } : null });
+const wsSnap = (b, name, del) => ({ book: b.id, name, del: !!del, chapters: JSON.parse(JSON.stringify(b.chapters)), mark: b.mark ? { ...b.mark } : null, aims: b.aims ? { ...b.aims } : null });
 function wsMove(b, T, src, w) {
   if (!w || !w.ok) return false;
   if (src.k === 'ch') {
@@ -448,9 +511,44 @@ document.addEventListener('click', (e) => {
   const a = t.dataset.action, v = t.dataset.v;
   const b = wrUi.book && wrBook(wrUi.book);
   if (!b) return;
-  if (a === 'ws-open-page') { wrUi.struct = true; wsUi.add = null; render(); window.scrollTo(0, 0); return; }
-  if (a === 'ws-back') { wrUi.struct = false; wsUi.add = null; render(); window.scrollTo(0, 0); return; }
+  if (a === 'ws-open-page') { wrUi.struct = true; wsUi.add = null; wsUi.del = null; render(); window.scrollTo(0, 0); return; }
+  if (a === 'ws-back') { wrUi.struct = false; wsUi.add = null; wsUi.del = null; render(); window.scrollTo(0, 0); return; }
+  if (a !== 'ws-del') wsUi.armed = '';
   if (a === 'ws-np') { wsNp(b, v); return; }
+  if (a === 'ws-pano') { wsUi.pano = !wsUi.pano; try { localStorage.setItem('mahami-wspano', wsUi.pano ? '1' : '0'); } catch {} render(); return; }
+  if (a === 'ws-pgo') { // from the overview to its row (its aim box open)
+    if (v === 'book') { const x = document.querySelector('[data-wsaim="book"]'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); } return; }
+    const pn = wsTree(b).byKey[v];
+    if (pn && (pn.hid || pn.k === 'ch') && !wsAim(b, v)) wsUi.open[v] = true;
+    render();
+    const r = document.querySelector(`.ws-row[data-wsk="${CSS.escape(v)}"]`);
+    if (r) { r.scrollIntoView({ block: 'center' }); if (typeof wrFlash === 'function') wrFlash(r); }
+    return;
+  }
+  if (a === 'ws-del') {
+    const n = wsTree(b).byKey[v]; if (!n) return;
+    if (n.k !== 'ch') { wsAimNow(b); wsUi.del = { book: b.id, key: v, t: n.t, armed: false }; render(); return; }
+    if (wsUi.armed !== v) { wsUi.armed = v; render(); setTimeout(() => { if (wsUi.armed === v) { wsUi.armed = ''; if (wrUi.struct) render(); } }, 4000); return; }
+    wsUi.armed = '';
+    wsAimNow(b);
+    const snap = wsSnap(b, n.t || wsKind(n), true);
+    b.chapters = b.chapters.filter((c) => c.id !== n.ch);
+    if (b.mark && b.mark.ch === n.ch) b.mark = null;
+    if (b.aims && b.aims[v]) { delete b.aims[v]; if (!Object.keys(b.aims).length) delete b.aims; }
+    wrSave(b, 3000); snap.after = b.updated; wsUi.undo = snap; render(); toast(`حُذف «${snap.name}»`); return;
+  }
+  if (a === 'ws-del-x') { wsUi.del = null; render(); return; }
+  if ((a === 'ws-del-one' || a === 'ws-del-all') && wsUi.del && wsUi.del.book === b.id) {
+    const d = wsUi.del, n = wsTree(b).byKey[d.key];
+    if (!n || n.t !== d.t) { wsUi.del = null; render(); return; }
+    if (a === 'ws-del-all' && !d.armed) { d.armed = true; render(); return; }
+    wsAimNow(b);
+    const snap = wsSnap(b, n.t || wsKind(n), true);
+    wsUi.del = null;
+    if (!wsDelDo(b, d.key, a === 'ws-del-all')) { render(); toast('تعذّر إيجاده في النص'); return; }
+    wrSave(b, 3000); snap.after = b.updated; wsUi.undo = snap; render();
+    toast(a === 'ws-del-all' ? `حُذف «${snap.name}» وما تحته` : `حُذف عنوان «${snap.name}»، وبقي ما تحته`); return;
+  }
   if (a === 'ws-aim') { wsUi.open[v] = true; render(); const x = document.querySelector(`[data-wsaim="${CSS.escape(v)}"]`); if (x) x.focus(); return; }
   if (a === 'ws-add') { wsUi.add = { book: b.id, k: 'bab', t: '', up: '', np: '' }; render(); const i = document.querySelector('.ws-add input[name="t"]'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } return; }
   if (a === 'ws-add-x') { wsUi.add = null; render(); return; }
@@ -467,9 +565,11 @@ document.addEventListener('click', (e) => {
     const u = wsUi.undo; wsUi.undo = null;
     b.chapters = u.chapters.map((c) => normalizeWChapter({ ...c, updated: Date.now() }));
     b.mark = u.mark;
-    wrSave(b, 3000); render(); toast(`رجع «${u.name}» إلى مكانه`); return;
+    if (u.aims) b.aims = u.aims; else delete b.aims;
+    wrSave(b, 3000); render(); toast(u.del ? `رجع «${u.name}»` : `رجع «${u.name}» إلى مكانه`); return;
   }
   if (a === 'ws-go') { // in the editor, at this part
+    wsUi.del = null;
     if (v === 'main') { const m = wrMainOf(b); if (m) wrEdit(b, m.id); return; }
     const n = wsTree(b).byKey[v];
     if (!n) return;
@@ -493,6 +593,7 @@ document.addEventListener('submit', (e) => {
 // the aims: kept as he writes, each box as tall as its words
 const wsFit = (x) => { x.style.height = 'auto'; x.style.height = `${x.scrollHeight + 2}px`; };
 let wsAimT = 0;
+function wsAimNow(b) { if (wsAimT) { clearTimeout(wsAimT); wsAimT = 0; wrSave(b, 3000); } } // (an aim just typed, kept before a delete)
 document.addEventListener('input', (e) => {
   const x = e.target.closest('[data-wsaim]');
   if (!x) return;
