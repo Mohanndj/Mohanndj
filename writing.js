@@ -1218,6 +1218,8 @@ function wrEdit(b, chId, find) {
   $('wrEditor').querySelector('[data-wr="ayc"]').hidden = one;
   $('wrEditor').querySelector('[data-wr="fnc"]').hidden = one;
   for (const x of $('wrEditor').querySelectorAll('[data-wr="bmk"], [data-wr="paper"], [data-wr="toc"], [data-wcmd="pal:head"]')) x.hidden = one;
+  // (v283) in a book «باب/فصل…» are its headings: «عنوان» and «فرعي» only in articles and posts (his «أ: من الكتب وحدها»)
+  for (const x of $('wrEditor').querySelectorAll('[data-wcmd="h2"], [data-wcmd="h3"]')) x.hidden = !one;
   wrPaperSet(false, true); // (the sheets of the work before go: they come back below once this one is in)
   wrAycSet(one ? '' : b.ayc);
   wrFnSet(one ? null : b);
