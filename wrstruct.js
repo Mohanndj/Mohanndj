@@ -88,8 +88,7 @@ function wsHTML(b) {
   <div class="crumbs"><button type="button" class="back" data-action="ws-back">${icon('back')} ${esc(b.title || 'كتاب بلا عنوان')}</button></div>
   <section class="panel ws-page">
     <div class="section-head"><h2>🧭 هيكل الكتاب</h2></div>
-    ${wsPanoHTML(b, T)}
-    <label class="field ws-aimf"><span>مقصد الكتاب</span><textarea class="ws-aim" data-wsaim="book" rows="2" placeholder="لماذا تكتب هذا الكتاب؟ ولمن؟">${esc(wsAim(b, 'book'))}</textarea></label>
+    ${T.all.length ? wsPanoHTML(b, T) : wsBookAimHTML(b)}
     <p class="book-line">كُتب ${wrNum(T.done)} من ${wrNum(T.leaves)} ${T.leaves === 1 ? 'جزء' : 'أجزاء'} | الكلمات: ${wrNum(wrBookWords(b))}</p>
     <div class="ws-prog" aria-hidden="true"><i style="width:${pct}%"></i></div>
     <p class="explain">الجزء: أصغر عنوان ليس تحته عنوان. «✓ مكتوب» إن كان تحته كلام. الشريط يقارن كلام الجزء بإخوته، والبرتقالي أقل من نصف أطولهم.</p>
@@ -122,14 +121,15 @@ function wsRowHTML(b, n, L, mk) {
 }
 // (v282) «الكتاب بنظرة واحدة»: his words «أهدف في النظرة البانورامية أن أرى العناوين فقط ولماذا هذا الباب أو الفصل
 // أو المبحث»: the book's aim, then each heading with its kind and its aim, nothing else
+// (v283) the book's aim is written in one box only, inside the overview (his «لماذا تقود له خانتين!» and «أ»)
+const wsBookAimHTML = (b) => `<label class="field ws-aimf"><span>مقصد الكتاب</span><textarea class="ws-aim" data-wsaim="book" rows="2" placeholder="لماذا تكتب هذا الكتاب؟ ولمن؟">${esc(wsAim(b, 'book'))}</textarea></label>`;
 function wsPanoHTML(b, T) {
   if (!T.all.length) return '';
-  const one = (n) => { const a = wsAim(b, n.key); return `<div class="ws-po" style="--d:${n.d}"><button type="button" class="ws-poh lv${n.k === 'ch' ? 'c' : n.lv}" data-action="ws-pgo" data-v="${esc(n.key)}"><span class="ws-k">${wsKind(n)}</span>${esc(n.t || wsKind(n))}</button>${a ? `<div class="ws-poa">🎯 ${esc(a)}</div>` : n.hid || n.k === 'ch' ? '<div class="ws-poa no">لم تكتب مقصده بعد</div>' : ''}</div>`; };
-  const ba = wsAim(b, 'book');
+  const one = (n) => { const a = wsAim(b, n.key); return `<div class="ws-po" style="--d:${n.d}"><button type="button" class="ws-poh lv${n.k === 'ch' ? 'c' : n.lv}" data-action="ws-pgo" data-v="${esc(n.key)}"><span class="ws-k">${wsKind(n)}</span>${esc(n.t || wsKind(n))}</button>${a ? `<div class="ws-poa" data-wspa="${esc(n.key)}">🎯 ${esc(a)}</div>` : n.hid || n.k === 'ch' ? `<div class="ws-poa no" data-wspa="${esc(n.key)}">لم تكتب مقصده بعد</div>` : ''}</div>`; };
   return `<div class="ws-pano${wsUi.pano ? '' : ' shut'}">
     <button type="button" class="ws-pot" data-action="ws-pano" aria-expanded="${wsUi.pano}"><b>🗺 الكتاب بنظرة واحدة</b><small>${wsUi.pano ? '▲ اطوِها' : '▼ افتحها'}</small></button>
-    ${wsUi.pano ? `<button type="button" class="ws-poba${ba ? '' : ' no'}" data-action="ws-pgo" data-v="book"><b>مقصد الكتاب:</b> ${ba ? esc(ba) : 'لم تكتبه بعد'}</button>
-    ${wsRows(T.roots).map(one).join('')}${T.chs.length ? `<div class="ws-pogrp">فصول منفردة لم تُدمج بعد</div>${wsRows(T.chs).map(one).join('')}` : ''}` : ''}
+    ${wsBookAimHTML(b)}
+    ${wsUi.pano ? `${wsRows(T.roots).map(one).join('')}${T.chs.length ? `<div class="ws-pogrp">فصول منفردة لم تُدمج بعد</div>${wsRows(T.chs).map(one).join('')}` : ''}` : ''}
   </div>`;
 }
 // (v282) deleting from the structure: his words «لم أجد القدرة على الحذف». A chapter: two taps. A heading: the heading
@@ -517,7 +517,6 @@ document.addEventListener('click', (e) => {
   if (a === 'ws-np') { wsNp(b, v); return; }
   if (a === 'ws-pano') { wsUi.pano = !wsUi.pano; try { localStorage.setItem('mahami-wspano', wsUi.pano ? '1' : '0'); } catch {} render(); return; }
   if (a === 'ws-pgo') { // from the overview to its row (its aim box open)
-    if (v === 'book') { const x = document.querySelector('[data-wsaim="book"]'); if (x) { x.scrollIntoView({ block: 'center' }); x.focus({ preventScroll: true }); } return; }
     const pn = wsTree(b).byKey[v];
     if (pn && (pn.hid || pn.k === 'ch') && !wsAim(b, v)) wsUi.open[v] = true;
     render();
@@ -603,5 +602,8 @@ document.addEventListener('input', (e) => {
   const k = x.dataset.wsaim, v = x.value;
   if (k === 'book') { if (v.trim()) b.aim = v; else delete b.aim; }
   else { if (!b.aims) b.aims = {}; if (v.trim()) b.aims[k] = v; else delete b.aims[k]; if (!Object.keys(b.aims).length) delete b.aims; }
+  // (the overview above, as he writes: his «لاحظ الخلل في مقصد الكتاب»)
+  const pv = document.querySelector(`[data-wspa="${CSS.escape(k)}"]`);
+  if (pv) { const has = !!v.trim(); pv.classList.toggle('no', !has); pv.innerHTML = has ? `🎯 ${esc(v)}` : 'لم تكتب مقصده بعد'; }
   clearTimeout(wsAimT); wsAimT = setTimeout(() => wrSave(b, 3000), 600);
 });

@@ -3238,8 +3238,8 @@ dialog.wf-dlg { z-index: 20; }
 .ws-pano.shut { padding-block: 4px; }
 .ws-pot { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: 1.05rem; }
 .ws-pot small { color: var(--accent); font-size: .82rem; }
-.ws-poba { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--accent-soft); color: var(--fg); font: inherit; text-align: start; white-space: pre-wrap; }
-.ws-poba.no { color: var(--muted); font-style: italic; }
+.ws-pano .ws-aimf { margin: 6px 0 8px; }
+.ws-pano .ws-aimf textarea { background: var(--accent-soft); }
 .ws-po { margin-inline-start: calc(var(--d) * 16px); padding: 6px 0 6px; padding-inline-start: 8px; border-top: 1px solid var(--line); }
 .ws-po[style*="--d:0"] { padding-inline-start: 0; }
 .ws-po:not([style*="--d:0"]) { border-inline-start: 2px solid var(--line); }
