@@ -1140,10 +1140,14 @@ function rdStrokeLines(s) {
     }
     // (v242, his words «أقصد إلخ»: a paragraph's last line of one short word, «إلخ.», is faint beside the full lines
     // around it, and the line after it was found, the stroke going past it.) Where a line's height or more lies between
-    // this line and the one found and it has ink, the line there is one line below (or above) this one.
+    // this line and the one found and it has ink, there is a line there.
+    // (v281, his words «شف "منه" كيف خرجت»: with the space between paragraphs after such a line, «منه.» with no tall
+    // letter, its ink was too little of the whole gap to count, and the line was put a line from this one, not on it.)
+    // The ink is weighed against one line's height, and the line is set on the ink.
     if (nb) {
       const g0 = d > 0 ? ly + lh : nb[0] + nb[1], g1 = d > 0 ? nb[0] : ly;
-      if (g1 - g0 >= lh * 0.95 && rdInkIn(s.cv, g0, g1)) nb = [d > 0 ? ly + lh : ly - lh, lh];
+      const k = g1 - g0 >= lh * 0.95 && rdInkIn(s.cv, g0, g1, lh);
+      if (k) nb = [Math.min(Math.max(g0, (k[0] + k[1]) / 2 - lh / 2), g1 - lh), lh];
     }
     if (!nb) break;
     list.push({ band: nb, L: rdLineInk(s.cv, nb[0], nb[1]) });
@@ -1152,20 +1156,21 @@ function rdStrokeLines(s) {
   for (const ln of list) { out.push(ln); if (past(ln)) break; }
   return out;
 }
-// is there writing between two heights of the page (fractions)? a third of its rows with ink across the page's width
-function rdInkIn(cv, y0, y1) {
+// the writing between two heights of the page (fractions), from its first row of ink to its last: when a fifth of a
+// line's height (lh) has ink across the page's width, else null. (Until v281 a third of the rows between the two heights.)
+function rdInkIn(cv, y0, y1, lh) {
   const W = cv.width, H = cv.height, top = Math.max(0, Math.round(y0 * H)), rows = Math.min(H, Math.round(y1 * H)) - top;
-  if (!W || rows < 2) return false;
+  if (!W || rows < 2) return null;
   let data;
-  try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, top, W, rows).data; } catch { return false; }
-  let n = 0;
+  try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, top, W, rows).data; } catch { return null; }
+  let n = 0, a = -1, z = -1;
   for (let r = 0; r < rows; r++) {
     let k = 0;
     if (rdRuleRow(data, W, r, Math.floor(W * 0.04), Math.ceil(W * 0.96), W)) continue;
     for (let c = Math.floor(W * 0.04); c < W * 0.96; c += 2) { const i = (r * W + c) * 4; if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) k++; }
-    if (k >= 2) n++;
+    if (k >= 2) { n++; if (a < 0) a = r; z = r; }
   }
-  return n >= Math.max(2, rows * 0.3);
+  return n >= Math.max(2, lh * H * 0.2) ? [(top + a) / H, (top + z + 1) / H] : null;
 }
 // the rectangles of a stroke, top to bottom: on one line, from where it starts to where the finger is; on several, the
 // first line from where it starts to the line's end, the lines between whole, and the last from its start to the finger
@@ -1533,11 +1538,13 @@ async function rdRead(h, el, say = rdBusy) {
       schema: { type: 'object', additionalProperties: false, required: ['text', 'title'], properties: { text: { type: 'string', description: 'the text, exactly as printed' }, title: { type: 'string', description: 'a short Arabic title (2 to 7 words) naming the idea of the text, for a reader\'s note; empty if there is no text' } } },
       prompt: [
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
-        { type: 'text', text: 'These are lines cut from a page of a book (white areas are not part of them). Write their text exactly as printed, in reading order (right to left, top to bottom), the lines joined into one paragraph. Keep every word, diacritic, bracket and punctuation mark as printed; Quranic verses are printed between ornate brackets: write them with the characters \u00ab﴿\u00bb before the verse and \u00ab﴾\u00bb after it (never plain parentheses); write the tanween fath on the letter before the alif, not on the alif (\u00abكتابًا\u00bb, never \u00abكتاباً\u00bb), and keep the guillemets \u00ab \u00bb and any other bracket shapes exactly as they appear; do not add, explain, summarise or correct anything. If a word is cut at an edge, write only what is visible of it. If there is no readable text, return an empty string. Also give a short Arabic title (2 to 7 words) that names the main idea of these lines, as a reader would title a note of a benefit; no quotation marks, no ending punctuation.' },
+        { type: 'text', text: 'These are lines cut from a page of a book (white areas are not part of them). Write their text exactly as printed, in reading order (right to left, top to bottom), the lines joined into one paragraph. Keep every word, diacritic, bracket and punctuation mark as printed; Quranic verses are printed between ornate brackets: write them with the characters \u00ab﴿\u00bb before the verse and \u00ab﴾\u00bb after it (never plain parentheses); write the tanween fath on the letter before the alif, not on the alif (\u00abكتابًا\u00bb, never \u00abكتاباً\u00bb), write every pair of round brackets ( ) and every pair of quotation marks (" " or \u201c \u201d) as the guillemets \u00ab \u00bb around the same words, and keep \u00ab \u00bb, square brackets [ ] and the ornate brackets as they appear; do not add, explain, summarise or correct anything. If a word is cut at an edge, write only what is visible of it. If there is no readable text, return an empty string. Also give a short Arabic title (2 to 7 words) that names the main idea of these lines, as a reader would title a note of a benefit; no quotation marks, no ending punctuation.' },
       ],
     });
     // (v262) the tanween fath on the letter before the alif, as he writes it, whatever the AI returned
-    const text = String((res && res.text) || '').trim().replace(/\u0627\u064B/g, '\u064B\u0627');
+    // (v281, his words «اطلب من الذكاء الاصطناعي أن يحول كل قوسين إلى « »»): round brackets and quotation marks become
+    // « », whatever the AI returned; the ornate brackets of a verse and square brackets stay
+    const text = rdGuil(String((res && res.text) || '').trim().replace(/\u0627\u064B/g, '\u064B\u0627'));
     if (!text) { say('لم يجد الذكاء الاصطناعي نصاً مقروءاً فيما ظلّلته.', true); return null; }
     h.t = text;
     const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim();
@@ -1551,6 +1558,9 @@ async function rdRead(h, el, say = rdBusy) {
     say(AI.friendly(e), true);
     return null;
   } finally { if (el && el.isConnected) el.disabled = false; }
+}
+function rdGuil(t) {
+  return t.replace(/\(([^()\n]*)\)/g, '\u00ab$1\u00bb').replace(/\u201c([^\u201c\u201d"\n]*)\u201d/g, '\u00ab$1\u00bb').replace(/"([^"\n]*)"/g, '\u00ab$1\u00bb');
 }
 function rdBusy(text, err) {
   const b = $('rdBusy');
