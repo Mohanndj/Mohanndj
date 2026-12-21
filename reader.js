@@ -1796,8 +1796,70 @@ async function rdToBenefit(id, el, lesson) {
   const bp = rdBookPage(b, h.p);
   if ($('lPage')) $('lPage').value = bp;
   if (lesson && $('lText')) $('lText').value = `${text}\n\nالشرح:\n${lesson}`; // his choice «ب: الشرح تحت النص»
+  rdBxAdd();
   if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
 }
+// (v286, his words «هل تقدر تضيف في انقله فائدة القدر على طلب الذكاء أن يعدل النص؟»): under «نص الفائدة» of a benefit
+// that «انقله فائدة» opened, a box where he writes what the AI should change in the text; the text comes back edited in its
+// place, and «↩ أرجعه» undoes each edit. Nothing is saved until he saves the benefit.
+function rdBxAdd() {
+  const t = $('lText');
+  if (!AI.on() || !t || $('rdBx')) return;
+  t.closest('.field').insertAdjacentHTML('afterend', `<div class="rd-bx" id="rdBx">
+    <span class="rd-bx-h">✨ اطلب من الذكاء تعديل النص</span>
+    <textarea id="rdBxQ" rows="2" dir="rtl" placeholder="مثلاً: احذف الإحالات بين المعقوفين، أو صحّح الأخطاء، أو اختصره في سطرين"></textarea>
+    <div class="btn-row"><button type="button" class="primary" data-bx="go">عدّله</button><button type="button" class="ghost" data-bx="undo" hidden>↩ أرجعه كما كان</button></div>
+    <p class="rd-bx-msg" id="rdBxMsg" hidden></p></div>`);
+  ldraft.bxUndo = [];
+}
+function rdBxSay(text, err, busy) {
+  const m = $('rdBxMsg');
+  if (!m) return;
+  m.hidden = !text;
+  m.className = `rd-bx-msg${err ? ' rd-err' : ''}`;
+  m.innerHTML = text ? `${busy ? '<span class="spin"></span>' : ''}${esc(text)}` : '';
+}
+async function rdBxGo(el) {
+  const t = $('lText'), q = $('rdBxQ'), d = ldraft;
+  if (!t || !q) return;
+  const ask = q.value.trim(), text = t.value.trim();
+  if (!ask) { rdBxSay('اكتب ما تريد أن يعدّله الذكاء في النص.', true); q.focus(); return; }
+  if (!text) { rdBxSay('نص الفائدة فارغ.', true); return; }
+  el.disabled = true;
+  rdBxSay('يعدّل الذكاء الاصطناعي النص…', false, true);
+  try {
+    const res = await AI.ask({
+      system: 'You edit Arabic text a reader took from a book, exactly as he asks and nothing more.',
+      effort: 'low', maxTokens: 8000,
+      schema: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string', description: 'the whole text after the edit' } } },
+      prompt: `Apply this request of the reader to the text below, and change nothing he did not ask for (keep every other word, diacritic and punctuation mark as it is). Quranic verses stay between \u00ab﴿\u00bb and \u00ab﴾\u00bb; write the tanween fath on the letter before the alif (\u00abكتابًا\u00bb); write round brackets and quotation marks as \u00ab \u00bb. Return the whole text after the edit, with its line breaks.\n\nHis request:\n${ask}\n\nThe text:\n${text}`,
+    });
+    const out = rdGuil(String((res && res.text) || '').trim().replace(/\u0627\u064B/g, '\u064B\u0627'));
+    if (ldraft !== d || !$('lText')) return; // the benefit was closed meanwhile
+    if (!out) { rdBxSay('لم يرجع الذكاء الاصطناعي نصاً. جرّب طلباً آخر.', true); return; }
+    if (out === text) { rdBxSay('لم يتغير شيء في النص.'); return; }
+    d.bxUndo.push(t.value);
+    t.value = out;
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+    q.value = '';
+    const u = document.querySelector('[data-bx="undo"]');
+    if (u) u.hidden = false;
+    rdBxSay('✓ عُدّل النص. راجعه ثم احفظ الفائدة.');
+  } catch (e) {
+    if (ldraft === d) rdBxSay(AI.friendly(e), true);
+  } finally { if (el.isConnected) el.disabled = false; }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-bx]');
+  if (!el || !ldraft || !$('rdBx')) return;
+  if (el.dataset.bx === 'go') { rdBxGo(el); return; }
+  const t = $('lText'), st = ldraft.bxUndo || [];
+  if (!t || !st.length) return;
+  t.value = st.pop();
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+  el.hidden = !st.length;
+  rdBxSay('↩ أُرجع النص كما كان قبل آخر تعديل.');
+});
 // (v243, his words «هل تقدر تخلي الذكاء الاصطناعي يعنون الفوائد من نفسه إذا ضغطت اجعله فائدة» and «ب: نعم، وانشره مباشرة»):
 // the benefit's title. A highlight has it from its reading; a text read before v243 asks Claude once for it from the
 // text (no picture), and keeps it so it is not paid for again.
@@ -1906,6 +1968,7 @@ async function rdGatherBen(el) {
   if (title && $('lTitle') && !$('lTitle').value.trim()) $('lTitle').value = title;
   const bp = rdBookPage(b, hs[0].p);
   if ($('lPage')) $('lPage').value = bp;
+  rdBxAdd();
   if (!AI.on()) setTimeout(() => { if ($('lText')) $('lText').focus(); }, 80);
 }
 // called when a benefit opened from a highlight is saved (library.js): the 💡 stands by its lines

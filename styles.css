@@ -3272,3 +3272,10 @@ dialog.wf-dlg { z-index: 20; }
 .ws-row.lv0, .ws-row.lv1, .ws-row.lv2, .ws-row.lv3, .ws-row.lvc { border-inline-start: 4px solid var(--wsc); }
 .ws-row .ws-k, .ws-poh .ws-k { background: var(--wsc); color: #fff; }
 .ws-row .ws-t, .ws-poh { color: var(--wsc); }
+/* (v286) «✨ اطلب من الذكاء تعديل النص» under «نص الفائدة» from «انقله فائدة» */
+.rd-bx { display: grid; gap: 6px; margin: -4px 0 10px; padding: 10px; border: 1px dashed var(--accent); border-radius: 12px; background: var(--accent-soft); }
+.rd-bx-h { font-size: .9rem; font-weight: 600; color: var(--accent); }
+.rd-bx textarea { width: 100%; }
+.rd-bx-msg { margin: 0; font-size: .85rem; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.rd-bx-msg[hidden] { display: none; }
+.rd-bx-msg.rd-err { color: #b91c1c; }
