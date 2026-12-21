@@ -195,13 +195,78 @@ function viewLibrary() {
   <section class="section">
     <div class="section-head"><h2>المكتبة</h2>${books.length ? `<span class="num">${plural(books.length, 'كتاب واحد', 'كتابان', 'كتب', 'كتاباً')}</span>` : ''}</div>
     ${tabs}
+    ${rdShelf ? lbAddHTML(files) : ''}
     ${!rdShelf ? '<p class="note-text"><span class="spin"></span> تُقرأ ملفات هذا الجهاز…</p>'
       : books.length ? `<div class="lb-list">${books.map(card).join('')}</div>`
-      : '<p class="empty">لا كتاب له ملف PDF في هذا الجهاز بعد. افتح كتاباً في «الكتب» واضغط «أضف ملف الكتاب (PDF)».</p>'}
-    <p class="note-text explain">الملفات في هذا الجهاز وحده. يُضاف ملف الكتاب ويُزال من صفحته في «الكتب».</p>
+      : '<p class="empty">لا كتاب له ملف PDF في هذا الجهاز بعد. اضغط «＋ أضف كتاباً إلى المكتبة»، أو أضف ملف الكتاب من صفحته في «الكتب».</p>'}
+    <p class="note-text explain">الملفات في هذا الجهاز وحده. يُضاف ملف الكتاب من هنا أو من صفحته في «الكتب»، ويُزال من صفحته في «الكتب».</p>
   </section>`;
 }
 Object.assign(LibraryViews, { library: viewLibrary });
+// (v285) adding a book from «المكتبة» itself (his words: «اجعلي لي القدرة بإضافة الكتب مباشرة من المكتبة», his choice
+// «أ: نعم، نفذه وانشره» after the picture): a PDF is chosen, then a new book (title, author, status) or a book of «الكتب»
+// with no file on this device yet; the file is kept as the book page's «أضف ملف الكتاب» keeps it
+let lbAdd = null; // {file, name, size, mode: 'new'|'old', title, author, status, book}
+const lbAddTitle = (n) => String(n || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
+function lbAddHTML(files) {
+  if (!lbAdd) return `<div class="btn-row lb-add"><label class="primary lb-addbtn"><input type="file" id="lbFileIn" accept="application/pdf,.pdf" hidden>＋ أضف كتاباً إلى المكتبة</label></div>`;
+  const has = new Set(files.map((f) => f.id));
+  const free = S.books.filter((b) => !has.has(b.id)).sort((x, y) => x.title.localeCompare(y.title, 'ar'));
+  const old = lbAdd.mode === 'old' && free.length;
+  return `<div class="lb-addbox">
+    <h3>أضف كتاباً إلى المكتبة</h3>
+    <p class="note-text">الملف: <bdi>${esc(lbAdd.name)}</bdi> | ${rdSize(lbAdd.size)} ✓</p>
+    ${free.length ? `<div class="seg"><button type="button" data-action="lb-add-mode" data-v="new" aria-pressed="${!old}">كتاب جديد</button><button type="button" data-action="lb-add-mode" data-v="old" aria-pressed="${!!old}">كتاب في «الكتب»</button></div>` : ''}
+    ${old ? `<label class="field"><span>أيّ كتاب؟ (الكتب التي ليس لها ملف في هذا الجهاز)</span><select id="lbaBook">${free.map((b) => `<option value="${b.id}"${b.id === lbAdd.book ? ' selected' : ''}>${esc(b.title)}${b.author ? ` | ${esc(b.author)}` : ''}</option>`).join('')}</select></label>`
+      : `<label class="field"><span>عنوان الكتاب</span><input id="lbaTitle" value="${esc(lbAdd.title)}"></label>
+    <label class="field"><span>المؤلف (اختياري)</span><input id="lbaAuthor" value="${esc(lbAdd.author)}"></label>
+    <div class="field"><span>حاله</span><div class="chips wrap">${['reading', 'want', 'read'].map((k) => `<button type="button" class="chip" data-action="lb-add-st" data-v="${k}" aria-pressed="${lbAdd.status === k}">${BOOK_STATUS[k]}</button>`).join('')}</div></div>`}
+    <div class="btn-row"><button type="button" class="primary" data-action="lb-add-go">أضفه</button><button type="button" class="ghost" data-action="lb-add-cancel">إلغاء</button></div>
+  </div>`;
+}
+// what he typed is kept before the panel is drawn again
+function lbAddKeep() {
+  if (!lbAdd) return;
+  if ($('lbaTitle')) lbAdd.title = $('lbaTitle').value;
+  if ($('lbaAuthor')) lbAdd.author = $('lbaAuthor').value;
+  if ($('lbaBook')) lbAdd.book = $('lbaBook').value;
+}
+document.addEventListener('change', async (e) => {
+  if (!e.target || e.target.id !== 'lbFileIn') return;
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  if (String.fromCharCode(...head) !== '%PDF-') { toast('هذا الملف ليس PDF. اختر ملف الكتاب بصيغة PDF.'); return; }
+  lbAdd = { file, name: file.name, size: file.size, mode: 'new', title: lbAddTitle(file.name), author: '', status: 'want', book: '' };
+  render();
+});
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest && e.target.closest('[data-action^="lb-add-"]');
+  if (!el || !lbAdd) return;
+  const a = el.dataset.action;
+  lbAddKeep();
+  if (a === 'lb-add-cancel') { lbAdd = null; render(); return; }
+  if (a === 'lb-add-mode') { lbAdd.mode = el.dataset.v; render(); return; }
+  if (a === 'lb-add-st') { lbAdd.status = el.dataset.v; render(); return; }
+  if (a !== 'lb-add-go' || el.disabled) return;
+  const old = lbAdd.mode === 'old' && $('lbaBook');
+  let b = old ? getBook(lbAdd.book) : null;
+  if (old && !b) { toast('اختر الكتاب.'); return; }
+  const title = lbAdd.title.trim();
+  if (!old && !title) { toast('اكتب عنوان الكتاب.'); return; }
+  el.disabled = true;
+  if (!b) b = normalizeBook({ title, author: lbAdd.author.trim(), status: lbAdd.status, start: lbAdd.status === 'reading' ? today() : '' });
+  try {
+    await RdFiles.put({ id: b.id, blob: lbAdd.file, name: lbAdd.name, size: lbAdd.size, at: Date.now() });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch { el.disabled = false; toast('تعذّر حفظ الملف في الجهاز. قد تكون مساحته ممتلئة.'); return; }
+  if (!getBook(b.id)) { S.books.push(b); save(); }
+  lbAdd = null; rdShelf = null;
+  toast(`أُضيف «${b.title}» إلى المكتبة`);
+  render();
+  // a book now read and not in «خطِّط» yet: its steps open, as saving it in «الكتب» does (v140)
+  if (!old && b.status === 'reading' && bookNeedLink(b) && !bookGoal(b)) setTimeout(() => khWizard({ step: 0, book: b.id, yText: `قراءة «${b.title}»` }), 0);
+});
 // one summary opened in «مختصرات»: its text, or editing it, or adding it to a book of «مؤلفاتي»
 function lbSumBody(b, x) {
   const v = `${b.id}:${x.id}`;

@@ -2917,6 +2917,10 @@ dialog.rd-view::backdrop { background: var(--bg); }
 
 /* «المكتبة» (v221): the books that have their PDF on this device */
 .lb-list { display: grid; gap: 8px; }
+.lb-add { margin: 10px 0; }
+.lb-addbtn { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 10px; -webkit-user-select: none; user-select: none; }
+.lb-addbox { margin: 10px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); display: grid; gap: 8px; }
+.lb-addbox h3 { margin: 0; }
 @media (min-width: 700px) { .lb-list { grid-template-columns: 1fr 1fr; } }
 .lb-card { display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: start; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--fg); cursor: pointer; }
 .lb-spine { flex: none; display: grid; place-items: center; width: 44px; height: 58px; border-radius: 6px 10px 10px 6px; background: var(--accent-soft); border-inline-start: 5px solid var(--accent); font-size: 22px; }
