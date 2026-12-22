@@ -43,7 +43,7 @@ function normalizeBook(b) {
     // (v194) «بعد الجلسة»: his answers to the two questions after each session, from page to page (not benefits)
     after: Array.isArray(b.after) ? b.after.filter((e) => e && e.id).map(normalizeAfter) : [],
     // (v219) «القارئ» (reader.js): the page of its file he stopped at, how the file's pages map to the book's, his highlights
-    rdAt: Number(b.rdAt) > 0 ? Math.round(Number(b.rdAt)) : 0, rdOff: Number.isFinite(Number(b.rdOff)) ? Math.round(Number(b.rdOff)) : 0,
+    rdAt: Number(b.rdAt) > 0 ? Math.round(Number(b.rdAt)) : 0, rdSeen: Number(b.rdSeen) > 0 ? Math.round(Number(b.rdSeen)) : 0, shelf: String(b.shelf || ''), rdOff: Number.isFinite(Number(b.rdOff)) ? Math.round(Number(b.rdOff)) : 0,
     hl: Array.isArray(b.hl) ? b.hl.filter((h) => h && h.id).map(normalizeHl).filter((h) => h.r.length) : [],
     bm: Array.isArray(b.bm) ? b.bm.filter((x) => x && x.id).map(normalizeBm) : [], // (v259) «🔖 إشارات» in the reader
     tx: Array.isArray(b.tx) ? b.tx.filter((x) => x && x.id).map(normalizeRdTx) : [], // (v260) «✎ نص» boxes on the reader's pages

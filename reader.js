@@ -32,7 +32,9 @@ const RdFiles = (() => {
     put: (f) => tx('readwrite', (s) => s.put(f)),
     del: (id) => tx('readwrite', (s) => s.delete(id)),
     // every file's book and size (v221, «المكتبة»); the files themselves are not read
-    list: () => tx('readonly', (s) => s.getAll()).then((a) => (a || []).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at }))),
+    list: () => tx('readonly', (s) => s.getAll()).then((a) => (a || []).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at, cov: f.cov || '', n: f.n || 0 }))),
+    // (v290) the picture of its first page and its number of pages, kept with the file (one PDF read per file per device)
+    patch: async (id, o) => { const f = await tx('readonly', (s) => s.get(id)); if (f) await tx('readwrite', (s) => s.put({ ...f, ...o })); },
     forget: () => { if (dbp) dbp.then((d) => d.close()).catch(() => {}); dbp = null; },
   };
 })();
@@ -164,14 +166,19 @@ document.addEventListener('click', (e) => {
 let rdShelf = null; // [{id, name, size, at}] read from the device, null until read
 const libShelf = { tab: 'books', open: '', edit: '', add: '', tag: '', tgRen: '' }; // «الكتب | مختصرات», and the summary opened from the reader
 function viewLibrary() {
-  if (!rdShelf) RdFiles.list().then((a) => { rdShelf = a; if (ui.tab === 'library') render(); }).catch(() => { rdShelf = []; if (ui.tab === 'library') render(); });
+  if (!rdShelf) RdFiles.list().then((a) => { rdShelf = a; if (ui.tab === 'library') render(); lbCovers(); }).catch(() => { rdShelf = []; if (ui.tab === 'library') render(); });
   const files = (rdShelf || []).filter((f) => getBook(f.id));
   const books = files.map((f) => ({ b: getBook(f.id), f })).sort((x, y) => x.b.title.localeCompare(y.b.title, 'ar'));
-  const card = ({ b, f }) => `<button type="button" class="lb-card" data-rd="open" data-v="${b.id}">
-      <span class="lb-spine" aria-hidden="true">📖</span>
+  const card = ({ b, f }) => {
+    const left = lbLeft(b, f), sh = lbShelfOf(b);
+    return `<div class="lb-cw"><button type="button" class="lb-card" data-rd="open" data-v="${b.id}">
+      ${lbCover(b, f)}
       <span class="lb-txt"><b>${esc(b.title)}</b>${b.author ? `<small>${esc(b.author)}</small>` : ''}
-        <span class="book-line">${[BOOK_STATUS[b.status], b.rdAt ? `توقفت عند ${rdPageLabel(b, b.rdAt)}` : 'لم تبدأه هنا', b.hl.length ? `تظليلات: ${b.hl.length}` : '', rdSize(f.size)].filter(Boolean).join(' | ')}</span></span>
-    </button>`;
+        <span class="book-line">${[BOOK_STATUS[b.status], b.rdAt ? `توقفت عند ${rdPageLabel(b, b.rdAt)}` : 'لم تبدأه هنا', left ? left.text : '', b.hl.length ? `تظليلات: ${b.hl.length}` : '', sh ? `📁 ${sh.name}` : '', rdSize(f.size)].filter(Boolean).join(' | ')}</span>
+        ${left && left.pct != null ? `<span class="lb-bar" aria-hidden="true"><i style="width:${left.pct}%"></i></span>` : ''}</span>
+    </button><button type="button" class="lb-dots" data-action="lbf-mv" data-v="${b.id}" aria-label="انقله إلى ملف" aria-expanded="${lbFd.mv === b.id}">⋯</button>
+    ${lbFd.mv === b.id ? lbMoveHTML(b) : ''}</div>`;
+  };
   const sums = S.books.flatMap((b) => b.sums.map((x) => ({ b, x }))).sort((p, q) => q.x.at - p.x.at);
   const tags = lbTags();
   const tabs = `<div class="seg lb-tabs"><button type="button" data-action="lb-tab" data-v="books" aria-pressed="${libShelf.tab !== 'sums' && libShelf.tab !== 'tags'}">الكتب</button><button type="button" data-action="lb-tab" data-v="sums" aria-pressed="${libShelf.tab === 'sums'}">مختصرات${sums.length ? ` (${sums.length})` : ''}</button><button type="button" data-action="lb-tab" data-v="tags" aria-pressed="${libShelf.tab === 'tags'}">المواضيع${tags.length ? ` (${tags.length})` : ''}</button></div>`;
@@ -197,12 +204,117 @@ function viewLibrary() {
     ${tabs}
     ${rdShelf ? lbAddHTML(files) : ''}
     ${!rdShelf ? '<p class="note-text"><span class="spin"></span> تُقرأ ملفات هذا الجهاز…</p>'
-      : books.length ? `<div class="lb-list">${books.map(card).join('')}</div>`
+      : books.length ? `${lbRecentHTML(books)}${lbShelvesHTML(books)}${lbShown(books).length ? `<div class="lb-list">${lbShown(books).map(card).join('')}</div>` : '<p class="empty">لا كتاب في هذا الملف بعد. اضغط «⋯» في بطاقة كتاب، واختر هذا الملف.</p>'}`
       : '<p class="empty">لا كتاب له ملف PDF في هذا الجهاز بعد. اضغط «＋ أضف كتاباً إلى المكتبة»، أو أضف ملف الكتاب من صفحته في «الكتب».</p>'}
     <p class="note-text explain">الملفات في هذا الجهاز وحده. يُضاف ملف الكتاب من هنا أو من صفحته في «الكتب»، ويُزال من صفحته في «الكتب».</p>
   </section>`;
 }
 Object.assign(LibraryViews, { library: viewLibrary });
+// ---------- (v290) «المكتبة»: «آخر ما فتحت», the folders («ملفات»), each book's first page and what is left of it ----------
+// His words: «إمكانية تصنيف الكتب داخل ملفات مع أعلاه سطر بثلاث كتب آخر ما فتحت / وأيضًا ضع لي في بطاقة أي كتاب صفحة
+// الكتاب الأولى + كم بقي منه لإتمامه», his choice «أ: نعم، نفذه وانشره» after the picture.
+// The folders are S.settings.lbShelves [{id, name}] (synced), a book's folder b.shelf; one folder for a book.
+const lbFd = { f: '', mv: '', add: false, ren: '', del: 0 }; // the folder shown ('' all, '-' none), the book whose «⋯» is open
+const lbShelves = () => (Array.isArray(S.settings.lbShelves) ? S.settings.lbShelves : []).filter((x) => x && x.id && x.name);
+const lbShelfOf = (b) => (b.shelf ? lbShelves().find((x) => x.id === b.shelf) : null) || null;
+const lbShown = (books) => (lbFd.f === '-' ? books.filter(({ b }) => !lbShelfOf(b)) : lbFd.f ? books.filter(({ b }) => b.shelf === lbFd.f) : books);
+// what is left: the book's pages in «الكتب», or else the pages of its file
+function lbLeft(b, f) {
+  if (b.status === 'read') return { text: 'أتممته', pct: 100 };
+  const all = b.pages || f.n || 0;
+  if (!all) return null;
+  const at = b.pages ? Math.max(b.page || 0, b.rdAt ? Number(rdBookPage(b, b.rdAt)) || 0 : 0) : b.rdAt || 0;
+  const left = Math.max(0, all - at);
+  return { text: left ? `بقي ${plural(left, 'صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة')}` : 'بلغت آخره', pct: Math.min(100, Math.round((at / all) * 100)) };
+}
+const lbCover = (b, f, big = true) => (f.cov ? `<img class="lb-cov${big ? '' : ' sm'}" src="${f.cov}" alt="" aria-hidden="true">` : `<span class="lb-spine${big ? '' : ' sm'}" aria-hidden="true">📖</span>`);
+function lbRecentHTML(books) {
+  const r = books.filter(({ b }) => b.rdSeen).sort((x, y) => y.b.rdSeen - x.b.rdSeen).slice(0, 3);
+  if (!r.length) return '';
+  return `<p class="lb-lbl">آخر ما فتحت</p><div class="lb-recent">${r.map(({ b, f }) => `<button type="button" class="lb-rc" data-rd="open" data-v="${b.id}">${lbCover(b, f, false)}<span class="lb-txt"><b>${esc(b.title)}</b><small>${b.rdAt ? `توقفت عند ${rdPageLabel(b, b.rdAt)}` : 'لم تبدأه هنا'}</small></span></button>`).join('')}</div>`;
+}
+function lbShelvesHTML(books) {
+  const sh = lbShelves();
+  if (lbFd.f && lbFd.f !== '-' && !sh.some((x) => x.id === lbFd.f)) lbFd.f = '';
+  const n = (id) => books.filter(({ b }) => (id === '-' ? !lbShelfOf(b) : b.shelf === id)).length;
+  const chip = (v, t) => `<button type="button" class="lb-fd" data-action="lbf-f" data-v="${v}" aria-pressed="${lbFd.f === v}">${t}</button>`;
+  const cur = sh.find((x) => x.id === lbFd.f);
+  return `<div class="lb-fds">${chip('', `الكل (${books.length})`)}${sh.map((x) => chip(x.id, `📁 ${esc(x.name)} (${n(x.id)})`)).join('')}${sh.length ? chip('-', `بلا ملف (${n('-')})`) : ''}<button type="button" class="lb-fd lb-fd-add" data-action="lbf-add">＋ ملف جديد</button></div>
+    ${lbFd.add ? `<div class="lb-fdform"><input id="lbFdName" type="text" maxlength="40" placeholder="اسم الملف، مثل: المنطق"><button type="button" class="primary" data-action="lbf-addgo">أضفه</button><button type="button" class="ghost" data-action="lbf-cancel">إلغاء</button></div>` : ''}
+    ${cur ? (lbFd.ren === cur.id ? `<div class="lb-fdform"><input id="lbFdName" type="text" maxlength="40" value="${esc(cur.name)}"><button type="button" class="primary" data-action="lbf-rengo">احفظ</button><button type="button" class="ghost" data-action="lbf-cancel">إلغاء</button></div>`
+      : `<div class="btn-row lb-fdtools"><button type="button" class="ghost" data-action="lbf-ren">✎ غيّر اسمه</button><button type="button" class="ghost danger" data-action="lbf-del">حذف الملف</button></div>`) : ''}`;
+}
+function lbMoveHTML(b) {
+  const sh = lbShelves();
+  return `<div class="lb-mv"><b>انقله إلى ملف:</b><div class="lb-fds">${sh.map((x) => `<button type="button" class="lb-fd" data-action="lbf-to" data-v="${b.id}:${x.id}" aria-pressed="${b.shelf === x.id}">📁 ${esc(x.name)}</button>`).join('')}<button type="button" class="lb-fd" data-action="lbf-to" data-v="${b.id}:" aria-pressed="${!lbShelfOf(b)}">بلا ملف</button></div>
+    <div class="lb-fdform"><input id="lbMvName" type="text" maxlength="40" placeholder="أو ملف جديد: اسمه"><button type="button" class="primary" data-action="lbf-tonew" data-v="${b.id}">أضفه إليه</button></div></div>`;
+}
+function lbShelfNew(name) {
+  name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!name) { toast('اكتب اسم الملف.'); return null; }
+  const sh = lbShelves(), had = sh.find((x) => x.name === name);
+  if (had) return had;
+  const x = { id: uid(), name };
+  S.settings.lbShelves = [...sh, x];
+  return x;
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest && e.target.closest('[data-action^="lbf-"]');
+  if (!el) return;
+  const a = el.dataset.action, v = el.dataset.v || '';
+  if (a === 'lbf-f') { lbFd.f = v; lbFd.ren = ''; lbFd.del = 0; lbFd.mv = ''; render(); return; }
+  if (a === 'lbf-add') { lbFd.add = !lbFd.add; lbFd.ren = ''; render(); if (lbFd.add) setTimeout(() => $('lbFdName') && $('lbFdName').focus(), 0); return; }
+  if (a === 'lbf-cancel') { lbFd.add = false; lbFd.ren = ''; render(); return; }
+  if (a === 'lbf-addgo') { const x = lbShelfNew($('lbFdName') && $('lbFdName').value); if (!x) return; lbFd.add = false; lbFd.f = x.id; save(); render(); toast(`أُضيف الملف «${x.name}». انقل إليه كتبه من «⋯» في بطاقة كل كتاب.`); return; }
+  if (a === 'lbf-ren') { lbFd.ren = lbFd.f; lbFd.add = false; render(); return; }
+  if (a === 'lbf-rengo') {
+    const name = String($('lbFdName') ? $('lbFdName').value : '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!name) { toast('اكتب اسم الملف.'); return; }
+    S.settings.lbShelves = lbShelves().map((x) => (x.id === lbFd.ren ? { ...x, name } : x));
+    lbFd.ren = ''; save(); render(); return;
+  }
+  if (a === 'lbf-del') {
+    if (Date.now() - lbFd.del > 3000) { lbFd.del = Date.now(); el.textContent = 'متأكد؟ تبقى كتبه بلا ملف'; el.classList.add('armed'); setTimeout(() => { if (el.isConnected) { el.textContent = 'حذف الملف'; el.classList.remove('armed'); } }, 3000); return; }
+    const id = lbFd.f;
+    S.settings.lbShelves = lbShelves().filter((x) => x.id !== id);
+    for (const b of S.books) if (b.shelf === id) b.shelf = '';
+    lbFd.f = ''; lbFd.del = 0; save(); render(); return;
+  }
+  if (a === 'lbf-mv') { lbFd.mv = lbFd.mv === v ? '' : v; render(); return; }
+  if (a === 'lbf-to' || a === 'lbf-tonew') {
+    const [bid, sid] = v.split(':'), b = getBook(bid);
+    if (!b) return;
+    const x = a === 'lbf-tonew' ? lbShelfNew($('lbMvName') && $('lbMvName').value) : sid ? lbShelves().find((s) => s.id === sid) : null;
+    if (a === 'lbf-tonew' && !x) return;
+    b.shelf = x ? x.id : '';
+    lbFd.mv = ''; save(); render();
+    toast(x ? `نُقل «${b.title}» إلى «${x.name}»` : `«${b.title}» بلا ملف الآن`);
+  }
+});
+// the first page of each file, drawn once on this device (in the background, one file at a time) with its number of pages
+let lbCovBusy = false;
+async function lbCovers() {
+  if (lbCovBusy || !rdShelf) return;
+  const f = rdShelf.find((x) => getBook(x.id) && !x.cov && !x.covFail);
+  if (!f) return;
+  lbCovBusy = true;
+  try {
+    const rec = await RdFiles.get(f.id);
+    const lib = await rdLib();
+    const doc = await lib.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()), cMapUrl: './vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: './vendor/pdfjs/standard_fonts/', isEvalSupported: false }).promise;
+    const pg = await doc.getPage(1), vp0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 160 / vp0.width });
+    const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+    await pg.render({ canvasContext: cx, viewport: vp }).promise;
+    f.cov = cv.toDataURL('image/jpeg', 0.7); f.n = doc.numPages;
+    doc.destroy();
+    await RdFiles.patch(f.id, { cov: f.cov, n: f.n });
+  } catch { f.covFail = true; }
+  lbCovBusy = false;
+  if (ui.tab === 'library' && !document.querySelector('#lbFdName, #lbMvName')) render();
+  setTimeout(lbCovers, 50);
+}
+
 // (v285) adding a book from «المكتبة» itself (his words: «اجعلي لي القدرة بإضافة الكتب مباشرة من المكتبة», his choice
 // «أ: نعم، نفذه وانشره» after the picture): a PDF is chosen, then a new book (title, author, status) or a book of «الكتب»
 // with no file on this device yet; the file is kept as the book page's «أضف ملف الكتاب» keeps it
@@ -419,6 +531,7 @@ async function rdOpen(id, at) {
   let f = null;
   try { f = await RdFiles.get(id); } catch {}
   if (!f) { toast('أضف ملف الكتاب من صفحته أولاً.'); return; }
+  b.rdSeen = Date.now(); save(); // (v290) «آخر ما فتحت» in «المكتبة»
   const d = rdDialog();
   rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: 'hl', color: rdKeep('mahami-rdcolor') || 'y', cur: Number(at) || b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
   if (!RD_COLORS.some(([k]) => k === rdState.color)) rdState.color = 'y';
