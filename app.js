@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 288;
+const APP_VERSION = 289;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1240,10 +1240,16 @@ mq.addEventListener?.('change', () => { applyTheme(); if (ui.tab === 'settings')
 
 // ---------- toast ----------
 let toastTimer;
+// a window closing with the message in it: the message goes back to the page, so it is still seen (v289)
+document.addEventListener('close', (e) => { const el = $('toast'); if (el && e.target.contains && e.target.contains(el)) document.body.appendChild(el); }, true);
 function toast(msg) {
   // the reader is a full-screen window above the page: its own line shows the message there (v230)
   if (typeof rdOpenNow === 'function' && rdOpenNow()) { rdMsg(msg); return; }
   const el = $('toast');
+  // a window open above the page hides what is under it: the message goes into the window last opened (v289)
+  const top = [...document.querySelectorAll('dialog[open]')].filter((d) => { try { return d.matches(':modal'); } catch { return false; } }).pop();
+  const home = top || document.body;
+  if (el.parentNode !== home) home.appendChild(el);
   el.textContent = msg;
   el.hidden = false;
   clearTimeout(toastTimer);

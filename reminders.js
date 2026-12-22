@@ -158,6 +158,8 @@ function remRepShow(root) {
   if (unit) unit.textContent = { d: 'يوم', w: 'أسبوع', m: 'شهر', y: 'سنة' }[u] || '';
   const pray = (root.querySelector('[name="rmode"]:checked') || {}).value === 'p';
   for (const el of root.querySelectorAll('.rem-clock')) el.hidden = pray;
+  // repeated by hours: one starting hour, so «＋ ساعة أخرى» and the hours added go (v289)
+  for (const el of root.querySelectorAll('.rem-more, [data-action="rem-addtime"]')) if (u === 'h') el.hidden = true;
   const pe = root.querySelector('.rem-pray'); if (pe) pe.hidden = !pray;
   const pm = root.querySelector('[name="prm"]'); if (pm) pm.hidden = v('prel') === 'at';
   const sum = root.querySelector('.rem-rep summary');
@@ -174,8 +176,9 @@ function remRead(root) {
   const silent = !!(root.querySelector('[name="rsil"]') || {}).checked;
   const pray = (root.querySelector('[name="rmode"]:checked') || {}).value === 'p';
   const pr = pray ? { name: v('prn'), off: v('prel') === 'at' ? 0 : (v('prel') === 'before' ? -1 : 1) * Number(v('prm')) } : null;
-  const times = pray ? [] : [...new Set([v('at'), ...[...root.querySelectorAll('[name="atx"]')].map((x) => x.value)].filter(Boolean))].sort();
   const day = v('day'), u = v('ru');
+  // by hours: its one starting hour alone, the other hours are hidden then (v289)
+  const times = pray ? [] : [...new Set([v('at'), ...(u === 'h' ? [] : [...root.querySelectorAll('[name="atx"]')].map((x) => x.value))].filter(Boolean))].sort();
   if (!day && !times.length && !u && !pr) return { due: '', times: [], rep: null };
   if (pr && !S.settings.prayer) { toast('حدّد مدينتك في الإعدادات أولاً لأوقات الصلاة.'); return null; }
   if (pr && u === 'h') { toast('التكرار بالساعات يكون بساعة محددة لا بالصلاة.'); return null; }
@@ -188,7 +191,6 @@ function remRead(root) {
       const iv = (Number(enDigits(v('rh'))) || 0) * 60 + (Number(enDigits(v('rmi'))) || 0);
       if (iv < 5) { toast('اجعل التكرار كل خمس دقائق على الأقل.'); return null; }
       if (!v('rto') || v('rto') <= times[0]) { toast('اختر ساعة الانتهاء بعد ساعة البداية.'); return null; }
-      if (times.length > 1) { toast('التكرار بالساعات يكون بساعة بداية واحدة.'); return null; }
     }
     rep = normalizeRemRep({ u, iv: (Number(enDigits(v('rh'))) || 0) * 60 + (Number(enDigits(v('rmi'))) || 0), to: v('rto'), n: enDigits(v('rn')) || 1, days: [...root.querySelectorAll('[name="rd"]:checked')].map((c) => Number(c.value)), mm: v('rmm'), mds: (enDigits(v('rmd')).match(/\d+/g) || [remParts(due, v('rcal') === 'h' ? 'h' : 'g').day]).map(Number), nth: v('rnth'), wd: v('rwd'), cal: v('rcal') });
     if (u === 'w' && !rep.days.length) rep.days = [D.getDay()];
