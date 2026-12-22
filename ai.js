@@ -56,6 +56,12 @@ const AI = (() => {
   }
 
   const gem = () => cfg.prov === 'gemini';
+  // the user's own standing instructions («تعليماتك العامة للذكاء»), sent with every request
+  const withRules = (system) => {
+    const r = String((typeof S !== 'undefined' && S.settings && S.settings.aiRules) || '').trim();
+    if (!r) return system;
+    return `${system || ''}\n\nThe user's standing instructions for every request (follow them, unless one would break the required output format or the task above):\n${r}`.trim();
+  };
   const gErr = (code, status) => Object.assign(new Error(code), { code, status });
   // Anthropic-shaped prompt (string, or text/image blocks) → Gemini parts
   const gParts = (prompt) => (typeof prompt === 'string' ? [{ text: prompt }] : prompt.map((b) => (b.type === 'image'
@@ -96,6 +102,7 @@ const AI = (() => {
 
   // one request; returns parsed JSON when a schema is given, else text
   async function ask({ system, prompt, schema, effort = 'medium', maxTokens = 16000 }) {
+    system = withRules(system);
     if (gem()) return askGemini({ system, prompt, schema, maxTokens });
     const c = await getClient();
     const model = cfg.model || AI_MODELS[0][0];
@@ -398,6 +405,9 @@ function aiSettingsHTML() {
     <p class="note-text explain">يضيف مساعداً ذكياً يفهم كلامك ويحوّله إلى مهام، ويقترح خطوات المهام، ويخطط المشاريع، ويحوّل الفوائد إلى أعمال، ويلخّص الملاحظات، ويكتب خلاصة تقريرك الشهري، ويقرأ ما تظلّله في القارئ.</p>
     ${prov}
     ${g ? gemini : claude}
+    <label class="field"><span>تعليماتك العامة للذكاء</span><textarea id="aiRules" rows="4" dir="rtl" placeholder="مثل: اكتب بالفصحى، وضع الآيات بين ﴿﴾">${esc(S.settings.aiRules || '')}</textarea></label>
+    <p class="note-text explain">ما تكتبه هنا يأخذ به الذكاء في كل طلب: القارئ والفوائد و«مؤلفاتي» وغيرها، وينتقل إلى أجهزتك بالمزامنة.</p>
+    <div class="btn-row"><button type="button" class="primary" data-action="ai-rules">احفظ التعليمات</button></div>
     ${g ? `<p class="note-text">المجاني له حد يومي، وقد تستعمل قوقل ما يُرسل إليه لتحسين خدماتها. مفتاح Claude ${c.key ? 'محفوظ' : 'يُضاف'} من «Claude» أعلاه.</p>` : ''}
     <p class="note-text explain">المفتاح يُحفظ على هذا الجهاز فقط، ولا يدخل في المزامنة أو النسخة الاحتياطية.</p>
   </section>`;
@@ -422,6 +432,12 @@ document.addEventListener('click', async (e) => {
       if (e && e.status === 401) { AI.clear(); render(); toast('رفض Claude هذا المفتاح فلم يُحفظ. أنشئ مفتاحاً جديداً وانسخه فور ظهوره.'); }
       else toast(AI.friendly(e));
     }
+  }
+  if (a === 'ai-rules') {
+    const r = (($('aiRules') || {}).value || '').trim();
+    if (r) S.settings.aiRules = r; else delete S.settings.aiRules;
+    save(); render();
+    toast(r ? 'حُفظت تعليماتك، ويأخذ بها الذكاء من الآن' : 'مُسحت تعليماتك العامة');
   }
   if (a === 'ai-remove') { AI.clear(); render(); toast('أُزيل المفتاح'); }
   if (a === 'ai-prov') { AI.setProv(b.dataset.v); render(); toast(AI.gem() ? 'صار جيمني هو الذي يجيب' : 'صار Claude هو الذي يجيب'); }
