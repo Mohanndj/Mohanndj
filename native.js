@@ -78,7 +78,8 @@ const WaiBridge = (() => {
   const alarmItem = (t, key, d, at) => {
     const m = timeOn(t, d), ev = m == null ? at : parse(d).getTime() + m * 60000, left = Math.round((ev - at) / 60000), when = timeLabel(t, d);
     const r = remOf(t.id);
-    if (r) return { key, id: t.id, at, title: digitsOut(remNoteTitle(r, t.time)), body: digitsOut(r.text) };
+    // a reminder's (v287): «بلا صوت», and behind the secret number its window shows «🔒 تذكير» until it is written
+    if (r) { const lock = !!remPinHash(); return { key, id: t.id, at, title: digitsOut(remNoteTitle(r, t.time)), body: digitsOut(lock ? REM_LOCKED : r.text), ...(lock ? { lock: true, full: digitsOut(r.text) } : {}), ...(r.silent ? { silent: true } : {}) }; }
     return { key, id: t.id, at, title: digitsOut(t.title), body: digitsOut(left > 0 ? `بعد ${minsWord(left)} | ${when}` : `الآن | ${when}`) };
   };
   function alarmList() {
@@ -112,7 +113,7 @@ const WaiBridge = (() => {
     let json;
     try {
       json = JSON.stringify({ tone: S.settings.tone || 'chime', sound: !!S.settings.sound, snooze: SNOOZE_MIN, ring: RING_MIN,
-        snoozeLabel: digitsOut(`غفوة ${SNOOZE_MIN} دقائق`), list: alarmList() });
+        snoozeLabel: digitsOut(`غفوة ${SNOOZE_MIN} دقائق`), pin: remPinHash(), list: alarmList() });
     } catch { return; }
     if (json !== alarmsSent) { alarmsSent = json; N.setAlarms(json); }
   }

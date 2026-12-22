@@ -13,10 +13,17 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -126,7 +133,12 @@ public class AlarmActivity extends Activity {
         // its whole text, however long (beyond half the screen it scrolls)
         ScrollView sv = new ScrollView(this);
         TextView text = new TextView(this);
-        text.setText(extra.optString("body", ""));
+        // v287, his request («رقم سري… لو كان أحد عند الجوال وأنا ماني عنده ما يشوف») and choice «أ»: behind the secret
+        // number, «🔒 تذكير» and a box for the number; written right, its text
+        String pinHash = Store.alarms(this).optString("pin", "");
+        boolean locked = extra.optBoolean("lock") && !pinHash.isEmpty();
+        final String full = extra.optString("body", "");
+        text.setText(locked ? "🔒 تذكير" : full);
         text.setTextColor(0xFF1F2937);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         text.setTypeface(Typeface.DEFAULT_BOLD);
@@ -136,7 +148,44 @@ public class AlarmActivity extends Activity {
         sv.addView(text, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         int most = getResources().getDisplayMetrics().heightPixels / 2;
         text.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-        root.addView(sv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.min(most, text.getMeasuredHeight())));
+        LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.min(most, text.getMeasuredHeight()));
+        root.addView(sv, svp);
+        if (locked) {
+            EditText pin = new EditText(this);
+            pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            pin.setGravity(Gravity.CENTER);
+            pin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+            pin.setLetterSpacing(0.3f);
+            pin.setContentDescription("الرقم السري");
+            GradientDrawable pb = new GradientDrawable();
+            pb.setCornerRadius(dp(12));
+            pb.setStroke((int) dp(2), TEAL);
+            pin.setBackground(pb);
+            pin.setPadding((int) dp(8), (int) dp(8), (int) dp(8), (int) dp(8));
+            pin.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int a, int b, int c) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable e) {
+                    if (e.length() < 4 || !pinHash.equals(hash(e.toString()))) return;
+                    text.setText(full);
+                    pin.setVisibility(View.GONE);
+                    text.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+                    svp.height = Math.min(most, text.getMeasuredHeight());
+                    sv.setLayoutParams(svp);
+                }
+            });
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams((int) dp(180), LinearLayout.LayoutParams.WRAP_CONTENT);
+            pp.gravity = Gravity.CENTER_HORIZONTAL;
+            pp.topMargin = (int) dp(4);
+            root.addView(pin, pp);
+        }
 
         // v123, the owner's request: «قرأت النص» and «غفوة» only
         LinearLayout row = new LinearLayout(this);
@@ -149,6 +198,20 @@ public class AlarmActivity extends Activity {
         root.addView(row, rp);
         setContentView(root);
         getWindow().setLayout(cardW, WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
+    // as the page hashes it (reminders.js remPinOf): «wai-rem:» and the number in Latin digits, SHA-256 in hex
+    static String hash(String pin) {
+        StringBuilder d = new StringBuilder("wai-rem:");
+        for (char ch : pin.trim().toCharArray()) d.append(ch >= '\u0660' && ch <= '\u0669' ? (char) ('0' + ch - '\u0660') : ch >= '\u06F0' && ch <= '\u06F9' ? (char) ('0' + ch - '\u06F0') : ch);
+        try {
+            byte[] b = MessageDigest.getInstance("SHA-256").digest(d.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder();
+            for (byte x : b) out.append(String.format("%02x", x & 0xff));
+            return out.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private LinearLayout.LayoutParams buttonParams(boolean first) {

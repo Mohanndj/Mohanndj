@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 286;
+const APP_VERSION = 287;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1074,6 +1074,7 @@ function viewSettings() {
       <div class="btn-row" style="flex-wrap:nowrap"><select id="setTone" style="flex:1;min-width:0">${Object.entries(TONES).map(([v, [l]]) => `<option value="${v}"${(st.tone || 'chime') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button type="button" class="ghost sm" data-action="tone-try">جرّب</button></div></div>
     <p class="note-text explain">يرن المنبه والتطبيق مفتوح أو في الخلفية. الجوال قد يوقف التطبيقات المغلقة تماماً، فللمواعيد المهمة افتح المهمة واضغط «إضافة إلى تقويم الجوال».</p>
   </section>
+  ${remPinHTML()}
   ${window.WaiNative && window.WaiNative.overlayState ? `<section class="panel">
     <h2>تطبيق أندرويد</h2>
     ${apkLineHTML()}
@@ -1871,10 +1872,13 @@ async function ensureNotifPermission() {
 async function systemNotify(title, body, key, id) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   title = digitsOut(title); body = digitsOut(body);
+  // a reminder's (v287): silent if so chosen, and behind the secret number when one is set (its text kept for its window)
+  const rm = remOf(id), lock = !!(rm && remPinHash()), full = body;
+  if (lock) body = REM_LOCKED;
   const opts = {
     body, tag: key, renotify: true, requireInteraction: true, lang: 'ar', dir: 'rtl',
-    icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', vibrate: [200, 100, 200, 100, 400],
-    data: { id, key },
+    icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', ...(rm && rm.silent ? { silent: true } : { vibrate: [200, 100, 200, 100, 400] }),
+    data: { id, key, ...(lock ? { lock: true, full } : {}) },
     actions: remOf(id) ? [{ action: 'done', title: 'قرأت النص' }, { action: 'snooze', title: 'غفوة' }] : [{ action: 'done', title: 'تمت' }, { action: 'snooze', title: `غفوة ${SNOOZE_MIN} دقائق` }],
   };
   try {
@@ -1885,6 +1889,13 @@ async function systemNotify(title, body, key, id) {
 }
 
 const alarmQueue = [];
+const alarmOpen = new Set();
+document.addEventListener('input', async (e) => {
+  if (e.target.id !== 'alarmPin') return;
+  const cur = alarmQueue[0], v = e.target.value;
+  if (!cur || v.length < 4) return;
+  if ((await remPinOf(v)) === remPinHash() && e.target.value === v) { alarmOpen.add(cur.key); showAlarm(); }
+});
 function minutesLeft(t, d) {
   const m = timeOn(t, d);
   return m == null ? 0 : Math.round((parse(d).getTime() + m * 60000 - Date.now()) / 60000);
@@ -1905,11 +1916,14 @@ function ring(t, key, d, off) {
   if (was !== -1) alarmQueue.splice(was, 1);
   alarmQueue.unshift({ id: t.id, key, d, off });
   showAlarm();
-  beep();
-  if (ringLoop) { clearInterval(ringLoop); ringLoop = null; }
-  keepRinging();
-  try { if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate([300, 150, 300]); } catch {}
   const r = remOf(t.id);
+  if (ringLoop) { clearInterval(ringLoop); ringLoop = null; }
+  // a reminder «بلا صوت» (v287): its window only, no tone, no vibration
+  if (!(r && r.silent)) {
+    beep();
+    keepRinging();
+    try { if (navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate([300, 150, 300]); } catch {}
+  }
   if (document.visibilityState !== 'visible') systemNotify(r ? remNoteTitle(r, t.time) : t.title, r ? r.text : alarmBody(t, d, off), key, t.id);
 }
 
@@ -1937,7 +1951,11 @@ function showAlarm() {
   alarmButtons(!!r);
   const left = minutesLeft(t, cur.d);
   $('alarmKicker').textContent = cur.off && left > 0 ? `تذكير مسبق | بعد ${minsWord(left)}` : 'منبه';
-  $('alarmTitle').textContent = `${t.title} | ${timeLabel(t, cur.d)}`;
+  // behind the secret number (v287): «🔒 تذكير» until it is written in the box under it
+  const locked = !!(r && remPinHash() && !alarmOpen.has(cur.key));
+  $('alarmTitle').textContent = `${locked ? REM_LOCKED : t.title} | ${timeLabel(t, cur.d)}`;
+  const pin = $('alarmPin');
+  if (pin) { if (pin.hidden !== !locked) pin.value = ''; pin.hidden = !locked; }
   $('alarm').hidden = false;
 }
 

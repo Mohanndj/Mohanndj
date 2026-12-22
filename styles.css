@@ -269,6 +269,8 @@ textarea { resize: vertical; line-height: 1.6; }
 .alarm-text { display: grid; gap: 2px; }
 .alarm-text strong { font-size: .8rem; opacity: .75; }
 .alarm-text span { font-size: 1.1rem; font-weight: 700; overflow-wrap: anywhere; }
+#alarmPin { justify-self: start; width: 9em; letter-spacing: .4em; text-align: center; font-size: 1.1rem; background: var(--bg); color: var(--fg); border-radius: 10px; }
+#alarmPin[hidden] { display: none; }
 .alarm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .alarm-actions button:not(.primary) { background: color-mix(in srgb, var(--bg) 15%, transparent); color: var(--bg); }
 .toast { background: var(--fg); color: var(--bg); border-radius: 12px; padding: 12px 16px; text-align: center; font-size: .92rem; }
@@ -1411,6 +1413,14 @@ input.has-mic, textarea.has-mic { padding-left: 50px; }
 #libForm .rem-time { margin: 4px 0 10px; }
 /* its repetition (v120): folded under its hour, each choice a row; the weekdays as chips that can be ticked */
 .rem-more { display: contents; }
+/* v287: its hour by a prayer, and «بلا صوت» */
+.rem-more[hidden], .rem-time [hidden] { display: none !important; }
+.rem-mode { display: flex; gap: 6px; flex-basis: 100%; }
+.rem-mode .chip input, .rem-sil input { margin: 0; }
+span.rem-clock { display: contents; }
+.rem-pray { display: flex; gap: 6px; flex: 1 1 100%; }
+.rem-pray select { flex: 1 1 0; min-width: 0; }
+.rem-sil { flex-basis: 100%; display: flex; align-items: center; gap: 6px; }
 .rem-rep { flex-basis: 100%; font-size: .85rem; }
 .rem-rep summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
 .rem-rep-body { display: flex; flex-direction: column; gap: 8px; padding: 6px 0 4px; }

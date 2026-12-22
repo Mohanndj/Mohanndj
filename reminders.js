@@ -8,7 +8,8 @@ const remUi = { armed: '' };
 
 function normalizeReminder(x) {
   const times = [...new Set((Array.isArray(x.times) && x.times.length ? x.times : x.time ? [x.time] : []).filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
-  return { id: x.id || uid(), text: String(x.text || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep) };
+  return { id: x.id || uid(), text: String(x.text || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep),
+    silent: !!x.silent, pr: x.pr && Prayer.NAMES[x.pr.name] ? { name: x.pr.name, off: Math.round(Number(x.pr.off)) || 0 } : null };
 }
 // a reminder with a day and an hour (v119, the owner's request: «منبهات أكتب فيها ما أشاء فتظهر لي بالمكتوب خارج التطبيق إن
 // حان وقتها»): an alarm that rings as a task's does (its tone, five minutes, with the app closed in the Android app),
@@ -17,17 +18,20 @@ function normalizeReminder(x) {
 // years; months and years in the Gregorian or the Hijri calendar; several hours a day; until a day or a number of times.
 // Known to the alarms as «rem:<id>|<day>|0», or «rem:<id>@<hhmm>|<day>|0» when it repeats or has several hours
 const REM_PRE = 'rem:';
-const REM_UNITS = { d: 'يومياً', w: 'أسبوعياً', m: 'شهرياً', y: 'سنوياً' };
+// (v287, his request «أريد تكرار بالساعة والدقايق»): every so many hours and minutes, from its hour until an hour, each day
+const REM_UNITS = { h: 'بالساعات والدقائق', d: 'يومياً', w: 'أسبوعياً', m: 'شهرياً', y: 'سنوياً' };
 const REM_NTH = { 1: 'الأول', 2: 'الثاني', 3: 'الثالث', 4: 'الرابع', 5: 'الخامس', '-1': 'الأخير' };
 function normalizeRemRep(x) {
   if (!x || !REM_UNITS[x.u]) return null;
   const n = (v, lo, hi, d) => { v = Math.round(Number(v)); return v >= lo && v <= hi ? v : d; };
   return { u: x.u, n: n(x.n, 1, 99, 1), days: Array.isArray(x.days) ? [...new Set(x.days.map(Number).filter((d) => d >= 0 && d <= 6))].sort() : [],
     mm: ['date', 'nth', 'last'].includes(x.mm) ? x.mm : 'date', mds: [...new Set((Array.isArray(x.mds) ? x.mds : [x.md]).map((d) => n(d, 1, 31, 0)).filter(Boolean))].sort((a, b) => a - b), nth: [1, 2, 3, 4, 5, -1].includes(Number(x.nth)) ? Number(x.nth) : 1, wd: n(x.wd, 0, 6, 0),
-    cal: x.cal === 'h' ? 'h' : 'g', until: x.until || '', untilT: x.untilT || '', count: n(x.count, 0, 9999, 0) };
+    cal: x.cal === 'h' ? 'h' : 'g', until: x.until || '', untilT: x.untilT || '', count: n(x.count, 0, 9999, 0),
+    iv: n(x.iv, 5, 1439, 60), to: /^\d{2}:\d{2}$/.test(x.to || '') ? x.to : '23:59' };
 }
-const remTimed = (r) => !!(r.due && r.times.length);
-const remSlotId = (r, tm) => (!r.rep && r.times.length <= 1 ? `${REM_PRE}${r.id}` : `${REM_PRE}${r.id}@${tm.replace(':', '')}`);
+// (v287, his request «أضف فيها الربط بالصلاوات»): its hour from a prayer's time each day, before or after it
+const remTimed = (r) => !!(r.due && (r.times.length || r.pr));
+const remSlotId = (r, tm) => (!r.rep && !r.pr && r.times.length <= 1 ? `${REM_PRE}${r.id}` : `${REM_PRE}${r.id}@${tm.replace(':', '')}`);
 const remKey = (r, d, tm) => `${remSlotId(r, tm)}|${d}|0`;
 const remOf = (id) => { const m = /^rem:([^@|]+)/.exec(String(id || '')); return m ? S.reminders.find((r) => r.id === m[1]) || null : null; };
 // what the alarms of tasks read of it (its id, text and the hour of this alarm), and its notification: the hour above,
@@ -55,6 +59,7 @@ function remDayOk(r, d) {
   if (!p) return d === s;
   if (d < s || (p.until && d > p.until)) return false;
   const D = parse(d);
+  if (p.u === 'h') return true;
   if (p.u === 'd') return Math.round((D - parse(s)) / 864e5) % p.n === 0;
   if (p.u === 'w') { const days = p.days.length ? p.days : [parse(s).getDay()]; return days.includes(D.getDay()) && Math.round((parse(weekStartOf(d)) - parse(weekStartOf(s))) / 6048e5) % p.n === 0; }
   const c = remParts(d, p.cal), c0 = remParts(s, p.cal);
@@ -64,8 +69,15 @@ function remDayOk(r, d) {
   if (p.mm === 'nth') return D.getDay() === p.wd && (p.nth === -1 ? c.day + 7 > c.len : Math.ceil(c.day / 7) === p.nth);
   return (p.mds.length ? p.mds : [remParts(s, p.cal).day]).some((md) => c.day === Math.min(md, c.len));
 }
-// its hours on a day (its last day may end at an hour, when it ends after a number of times)
-const remTimesOn = (r, d) => (r.rep && r.rep.untilT && d === r.rep.until ? r.times.filter((t) => t <= r.rep.untilT) : r.times);
+// its hours on a day: by its prayer, or every so many minutes until its last hour, or as written (its last day may end at
+// an hour, when it ends after a number of times)
+const remHM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+function remTimesOn(r, d) {
+  let ts = r.times;
+  if (r.pr) { const pt = prayerTimes(d), m = pt && pt[r.pr.name] != null ? pt[r.pr.name] + r.pr.off : null; ts = m != null && m >= 0 && m < 1440 ? [remHM(m)] : []; }
+  else if (r.rep && r.rep.u === 'h' && ts.length) { ts = []; for (let m = minutesOf(r.times[0]); m <= minutesOf(r.rep.to) && m < 1440; m += r.rep.iv) ts.push(remHM(m)); }
+  return r.rep && r.rep.untilT && d === r.rep.until ? ts.filter((t) => t <= r.rep.untilT) : ts;
+}
 // its alarms from a moment on: { d, tm, at, key }, at most «max», within «days» days (one far away too when none)
 function remSlots(r, from, days = 14, max = 20) {
   const out = [];
@@ -84,8 +96,16 @@ const remNext = (r) => remSlots(r, Date.now(), 0, 1)[0] || null;
 const remWhenOf = (x) => `${dueLabel(x.d)} | ${fmtMin(minutesOf(x.tm))}`;
 // its repetition in words: «كل أسبوعين: الأحد، الخميس | الأوقات: … | حتى …»
 function remRepText(r) {
-  const p = r.rep;
-  if (!p) return r.times.length > 1 ? `الأوقات: ${r.times.map((t) => fmtMin(minutesOf(t))).join('، ')}` : '';
+  const p = r.rep, pr = r.pr ? prayerPhrase({ name: r.pr.name, offset: r.pr.off }) : '';
+  if (p && p.u === 'h') {
+    const h = Math.floor(p.iv / 60), mi = p.iv % 60;
+    const every = [h ? plural(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة') : '', mi ? plural(mi, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة') : ''].filter(Boolean).join(' و');
+    const parts = [`يتكرر كل ${every} من ${fmtMin(minutesOf(r.times[0]))} إلى ${fmtMin(minutesOf(p.to))}`];
+    if (p.count) parts.push(`${plural(p.count, 'مرة واحدة', 'مرتان', 'مرات', 'مرة')} ثم ينتهي`);
+    else if (p.until) parts.push(`حتى ${dueLabel(p.until)}`);
+    return parts.join(' | ');
+  }
+  if (!p) return pr || (r.times.length > 1 ? `الأوقات: ${r.times.map((t) => fmtMin(minutesOf(t))).join('، ')}` : '');
   const every = { d: ['كل يوم', 'كل يومين', 'أيام', 'يوماً'], w: ['كل أسبوع', 'كل أسبوعين', 'أسابيع', 'أسبوعاً'], m: ['كل شهر', 'كل شهرين', 'أشهر', 'شهراً'], y: ['كل سنة', 'كل سنتين', 'سنوات', 'سنة'] }[p.u];
   let t = p.n === 1 ? every[0] : p.n === 2 ? every[1] : `كل ${plural(p.n, '', '', every[2], every[3])}`;
   if (p.cal === 'h' && (p.u === 'm' || p.u === 'y')) t += ' هجري';
@@ -93,6 +113,7 @@ function remRepText(r) {
   if (p.u === 'm') t += p.mm === 'last' ? ': آخر يوم فيه' : p.mm === 'nth' ? `: ${AR_DAYS[p.wd]} ${REM_NTH[p.nth]}` : `: ${p.mds.length > 1 ? 'الأيام' : 'يوم'} ${p.mds.join('، ')}`;
   if (p.u === 'y') t += `: ${p.cal === 'h' ? fmtHijri(r.due, { day: 'numeric', month: 'long' }) : fmtDate(r.due, { day: 'numeric', month: 'long' })}`;
   const parts = [`يتكرر ${t}`];
+  if (pr) parts.push(pr);
   if (r.times.length > 1) parts.push(`الأوقات: ${r.times.map((x) => fmtMin(minutesOf(x))).join('، ')}`);
   if (p.count) parts.push(`${plural(p.count, 'مرة واحدة', 'مرتان', 'مرات', 'مرة')} ثم ينتهي`);
   else if (p.until) parts.push(`حتى ${dueLabel(p.until)}`);
@@ -102,21 +123,27 @@ function remRepText(r) {
 function remWhenLine(x) {
   if (!remTimed(x)) return '';
   const nx = remNext(x), rt = remRepText(x);
-  const when = nx ? (x.rep || x.times.length > 1 ? `القادم: ${remWhenOf(nx)}` : remWhenOf(nx)) : x.rep ? 'انتهى تكراره' : `${dueLabel(x.due)} | ${fmtMin(minutesOf(x.time))}`;
-  return `<small class="rem-when">منبه: ${esc(when)}${rt ? ` | ${esc(rt)}` : ''}</small>`;
+  const when = nx ? (x.rep || x.pr || x.times.length > 1 ? `القادم: ${remWhenOf(nx)}` : remWhenOf(nx)) : x.rep ? 'انتهى تكراره' : `${dueLabel(x.due)} | ${fmtMin(minutesOf(x.time))}`;
+  return `<small class="rem-when">منبه${x.silent ? ' بلا صوت' : ''}: ${esc(when)}${rt ? ` | ${esc(rt)}` : ''}</small>`;
 }
 // the fields of its alarm: a day, an hour (and more hours), and its repetition (folded)
-const remTimeHTML = () => `<div class="rem-time"><span>منبه (اختياري)</span><input type="date" name="day" aria-label="يوم المنبه"><input type="time" name="at" aria-label="ساعة المنبه">
-    <div class="rem-more"></div><button type="button" class="ghost sm" data-action="rem-addtime">＋ ساعة أخرى في اليوم نفسه</button></div>
+const remTimeHTML = () => `<div class="rem-time"><span>منبه (اختياري)</span><input type="date" name="day" aria-label="يوم المنبه">
+    <div class="rem-mode" role="group" aria-label="وقته"><label class="chip"><input type="radio" name="rmode" value="c" checked><span>ساعة محددة</span></label><label class="chip"><input type="radio" name="rmode" value="p"><span>بالصلاة</span></label></div>
+    <span class="rem-clock"><input type="time" name="at" aria-label="ساعة المنبه"></span>
+    <span class="rem-pray" hidden><select name="prel" aria-label="قبل أو بعد"><option value="before">قبل</option><option value="at">مع أذان</option><option value="after" selected>بعد</option></select><select name="prn" aria-label="الصلاة">${['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'].map((k) => `<option value="${k}">${Prayer.NAMES[k]}</option>`).join('')}</select><select name="prm" aria-label="بكم دقيقة">${[5, 10, 15, 20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}"${m === 10 ? ' selected' : ''}>بـ ${minsWord(m)}</option>`).join('')}</select></span>
+    <div class="rem-more rem-clock"></div><button type="button" class="ghost sm rem-clock" data-action="rem-addtime">＋ ساعة أخرى في اليوم نفسه</button>
+    <label class="chip rem-sil"><input type="checkbox" name="rsil"><span>🔕 بلا صوت (تظهر نافذته فقط)</span></label></div>
   <details class="rem-rep"><summary>التكرار</summary><div class="rem-rep-body">
     <label class="rem-f"><span>يتكرر</span><select name="ru"><option value="">لا يتكرر</option>${Object.entries(REM_UNITS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
     <label class="rem-f" data-show="d w m y"><span>كل</span><input type="number" name="rn" min="1" max="99" value="1" inputmode="numeric"><span data-rn-unit></span></label>
+    <div class="rem-f" data-show="h"><span>كل</span><input type="number" name="rh" min="0" max="23" value="1" inputmode="numeric" aria-label="ساعات"><span>ساعة و</span><input type="number" name="rmi" min="0" max="59" value="0" inputmode="numeric" aria-label="دقائق"><span>دقيقة</span></div>
+    <label class="rem-f" data-show="h"><span>إلى الساعة</span><input type="time" name="rto" value="22:00"></label>
     <div class="rem-f rem-days" data-show="w"><span>في</span>${AR_DAYS.map((n, i) => `<label class="chip"><input type="checkbox" name="rd" value="${i}"><span>${n}</span></label>`).join('')}</div>
     <label class="rem-f" data-show="m y"><span>التقويم</span><select name="rcal"><option value="g">ميلادي</option><option value="h">هجري</option></select></label>
     <label class="rem-f" data-show="m"><span>في</span><select name="rmm"><option value="date">يوم من الشهر</option><option value="nth">يوم من أيام الأسبوع</option><option value="last">آخر يوم من الشهر</option></select></label>
     <label class="rem-f" data-show="m:date"><span>اليوم</span><input type="text" name="rmd" inputmode="numeric" placeholder="مثل: ١٥ أو ١٣، ١٤، ١٥"></label>
     <div class="rem-f" data-show="m:nth"><select name="rnth" aria-label="أيّها">${Object.entries(REM_NTH).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><select name="rwd" aria-label="يوم الأسبوع">${AR_DAYS.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><span>من الشهر</span></div>
-    <label class="rem-f" data-show="d w m y"><span>ينتهي</span><select name="re"><option value="">لا ينتهي</option><option value="date">في يوم</option><option value="count">بعد عدد من المرات</option></select></label>
+    <label class="rem-f" data-show="h d w m y"><span>ينتهي</span><select name="re"><option value="">لا ينتهي</option><option value="date">في يوم</option><option value="count">بعد عدد من المرات</option></select></label>
     <label class="rem-f" data-show="e:date"><span>آخر يوم</span><input type="date" name="runtil"></label>
     <label class="rem-f" data-show="e:count"><span>عدد المرات</span><input type="number" name="rcount" min="1" max="9999" inputmode="numeric"></label>
   </div></details>`;
@@ -129,6 +156,10 @@ function remRepShow(root) {
   }
   const unit = root.querySelector('[data-rn-unit]');
   if (unit) unit.textContent = { d: 'يوم', w: 'أسبوع', m: 'شهر', y: 'سنة' }[u] || '';
+  const pray = (root.querySelector('[name="rmode"]:checked') || {}).value === 'p';
+  for (const el of root.querySelectorAll('.rem-clock')) el.hidden = pray;
+  const pe = root.querySelector('.rem-pray'); if (pe) pe.hidden = !pray;
+  const pm = root.querySelector('[name="prm"]'); if (pm) pm.hidden = v('prel') === 'at';
   const sum = root.querySelector('.rem-rep summary');
   if (sum) sum.textContent = u ? `التكرار: ${REM_UNITS[u]}` : 'التكرار';
   // the day it starts gives the defaults: its weekday, its day of the month, and which of its weekday it is
@@ -140,29 +171,40 @@ function remRepShow(root) {
 // what was written for its alarm: { due, times, rep }, or null (said why)
 function remRead(root) {
   const v = (n) => ((root.querySelector(`[name="${n}"]`) || {}).value || '').trim();
-  const times = [...new Set([v('at'), ...[...root.querySelectorAll('[name="atx"]')].map((x) => x.value)].filter(Boolean))].sort();
+  const silent = !!(root.querySelector('[name="rsil"]') || {}).checked;
+  const pray = (root.querySelector('[name="rmode"]:checked') || {}).value === 'p';
+  const pr = pray ? { name: v('prn'), off: v('prel') === 'at' ? 0 : (v('prel') === 'before' ? -1 : 1) * Number(v('prm')) } : null;
+  const times = pray ? [] : [...new Set([v('at'), ...[...root.querySelectorAll('[name="atx"]')].map((x) => x.value)].filter(Boolean))].sort();
   const day = v('day'), u = v('ru');
-  if (!day && !times.length && !u) return { due: '', times: [], rep: null };
-  if (!times.length) { toast('اختر الساعة للمنبه.'); return null; }
+  if (!day && !times.length && !u && !pr) return { due: '', times: [], rep: null };
+  if (pr && !S.settings.prayer) { toast('حدّد مدينتك في الإعدادات أولاً لأوقات الصلاة.'); return null; }
+  if (pr && u === 'h') { toast('التكرار بالساعات يكون بساعة محددة لا بالصلاة.'); return null; }
+  if (!times.length && !pr) { toast('اختر الساعة للمنبه.'); return null; }
   const due = day || today();
   let rep = null;
   if (u) {
     const D = parse(due), e = v('re');
-    rep = normalizeRemRep({ u, n: enDigits(v('rn')) || 1, days: [...root.querySelectorAll('[name="rd"]:checked')].map((c) => Number(c.value)), mm: v('rmm'), mds: (enDigits(v('rmd')).match(/\d+/g) || [remParts(due, v('rcal') === 'h' ? 'h' : 'g').day]).map(Number), nth: v('rnth'), wd: v('rwd'), cal: v('rcal') });
+    if (u === 'h') {
+      const iv = (Number(enDigits(v('rh'))) || 0) * 60 + (Number(enDigits(v('rmi'))) || 0);
+      if (iv < 5) { toast('اجعل التكرار كل خمس دقائق على الأقل.'); return null; }
+      if (!v('rto') || v('rto') <= times[0]) { toast('اختر ساعة الانتهاء بعد ساعة البداية.'); return null; }
+      if (times.length > 1) { toast('التكرار بالساعات يكون بساعة بداية واحدة.'); return null; }
+    }
+    rep = normalizeRemRep({ u, iv: (Number(enDigits(v('rh'))) || 0) * 60 + (Number(enDigits(v('rmi'))) || 0), to: v('rto'), n: enDigits(v('rn')) || 1, days: [...root.querySelectorAll('[name="rd"]:checked')].map((c) => Number(c.value)), mm: v('rmm'), mds: (enDigits(v('rmd')).match(/\d+/g) || [remParts(due, v('rcal') === 'h' ? 'h' : 'g').day]).map(Number), nth: v('rnth'), wd: v('rwd'), cal: v('rcal') });
     if (u === 'w' && !rep.days.length) rep.days = [D.getDay()];
     if (e === 'date') { if (!v('runtil')) { toast('اختر آخر يوم للتكرار.'); return null; } if (v('runtil') < due) { toast('آخر يوم قبل أوله.'); return null; } rep.until = v('runtil'); }
     if (e === 'count') {
       const n = Math.round(Number(enDigits(v('rcount'))));
       if (!(n >= 1)) { toast('اكتب عدد المرات.'); return null; }
       // after so many times: its last day and hour, counted from its first
-      const all = remSlots({ id: 'x', done: false, due, times, rep }, parse(due).getTime(), 3660, n);
+      const all = remSlots({ id: 'x', done: false, due, times, rep, pr }, parse(due).getTime(), 3660, n);
       const last = all[all.length - 1];
       if (last) { rep.until = last.d; rep.untilT = last.tm; rep.count = n; }
     }
   }
-  const r = { id: 'x', done: false, due, times, rep };
+  const r = { id: 'x', done: false, due, times, rep, pr };
   if (!remSlots(r, Date.now(), 0, 1).length) { toast(rep ? 'لا موعد قادماً لهذا التكرار.' : 'هذا الوقت مضى، اختر وقتاً قادماً.'); return null; }
-  return { due, times, rep };
+  return { due, times, rep, pr, silent };
 }
 const remActive = () => S.reminders.filter((x) => !x.done).sort((a, b) => b.created - a.created);
 const remDoneToday = () => S.reminders.filter((x) => x.done && x.doneAt === today());
@@ -239,17 +281,62 @@ function remAddFrom(input, root) {
   // just written, so just seen: the next reminder comes four hours from now
   S.settings.remShown = Date.now();
   save();
-  const nx = when.times.length ? remNext(normalizeReminder(when)) : null;
+  const nx = remTimed(normalizeReminder(when)) ? remNext(normalizeReminder(when)) : null;
   if (nx) ensureNotifPermission();
   toast(nx ? `حُفظ، ويرنّ منبهه ${remWhenOf(nx)}` : `حُفظ في «${pageName('reminders')}»`);
   return true;
 }
+
+// v287, his request «رقم سري عشان أشوف اللي ظاهر في الرئيسية بحيث لو كان أحد عند الجوال وأنا ماني عنده ما يشوف» and his
+// choice «أ: نص التذكير على الشاشة»: with a secret number set, a reminder's alarm on the screen (the window, the
+// notification) shows «🔒 تذكير» only, its text after the number is written there. Kept on this phone alone (a hash)
+const REM_PIN_KEY = 'mahami-rempin';
+const remPinHash = () => { try { return localStorage.getItem(REM_PIN_KEY) || ''; } catch { return ''; } };
+async function remPinOf(pin) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`wai-rem:${enDigits(String(pin)).trim()}`));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+const REM_LOCKED = '🔒 تذكير';
+function remPinHTML() {
+  const on = !!remPinHash() && !remUi.pinEdit;
+  return `<section class="panel" id="remPinBox">
+    <h2>🔒 الرقم السري للتذكيرات</h2>
+    ${on ? `<p class="note-text">موضوع: لا يظهر نص أي تذكير على الشاشة إلا به.</p>
+      <div class="btn-row"><button type="button" class="ghost" data-action="rem-pin-edit">غيّره</button><button type="button" class="ghost${remUi.pinDel ? ' danger' : ''}" data-action="rem-pin-del">${remUi.pinDel ? 'متأكد؟' : 'أزله'}</button></div>`
+    : `<p class="note-text">إذا وضعته لا يظهر نص أي تذكير على الشاشة إلا به. أربعة أرقام فأكثر، في هذا الجوال وحده.</p>
+      <div class="btn-row" style="flex-wrap:nowrap"><input type="password" id="remPinIn" inputmode="numeric" autocomplete="off" aria-label="الرقم السري" style="flex:1;min-width:0"><button type="button" class="primary" data-action="rem-pin-save">احفظه</button></div>`}
+  </section>`;
+}
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-action^="rem-pin-"]');
+  if (!el) return;
+  const action = el.dataset.action;
+  if (action === 'rem-pin-edit') { remUi.pinEdit = true; render(); setTimeout(() => { const x = $('remPinIn'); if (x) x.focus(); }, 50); return; }
+  if (action === 'rem-pin-del') {
+    if (!remUi.pinDel) { remUi.pinDel = true; render(); setTimeout(() => { if (remUi.pinDel) { remUi.pinDel = false; render(); } }, 4000); return; }
+    remUi.pinDel = false;
+    try { localStorage.removeItem(REM_PIN_KEY); } catch {}
+    save(); render(); toast('أُزيل الرقم السري، ويظهر نص التذكير على الشاشة.');
+    return;
+  }
+  if (action === 'rem-pin-save') {
+    const pin = enDigits(($('remPinIn') || {}).value || '').trim();
+    if (!/^\d{4,12}$/.test(pin)) { toast('اكتب أربعة أرقام فأكثر.'); return; }
+    const h = await remPinOf(pin);
+    try { localStorage.setItem(REM_PIN_KEY, h); } catch {}
+    remUi.pinEdit = false;
+    // the Android app takes it with the alarms (native.js)
+    save(); render(); toast('حُفظ الرقم السري.');
+  }
+});
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action^="rem-"]');
   if (!el) return;
   const { action, v } = el.dataset;
   if (action === 'rem-quick') { openRemQuick(); return; }
+  if (action.startsWith('rem-pin-')) return;
   if (action === 'rem-addtime') { const box = el.parentElement.querySelector('.rem-more'); box.insertAdjacentHTML('beforeend', '<input type="time" name="atx" aria-label="ساعة أخرى">'); box.lastElementChild.focus(); return; }
   const x = S.reminders.find((r) => r.id === v);
   if (!x) return;
@@ -281,7 +368,7 @@ document.addEventListener('submit', (e) => {
   // just written, so just seen: the next reminder comes four hours from now
   S.settings.remShown = Date.now();
   save(); render();
-  const nx = when.times.length ? remNext(normalizeReminder(when)) : null;
+  const nx = remTimed(normalizeReminder(when)) ? remNext(normalizeReminder(when)) : null;
   if (nx) { ensureNotifPermission(); toast(`يرنّ منبهه ${remWhenOf(nx)}`); }
   const again = document.querySelector('[data-rem-form] input[name=what]');
   if (again) again.focus();

@@ -23,7 +23,7 @@ final class Notifs {
     private Notifs() {
     }
 
-    static final String CH_QUIET = "quiet_v1", CH_GENERAL = "general_v1", CH_ALARM_LATE = "alarm_late_v1", CH_ALARM_MUTE = "alarm_mute_v1";
+    static final String CH_QUIET = "quiet_v1", CH_GENERAL = "general_v1", CH_ALARM_LATE = "alarm_late_v1", CH_ALARM_MUTE = "alarm_mute_v1", CH_ALARM_SILENT = "alarm_silent_v1";
     static final String[][] TONES = {{"chime", "جرس مزدوج"}, {"bell", "ناقوس"}, {"soft", "نغمة هادئة"}, {"rising", "متصاعد"}, {"fast", "رنين سريع"}};
     static final String ACT = "app.mohanndj.alwaei.NOTIF";
     static final String DEL = "app.mohanndj.alwaei.NOTIF_DELETE";
@@ -76,6 +76,11 @@ final class Notifs {
         mute.enableVibration(true);
         mute.setVibrationPattern(vib);
         m.createNotificationChannel(mute);
+        // v287, his request «تذكيرات بلا صوت ولكنها تظهر لي في الرئيسية»: no tone and no vibration, at the top of the screen
+        NotificationChannel silent = new NotificationChannel(CH_ALARM_SILENT, "التذكير بلا صوت", NotificationManager.IMPORTANCE_HIGH);
+        silent.setSound(null, null);
+        silent.enableVibration(false);
+        m.createNotificationChannel(silent);
         NotificationChannel late = new NotificationChannel(CH_ALARM_LATE, "منبه رنّ ولم يُجب", NotificationManager.IMPORTANCE_LOW);
         late.setSound(null, null);
         m.createNotificationChannel(late);
@@ -151,7 +156,8 @@ final class Notifs {
         if (data == null) data = new JSONObject();
         boolean timer = tag.equals("timer"), quiet = timer || tag.equals("pin") || n.optBoolean("silent");
         boolean alarm = data.has("key") && data.has("id");
-        Notification.Builder b = base(c, quiet ? CH_QUIET : CH_GENERAL, title, body)
+        boolean remSilent = alarm && isRem(tag) && n.optBoolean("silent");
+        Notification.Builder b = base(c, remSilent ? CH_ALARM_SILENT : quiet ? CH_QUIET : CH_GENERAL, title, body)
                 .setOnlyAlertOnce(!n.optBoolean("renotify")).setAutoCancel(!timer && !tag.equals("pin"));
         if (timer) b.setOngoing(true).setCategory(Notification.CATEGORY_PROGRESS);
         // v122: the pinned one stays: «مسح الكل» leaves it (ongoing), and swiped away (Android 14 lets a finger take an
@@ -165,7 +171,9 @@ final class Notifs {
         if (ts > 0) b.setWhen(ts);
         JSONObject extra = new JSONObject();
         try {
-            extra.put("id", data.optString("id", "")).put("key", data.optString("key", "")).put("title", title).put("body", body);
+            // behind the secret number (v287): the notification shows «🔒 تذكير», its window keeps the text for the number
+            extra.put("id", data.optString("id", "")).put("key", data.optString("key", "")).put("title", title)
+                    .put("body", data.optString("full", body)).put("lock", data.optBoolean("lock"));
         } catch (Exception ignored) {
         }
         JSONArray acts = n.optJSONArray("actions");
@@ -190,11 +198,11 @@ final class Notifs {
     static void alarm(Context c, JSONObject a, JSONObject cfg, boolean late) {
         String key = a.optString("key"), title = a.optString("title"), body = a.optString("body");
         // a reminder's, quiet after its minutes, stays at the top of the screen (a channel that may show it there)
-        boolean rem = isRem(key);
-        String channel = late ? (rem ? CH_ALARM_MUTE : CH_ALARM_LATE) : alarmChannel(cfg.optString("tone"), cfg.optBoolean("sound", true));
+        boolean rem = isRem(key), silent = rem && a.optBoolean("silent");
+        String channel = silent ? CH_ALARM_SILENT : late ? (rem ? CH_ALARM_MUTE : CH_ALARM_LATE) : alarmChannel(cfg.optString("tone"), cfg.optBoolean("sound", true));
         JSONObject extra = new JSONObject();
         try {
-            extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", body);
+            extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock"));
         } catch (Exception ignored) {
         }
         Notification.Builder b = base(c, channel, title, body).setCategory(Notification.CATEGORY_ALARM)
@@ -207,7 +215,7 @@ final class Notifs {
         b.addAction(new Notification.Action.Builder(ic, snooze, action(c, ACT, key, "snooze", extra)).build());
         if (rem) onScreen(c, b, key, extra, snooze);
         Notification n = b.build();
-        if (!late) n.flags |= Notification.FLAG_INSISTENT;
+        if (!late && !silent) n.flags |= Notification.FLAG_INSISTENT;
         nm(c).notify(idOf(key), n);
         if (rem && !late) popUp(c, key, extra, snooze);
     }
