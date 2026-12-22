@@ -213,7 +213,7 @@ function remRow(x, withDelete) {
   const armed = remUi.armed === x.id;
   return `<li class="${x.done ? 'got' : ''}"><button type="button" class="shop-item" data-action="rem-toggle" data-v="${x.id}" aria-pressed="${x.done}">
       <span class="shop-box" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="shop-name">${esc(x.text)}${remWhenLine(x)}</span>
-    </button>${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
+    </button>${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
 }
 const remForm = () => `<form class="idea-quick shop-add rem-add" data-rem-form autocomplete="off">
     <input type="text" name="what" placeholder="تذكير جديد، مثل: أعد الكتاب لصاحبه" aria-label="تذكير جديد">
@@ -270,7 +270,72 @@ function openRemQuick() {
   showLib();
   setTimeout(() => { const x = $('remQ'); if (x) x.focus(); }, 50);
 }
-function saveRemQuick() { return remAddFrom($('remQ'), $('libForm')); }
+function saveRemQuick() { return ldraft.editId ? remEditSave() : remAddFrom($('remQ'), $('libForm')); }
+// (his request «ضع القدرة على التعديل على التذكيرات الموجودة!»): ✎ beside each reminder on its page opens it in the
+// same small form, its text and its alarm filled in as they are
+function openRemEdit(x) {
+  ldraft = { kind: 'remquick', id: 'x', isNew: false, editId: x.id };
+  $('libForm').innerHTML = `${sheetHead('✎ تعديل التذكير')}
+    <label class="field"><span>التذكير</span><textarea id="remQ" rows="2"></textarea></label>
+    ${remTimeHTML()}
+    <div class="sheet-actions"><button type="submit" class="primary">احفظ التعديل</button></div>`;
+  const root = $('libForm');
+  $('remQ').value = x.text;
+  remFill(root, x);
+  ldraft.was = remFormSig(root);
+  showLib();
+}
+// its alarm's fields as saved
+function remFill(root, x) {
+  const f = (n) => root.querySelector(`[name="${n}"]`);
+  const set = (n, v, touch) => { const el = f(n); if (el && v !== undefined && v !== null) { el.value = String(v); if (touch) el.dataset.touched = '1'; } };
+  if (!remTimed(x)) { remRepShow(root); return; }
+  set('day', x.due);
+  if (x.pr) {
+    root.querySelector('[name="rmode"][value="p"]').checked = true;
+    set('prn', x.pr.name); set('prel', x.pr.off ? (x.pr.off < 0 ? 'before' : 'after') : 'at');
+    const m = Math.abs(x.pr.off);
+    if (m) { const sel = f('prm'); if (![...sel.options].some((o) => Number(o.value) === m)) sel.insertAdjacentHTML('beforeend', `<option value="${m}">بـ ${minsWord(m)}</option>`); sel.value = String(m); }
+  } else {
+    set('at', x.times[0]);
+    const box = root.querySelector('.rem-more');
+    for (const t of x.times.slice(1)) box.insertAdjacentHTML('beforeend', `<input type="time" name="atx" aria-label="ساعة أخرى" value="${t}">`);
+  }
+  f('rsil').checked = !!x.silent;
+  const r = x.rep;
+  if (r) {
+    set('ru', r.u); set('rn', r.n); set('rh', Math.floor(r.iv / 60)); set('rmi', r.iv % 60); set('rto', r.to);
+    for (const c of root.querySelectorAll('[name="rd"]')) { c.checked = r.days.includes(Number(c.value)); c.dataset.touched = '1'; }
+    set('rcal', r.cal); set('rmm', r.mm); set('rmd', r.mds.join('، '), true); set('rnth', r.nth, true); set('rwd', r.wd, true);
+    if (r.count) { set('re', 'count'); set('rcount', r.count); } else if (r.until) { set('re', 'date'); set('runtil', r.until); }
+    root.querySelector('.rem-rep').open = true;
+  }
+  remRepShow(root);
+}
+// its alarm's fields, to know whether they were changed
+const remFormSig = (root) => JSON.stringify([...root.querySelectorAll('.rem-time [name], .rem-rep [name]')].map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+function remEditSave() {
+  const x = S.reminders.find((r) => r.id === ldraft.editId);
+  if (!x) return true;
+  const root = $('libForm');
+  const text = $('remQ').value.split('\n').map((s) => s.trim()).filter(Boolean).join(' ');
+  if (!text) { toast('اكتب التذكير أولاً.'); return false; }
+  const same = remFormSig(root) === ldraft.was;
+  // its alarm left as it was: kept as it is, even if its hour has passed
+  const when = same ? null : remRead(root);
+  if (!same && !when) return false;
+  x.text = text; x.updated = Date.now();
+  if (when) {
+    Object.assign(x, normalizeReminder({ ...x, time: '', pr: null, silent: false, ...when, id: x.id }));
+    // a new hour rings anew: what it rang or snoozed before goes
+    for (const o of [S.fired, S.snoozed]) for (const k of Object.keys(o)) if (k.startsWith(`${REM_PRE}${x.id}|`) || k.startsWith(`${REM_PRE}${x.id}@`)) delete o[k];
+  }
+  save(); render();
+  const nx = when && remTimed(x) ? remNext(x) : null;
+  if (nx) ensureNotifPermission();
+  toast(nx ? `حُفظ التعديل، ويرنّ منبهه ${remWhenOf(nx)}` : 'حُفظ التعديل');
+  return true;
+}
 // a reminder written in a small form: the header's «تذكير», and «🔔 تذكير» in the reader (v230)
 function remAddFrom(input, root) {
   const texts = input.value.split('\n').map((s) => s.trim()).filter(Boolean);
@@ -340,6 +405,7 @@ document.addEventListener('click', (e) => {
   if (action === 'rem-addtime') { const box = el.parentElement.querySelector('.rem-more'); box.insertAdjacentHTML('beforeend', '<input type="time" name="atx" aria-label="ساعة أخرى">'); box.lastElementChild.focus(); return; }
   const x = S.reminders.find((r) => r.id === v);
   if (!x) return;
+  if (action === 'rem-edit') { openRemEdit(x); return; }
   if (action === 'rem-toggle') {
     x.done = !x.done; x.doneAt = x.done ? today() : ''; x.updated = Date.now();
     save(); render();
