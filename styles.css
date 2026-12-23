@@ -64,6 +64,12 @@ body {
 }
 svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 input, select, textarea, button { font: inherit; color: inherit; }
+/* v292, «اجعل كل الأرقام في التطبيق حتى التواريخ بأرقام عربية»: what an input field shows (a typed number, a date, an
+   hour) is drawn with Arabic-Indic digits by a tiny font (Amiri's ٠–٩ at 0–9, OFL), its value stays Western digits */
+@font-face { font-family: "WaiDigits"; src: url("fonts/wai-digits.woff2") format("woff2"); font-weight: 400; unicode-range: U+30-39; font-display: block; }
+@font-face { font-family: "WaiDigits"; src: url("fonts/wai-digits-b.woff2") format("woff2"); font-weight: 700; unicode-range: U+30-39; font-display: block; }
+:root[data-digits="arab"] input:not([data-latin]):not([type="password"]) { font-family: "WaiDigits", var(--font-body); }
+:root[data-digits="arab"] .me-head input { font-family: "WaiDigits", var(--font-display); }
 button { cursor: pointer; border: 0; background: transparent; border-radius: 10px; padding: 10px 14px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* an app on the phone, not a web page (v105): pulling down does not reload it and the edges do not glow;
@@ -1428,6 +1434,28 @@ span.rem-clock { display: contents; }
 .rem-f > span:first-child { min-width: 52px; }
 .rem-f select, .rem-f input[type="number"], .rem-f input[type="date"], .rem-f input[type="text"] { flex: 1 1 110px; min-width: 0; }
 .rem-f input[type="number"] { max-width: 90px; }
+/* v292, «اجعله أبسط مع الحفاظ على المدخلات»: the same fields in fewer rows. Its day and hour side by side, «ساعة محددة |
+   بالصلاة» one switch, «يتكرر» and «ينتهي» side by side, and room between the form and the reminders under it */
+.rem-add { margin-bottom: 18px; }
+.rem-time { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
+.rem-time > *:not(input):not(.rem-clock):not(.rem-more) { grid-column: 1 / -1; }
+.rem-time > span:first-child { font-weight: 700; color: var(--fg); }
+.rem-time input { min-width: 0; width: 100%; }
+.rem-time .rem-more { display: contents; }
+.rem-time button.rem-clock { grid-column: 1 / -1; justify-self: start; }
+.rem-mode { gap: 0; width: max-content; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rem-mode .chip { border: 0; border-radius: 0; margin: 0; padding: 6px 14px; cursor: pointer; }
+.rem-mode .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.rem-mode .chip:has(input:checked) { background: var(--accent); color: #fff; }
+.rem-mode .chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rem-time .rem-sil { justify-content: flex-start; border: 0; background: none; padding: 0; width: max-content; max-width: 100%; }
+.rem-time .rem-sil input { flex: none; width: auto; }
+.rem-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rem-pair .rem-f { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
+.rem-add .rem-pair .rem-f select, .rem-pair .rem-f select { flex: none; width: 100%; max-width: none; }
+.rem-pair .rem-f[hidden] { display: none; }
+.rem-nobox { cursor: default; }
+.rem-nobox .shop-box { border: 0; font-size: 1.4rem; color: var(--accent); }
 .rem-days .chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; cursor: pointer; }
 .rem-days .chip input { margin: 0; flex: none; }
 .rem-days .chip:has(input:checked) { border-color: var(--accent); color: var(--accent); font-weight: 700; }
@@ -3314,3 +3342,11 @@ dialog.wf-dlg { z-index: 20; }
 .rd-bx-msg { margin: 0; font-size: .85rem; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .rd-bx-msg[hidden] { display: none; }
 .rd-bx-msg.rd-err { color: #b91c1c; }
+
+/* v292: the bubble that opens the book or the writing he left (app.js backBub) */
+#backBub { position: fixed; z-index: 60; width: 52px; height: 52px; pointer-events: none; }
+#backBub[hidden] { display: none; }
+#backBub .bub-btn { pointer-events: auto; width: 52px; height: 52px; border-radius: 50%; border: 0; padding: 0; background: var(--accent); color: #fff; font-size: 24px; box-shadow: 0 3px 10px rgba(0,0,0,.3); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+#backBub .bub-tip { position: absolute; top: 50%; left: 60px; transform: translateY(-50%); pointer-events: none; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 3px 10px; font-size: .82rem; box-shadow: 0 2px 6px rgba(0,0,0,.15); max-width: 58vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#backBub.bub-r .bub-tip { left: auto; right: 60px; }
+@media print { #backBub { display: none !important; } }

@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 291;
+const APP_VERSION = 292;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1146,8 +1146,90 @@ function render() {
   $('cats').innerHTML = categories().map((c) => `<option value="${esc(c)}">`).join('');
   // the page is remembered as soon as it is shown, not only on leaving (v96)
   saveWhere();
+  backBub();
   // an alarm whose task was just ticked or deleted (from the list under it) stops showing
   if (alarmQueue.length) showAlarm();
+}
+
+// ---------- the return bubble (v292) ----------
+// his request «ضع مثل فقاعة اليوتيوب للصفحة التي أكتب فيها أو الكتاب الذي أقرأ فيه» and his choice «أ: تظهر حين أخرج،
+// وأوقفها بضغطة مطوّلة»: leaving the reader or the «مؤلفاتي» editor leaves a round bubble on every page that opens it
+// again where he was (the book at its page, the chapter); it is dragged by the finger and stays where it is put, and a
+// long press hides it. Kept on this device alone: {k: 'rd'|'wr', id, ch, t}
+const BUB_KEY = 'mahami-bubble', BUB_POS = 'mahami-bubpos';
+const bubGet = () => { try { return JSON.parse(localStorage.getItem(BUB_KEY) || 'null'); } catch { return null; } };
+function bubSet(x) { try { if (x) localStorage.setItem(BUB_KEY, JSON.stringify(x)); else localStorage.removeItem(BUB_KEY); } catch {} }
+function backBub() {
+  let el = $('backBub');
+  const x = bubGet();
+  const busy = (typeof rdState !== 'undefined' && rdState) || (typeof wrState !== 'undefined' && wrState);
+  if (!x || busy) { if (el) el.hidden = true; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'backBub';
+    el.innerHTML = '<button type="button" class="bub-btn"></button><span class="bub-tip"></span>';
+    document.body.appendChild(el);
+    bubWire(el);
+  }
+  let pg = '';
+  if (x.k === 'rd') { const b = typeof getBook === 'function' ? getBook(x.id) : null; if (!b) { bubSet(null); el.hidden = true; return; } x.t = b.title; if (b.rdAt) pg = ` ص ${b.rdAt}`; }
+  el.querySelector('.bub-btn').textContent = x.k === 'rd' ? '📖' : '✍️';
+  el.querySelector('.bub-btn').setAttribute('aria-label', `ارجع إلى «${x.t || ''}»، واضغط مطوّلاً لتخفيها`);
+  el.querySelector('.bub-tip').textContent = `ارجع إلى «${x.t || ''}»${pg}`;
+  el.hidden = false;
+  bubPlace(el);
+}
+function bubPlace(el, pos) {
+  let p = pos;
+  if (!p) { try { p = JSON.parse(localStorage.getItem(BUB_POS) || 'null'); } catch {} }
+  const W = innerWidth, H = innerHeight, s = 52;
+  const x = p ? Math.round(p.x * W) : 14, y = p ? Math.round(p.y * H) : H - 150;
+  const cx = Math.max(6, Math.min(W - s - 6, x)), cy = Math.max(60, Math.min(H - s - 70, y));
+  el.style.left = `${cx}px`; el.style.top = `${cy}px`;
+  el.classList.toggle('bub-r', cx > W / 2); // on the right half its words go to its left
+  return { cx, cy };
+}
+function bubWire(el) {
+  const btn = el.querySelector('.bub-btn');
+  let st = null;
+  btn.addEventListener('pointerdown', (e) => {
+    st = { x: e.clientX, y: e.clientY, l: el.offsetLeft, t: el.offsetTop, moved: false, held: false };
+    st.timer = setTimeout(() => { if (st && !st.moved) { st.held = true; bubSet(null); el.hidden = true; haptic(); toast('أُخفيت الفقاعة'); } }, 600);
+    try { btn.setPointerCapture(e.pointerId); } catch {}
+  });
+  btn.addEventListener('pointermove', (e) => {
+    if (!st || st.held) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.moved && Math.hypot(dx, dy) < 8) return;
+    st.moved = true; clearTimeout(st.timer);
+    bubPlace(el, { x: (st.l + dx) / innerWidth, y: (st.t + dy) / innerHeight });
+  });
+  const end = () => {
+    if (!st) return;
+    clearTimeout(st.timer);
+    const s0 = st; st = null;
+    if (s0.held) return;
+    if (s0.moved) { try { localStorage.setItem(BUB_POS, JSON.stringify({ x: el.offsetLeft / innerWidth, y: el.offsetTop / innerHeight })); } catch {} return; }
+    bubGo();
+  };
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', () => { if (st) clearTimeout(st.timer); st = null; });
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  addEventListener('resize', () => { if (!el.hidden) bubPlace(el); });
+}
+async function bubGo() {
+  const x = bubGet();
+  if (!x) return;
+  if (x.k === 'rd') { rdOpen(x.id); return; }
+  const list = wrUi.list || await WBooks.all().catch(() => []);
+  const w = list.find((b) => b.id === x.id);
+  if (!w) { bubSet(null); backBub(); toast('لم يعد هذا العمل موجوداً.'); return; }
+  const ch = w.chapters.some((c) => c.id === x.ch) ? x.ch : w.chapters[0] && w.chapters[0].id;
+  if (!ch) return;
+  if ($('libSheet') && $('libSheet').open) closeLib();
+  ui.tab = 'writing'; wrUi.tab = w.kind; if (w.kind === 'book') wrUi.book = w.id;
+  render();
+  wrEdit(w, ch);
 }
 
 // a descriptive line whose pieces are joined by « | » shows each piece in its own small box,
@@ -1230,6 +1312,7 @@ function applyTheme() {
   if (S.settings.theme === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', S.settings.theme);
   root.setAttribute('data-size', S.settings.size);
   root.setAttribute('data-font', S.settings.font || 'mix');
+  root.setAttribute('data-digits', S.settings.digits === 'latn' ? 'latn' : 'arab');
   root.classList.toggle('show-explain', !!S.settings.explain);
   const a = ACCENTS[S.settings.accent] || ACCENTS.teal;
   root.style.setProperty('--accent', isDark() ? a.dark : a.light);

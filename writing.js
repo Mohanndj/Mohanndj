@@ -1261,6 +1261,7 @@ function wrClose(fromEvent) {
   wrPaperSet(false, true);
   clearTimeout(wrState.htimer);
   clearTimeout(wrPgCountT); wrPgCountJob++;
+  { const b = wrState.book, c = wrState.ch; if (b.chapters.includes(c) || b.kind !== 'book') bubSet({ k: 'wr', id: b.id, ch: c.id, t: b.kind === 'book' && !c.main && c.title ? `${b.title}: ${c.title}` : b.title || (WR_KINDS[b.kind] || WR_KINDS.book).none }); } // (v292)
   wrState = null;
   if (typeof wrIdeasClose === 'function') wrIdeasClose();
   WrCloud.soon(1500);

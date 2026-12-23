@@ -585,6 +585,7 @@ function rdClose(fromDialog) {
   for (const [, x] of st.done) if (x.task) try { x.task.cancel(); } catch {}
   if (st.doc) st.doc.destroy().catch(() => {});
   rdState = null;
+  bubSet({ k: 'rd', id: st.id }); // (v292) the bubble that opens it again
   $('rdPages').innerHTML = '';
   rdLoupeOff();
   rdBubbleHide();

@@ -9,7 +9,7 @@ const remUi = { armed: '' };
 function normalizeReminder(x) {
   const times = [...new Set((Array.isArray(x.times) && x.times.length ? x.times : x.time ? [x.time] : []).filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
   return { id: x.id || uid(), text: String(x.text || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep),
-    silent: !!x.silent, pr: x.pr && Prayer.NAMES[x.pr.name] ? { name: x.pr.name, off: Math.round(Number(x.pr.off)) || 0 } : null };
+    silent: !!x.silent, nobox: !!x.nobox, pr: x.pr && Prayer.NAMES[x.pr.name] ? { name: x.pr.name, off: Math.round(Number(x.pr.off)) || 0 } : null };
 }
 // a reminder with a day and an hour (v119, the owner's request: «منبهات أكتب فيها ما أشاء فتظهر لي بالمكتوب خارج التطبيق إن
 // حان وقتها»): an alarm that rings as a task's does (its tone, five minutes, with the app closed in the Android app),
@@ -127,23 +127,25 @@ function remWhenLine(x) {
   return `<small class="rem-when">منبه${x.silent ? ' بلا صوت' : ''}: ${esc(when)}${rt ? ` | ${esc(rt)}` : ''}</small>`;
 }
 // the fields of its alarm: a day, an hour (and more hours), and its repetition (folded)
-const remTimeHTML = () => `<div class="rem-time"><span>منبه (اختياري)</span><input type="date" name="day" aria-label="يوم المنبه">
+const remTimeHTML = () => `<div class="rem-time"><span>منبه (اختياري)</span>
     <div class="rem-mode" role="group" aria-label="وقته"><label class="chip"><input type="radio" name="rmode" value="c" checked><span>ساعة محددة</span></label><label class="chip"><input type="radio" name="rmode" value="p"><span>بالصلاة</span></label></div>
+    <input type="date" name="day" aria-label="يوم المنبه">
     <span class="rem-clock"><input type="time" name="at" aria-label="ساعة المنبه"></span>
     <span class="rem-pray" hidden><select name="prel" aria-label="قبل أو بعد"><option value="before">قبل</option><option value="at">مع أذان</option><option value="after" selected>بعد</option></select><select name="prn" aria-label="الصلاة">${['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'].map((k) => `<option value="${k}">${Prayer.NAMES[k]}</option>`).join('')}</select><select name="prm" aria-label="بكم دقيقة">${[5, 10, 15, 20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}"${m === 10 ? ' selected' : ''}>بـ ${minsWord(m)}</option>`).join('')}</select></span>
     <div class="rem-more rem-clock"></div><button type="button" class="ghost sm rem-clock" data-action="rem-addtime">＋ ساعة أخرى في اليوم نفسه</button>
-    <label class="chip rem-sil"><input type="checkbox" name="rsil"><span>🔕 بلا صوت (تظهر نافذته فقط)</span></label></div>
+    <label class="chip rem-sil"><input type="checkbox" name="rsil"><span>🔕 بلا صوت (تظهر نافذته فقط)</span></label>
+    <label class="chip rem-sil"><input type="checkbox" name="rbox" checked><span>☑ بمربع شطب (ويظهر في نافذة «تذكيراتك»)</span></label></div>
   <details class="rem-rep"><summary>التكرار</summary><div class="rem-rep-body">
-    <label class="rem-f"><span>يتكرر</span><select name="ru"><option value="">لا يتكرر</option>${Object.entries(REM_UNITS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <div class="rem-pair"><label class="rem-f"><span>يتكرر</span><select name="ru"><option value="">لا يتكرر</option>${Object.entries(REM_UNITS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label class="rem-f" data-show="h d w m y"><span>ينتهي</span><select name="re"><option value="">لا ينتهي</option><option value="date">في يوم</option><option value="count">بعد عدد من المرات</option></select></label></div>
     <label class="rem-f" data-show="d w m y"><span>كل</span><input type="number" name="rn" min="1" max="99" value="1" inputmode="numeric"><span data-rn-unit></span></label>
     <div class="rem-f" data-show="h"><span>كل</span><input type="number" name="rh" min="0" max="23" value="1" inputmode="numeric" aria-label="ساعات"><span>ساعة و</span><input type="number" name="rmi" min="0" max="59" value="0" inputmode="numeric" aria-label="دقائق"><span>دقيقة</span></div>
-    <label class="rem-f" data-show="h"><span>إلى الساعة</span><input type="time" name="rto" value="22:00"></label>
+    <label class="rem-f" data-show="h"><span>حتى الساعة</span><input type="time" name="rto" value="22:00"></label>
     <div class="rem-f rem-days" data-show="w"><span>في</span>${AR_DAYS.map((n, i) => `<label class="chip"><input type="checkbox" name="rd" value="${i}"><span>${n}</span></label>`).join('')}</div>
     <label class="rem-f" data-show="m y"><span>التقويم</span><select name="rcal"><option value="g">ميلادي</option><option value="h">هجري</option></select></label>
     <label class="rem-f" data-show="m"><span>في</span><select name="rmm"><option value="date">يوم من الشهر</option><option value="nth">يوم من أيام الأسبوع</option><option value="last">آخر يوم من الشهر</option></select></label>
     <label class="rem-f" data-show="m:date"><span>اليوم</span><input type="text" name="rmd" inputmode="numeric" placeholder="مثل: ١٥ أو ١٣، ١٤، ١٥"></label>
     <div class="rem-f" data-show="m:nth"><select name="rnth" aria-label="أيّها">${Object.entries(REM_NTH).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select><select name="rwd" aria-label="يوم الأسبوع">${AR_DAYS.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select><span>من الشهر</span></div>
-    <label class="rem-f" data-show="h d w m y"><span>ينتهي</span><select name="re"><option value="">لا ينتهي</option><option value="date">في يوم</option><option value="count">بعد عدد من المرات</option></select></label>
     <label class="rem-f" data-show="e:date"><span>آخر يوم</span><input type="date" name="runtil"></label>
     <label class="rem-f" data-show="e:count"><span>عدد المرات</span><input type="number" name="rcount" min="1" max="9999" inputmode="numeric"></label>
   </div></details>`;
@@ -174,12 +176,14 @@ function remRepShow(root) {
 function remRead(root) {
   const v = (n) => ((root.querySelector(`[name="${n}"]`) || {}).value || '').trim();
   const silent = !!(root.querySelector('[name="rsil"]') || {}).checked;
+  // v292: without a box, it is only shown (no ticking, not in the «تذكيراتك» sheet)
+  const nobox = !(root.querySelector('[name="rbox"]') || { checked: true }).checked;
   const pray = (root.querySelector('[name="rmode"]:checked') || {}).value === 'p';
   const pr = pray ? { name: v('prn'), off: v('prel') === 'at' ? 0 : (v('prel') === 'before' ? -1 : 1) * Number(v('prm')) } : null;
   const day = v('day'), u = v('ru');
   // by hours: its one starting hour alone, the other hours are hidden then (v289)
   const times = pray ? [] : [...new Set([v('at'), ...(u === 'h' ? [] : [...root.querySelectorAll('[name="atx"]')].map((x) => x.value))].filter(Boolean))].sort();
-  if (!day && !times.length && !u && !pr) return { due: '', times: [], rep: null };
+  if (!day && !times.length && !u && !pr) return { due: '', times: [], rep: null, nobox };
   if (pr && !S.settings.prayer) { toast('حدّد مدينتك في الإعدادات أولاً لأوقات الصلاة.'); return null; }
   if (pr && u === 'h') { toast('التكرار بالساعات يكون بساعة محددة لا بالصلاة.'); return null; }
   if (!times.length && !pr) { toast('اختر الساعة للمنبه.'); return null; }
@@ -206,16 +210,19 @@ function remRead(root) {
   }
   const r = { id: 'x', done: false, due, times, rep, pr };
   if (!remSlots(r, Date.now(), 0, 1).length) { toast(rep ? 'لا موعد قادماً لهذا التكرار.' : 'هذا الوقت مضى، اختر وقتاً قادماً.'); return null; }
-  return { due, times, rep, pr, silent };
+  return { due, times, rep, pr, silent, nobox };
 }
 const remActive = () => S.reminders.filter((x) => !x.done).sort((a, b) => b.created - a.created);
 const remDoneToday = () => S.reminders.filter((x) => x.done && x.doneAt === today());
 
 function remRow(x, withDelete) {
   const armed = remUi.armed === x.id;
-  return `<li class="${x.done ? 'got' : ''}"><button type="button" class="shop-item" data-action="rem-toggle" data-v="${x.id}" aria-pressed="${x.done}">
+  const head = x.nobox && !x.done
+    ? `<div class="shop-item rem-nobox"><span class="shop-box" aria-hidden="true">•</span><span class="shop-name">${esc(x.text)}${remWhenLine(x)}</span></div>`
+    : `<button type="button" class="shop-item" data-action="rem-toggle" data-v="${x.id}" aria-pressed="${x.done}">
       <span class="shop-box" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="shop-name">${esc(x.text)}${remWhenLine(x)}</span>
-    </button>${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
+    </button>`;
+  return `<li class="${x.done ? 'got' : ''}">${head}${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
 }
 const remForm = () => `<form class="idea-quick shop-add rem-add" data-rem-form autocomplete="off">
     <input type="text" name="what" placeholder="تذكير جديد، مثل: أعد الكتاب لصاحبه" aria-label="تذكير جديد">
@@ -247,7 +254,7 @@ function viewReminders() {
 function remindPopup(force) {
   // the app's data not loaded yet (app.js comes after this file, and slowly on a first opening): in a moment
   if (typeof S === 'undefined') { setTimeout(() => remindPopup(force), 1000); return; }
-  const act = remActive();
+  const act = remActive().filter((x) => !x.nobox);
   // not over something being written: any open sheet (a task, a project…), a note or a journal entry
   const busy = !!document.querySelector('dialog[open]') || (typeof mstate !== 'undefined' && !!mstate) || (typeof jstate !== 'undefined' && !!jstate);
   if (!act.length || busy) return;
@@ -291,6 +298,7 @@ function openRemEdit(x) {
 function remFill(root, x) {
   const f = (n) => root.querySelector(`[name="${n}"]`);
   const set = (n, v, touch) => { const el = f(n); if (el && v !== undefined && v !== null) { el.value = String(v); if (touch) el.dataset.touched = '1'; } };
+  const bx = f('rbox'); if (bx) bx.checked = !x.nobox;
   if (!remTimed(x)) { remRepShow(root); return; }
   set('day', x.due);
   if (x.pr) {
@@ -315,7 +323,7 @@ function remFill(root, x) {
   remRepShow(root);
 }
 // its alarm's fields, to know whether they were changed
-const remFormSig = (root) => JSON.stringify([...root.querySelectorAll('.rem-time [name], .rem-rep [name]')].map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+const remFormSig = (root) => JSON.stringify([...root.querySelectorAll('.rem-time [name]:not([name="rbox"]), .rem-rep [name]')].map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
 function remEditSave() {
   const x = S.reminders.find((r) => r.id === ldraft.editId);
   if (!x) return true;
@@ -327,8 +335,9 @@ function remEditSave() {
   const when = same ? null : remRead(root);
   if (!same && !when) return false;
   x.text = text; x.updated = Date.now();
+  x.nobox = !(root.querySelector('[name="rbox"]') || { checked: true }).checked;
   if (when) {
-    Object.assign(x, normalizeReminder({ ...x, time: '', pr: null, silent: false, ...when, id: x.id }));
+    Object.assign(x, normalizeReminder({ ...x, time: '', pr: null, silent: false, ...when, nobox: x.nobox, id: x.id }));
     // a new hour rings anew: what it rang or snoozed before goes
     for (const o of [S.fired, S.snoozed]) for (const k of Object.keys(o)) if (k.startsWith(`${REM_PRE}${x.id}|`) || k.startsWith(`${REM_PRE}${x.id}@`)) delete o[k];
   }
