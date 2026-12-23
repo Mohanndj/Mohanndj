@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 296;
+const APP_VERSION = 297;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2051,12 +2051,20 @@ function alarmBody(t, d, off) {
   const left = minutesLeft(t, d);
   return off && left > 0 ? `بعد ${minsWord(left)} | ${when}` : `الآن | ${when}`;
 }
+// v297, his report «التذكير أحيانا ما يظهر أو ما يبقى»: a reminder's alarm is the app's, its window over the screen though
+// the page is in sight (this page's bar was behind any window open in it); the page rings one only if the app did not
+// within REM_GRACE of its time (the app says so at once: native.js «fired»)
+const REM_GRACE = 90000;
+const remByApp = (id) => !!(WaiBridge && WaiBridge.remWindow && remOf(id));
 function ring(t, key, d, off) {
   S.fired[key] = Date.now();
   delete S.snoozed[key];
   save();
   // the Android app rings an alarm out of sight itself, on time and with the app closed too (native.js, v113)
   if (WaiBridge && WaiBridge.alarms && document.visibilityState !== 'visible') return;
+  // a reminder's, in an app that rings them always (v297): one it missed goes to its window over the screen too, not
+  // to this page's bar (behind any window open here)
+  if (remByApp(t.id)) { systemNotify(remNoteTitle(remOf(t.id), t.time), remOf(t.id).text, key, t.id); return; }
   // the alarm ringing now is the one shown (an older one nobody answered waits behind it), with its own five minutes
   const was = alarmQueue.findIndex((a) => a.key === key);
   if (was !== -1) alarmQueue.splice(was, 1);
@@ -2137,7 +2145,7 @@ function checkAlarms() {
   for (const [key, sn] of Object.entries(S.snoozed)) {
     const [id, d, off] = key.split('|'), r = remOf(id), t = r ? remTask(id) : getTask(id);
     if (!t || !d || (r ? r.done : doneOn(t, d))) { delete S.snoozed[key]; pruned = true; continue; }
-    if (now >= sn) ring(t, key, d, Number(off) || 0);
+    if (now >= sn + (r && remByApp(id) ? REM_GRACE : 0)) ring(t, key, d, Number(off) || 0);
   }
   if (pruned) save();
   for (const t of S.tasks) {
@@ -2167,7 +2175,7 @@ function checkAlarms() {
       if (!remDayOk(r, d)) continue;
       for (const tm of remTimesOn(r, d)) {
         const key = remKey(r, d, tm), fireAt = parse(d).getTime() + minutesOf(tm) * 60000;
-        if (S.snoozed[key] || S.fired[key] || now < fireAt) continue;
+        if (S.snoozed[key] || S.fired[key] || now < fireAt + (remByApp(REM_PRE + r.id) ? REM_GRACE : 0)) continue;
         if (now - fireAt > MISSED_WINDOW_MIN * 60000) { S.fired[key] = now; save(); continue; }
         ring(remTask(remSlotId(r, tm)), key, d, 0);
       }

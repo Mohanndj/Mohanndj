@@ -86,12 +86,13 @@ const WaiBridge = (() => {
     const now = Date.now(), d0 = today(), out = [];
     for (const [key, sn] of Object.entries(S.snoozed || {})) {
       const [id, d] = key.split('|'), r = remOf(id), t = r ? remTask(id) : getTask(id);
-      if (t && d && sn > now && !(r ? r.done : doneOn(t, d))) out.push(alarmItem(t, key, d, sn));
+      // (v297: a reminder's of the last minute too, not yet rung: a save just before its time leaves it to the app)
+      if (t && d && sn > now - (r && remByApp(id) ? 60000 : 0) && !(r ? r.done : doneOn(t, d))) out.push(alarmItem(t, key, d, sn));
     }
     // the reminders with a day and an hour (v119): rung by the phone's alarm clock too, their whole text in the
     // notification; those that repeat, their times of the coming two weeks (or the next one, when further)
     for (const r of S.reminders) {
-      for (const x of remSlots(r, now + 1)) if (!S.snoozed[x.key] && !S.fired[x.key]) out.push(alarmItem(remTask(remSlotId(r, x.tm)), x.key, x.d, x.at));
+      for (const x of remSlots(r, remByApp(REM_PRE + r.id) ? now - 60000 : now + 1)) if (!S.snoozed[x.key] && !S.fired[x.key]) out.push(alarmItem(remTask(remSlotId(r, x.tm)), x.key, x.d, x.at));
     }
     for (const t of S.tasks) {
       if (!t.alarms || !t.alarms.length || !hasTime(t)) continue;
@@ -206,6 +207,8 @@ const WaiBridge = (() => {
   return {
     version: () => N.version(),
     alarms: has('setAlarms'), // the app rings the alarms out of sight (app.js ring())
+    // v297: and a reminder's always, its window over the screen (app.js ring()); only where its notification may show
+    get remWindow() { return has('remWindow') && has('notifPermission') && N.notifPermission() === 'granted'; },
     // the app speaks to the page
     _ev(m) {
       if (!m || typeof m !== 'object') return;

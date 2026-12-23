@@ -24,8 +24,9 @@ public class AlarmReceiver extends BroadcastReceiver {
                 case Alarms.FIRE: {
                     String key = in.getStringExtra("key");
                     if (key == null) return;
-                    // the page in sight rings it itself, as in the browser (with its own sheet and «تمت»)
-                    if (MainActivity.visible) return;
+                    // the page in sight rings a task's itself, as in the browser (with its own sheet and «تمت»); a
+                    // reminder's always here (v297, his report «التذكير أحيانا ما يظهر أو ما يبقى»): its window over everything
+                    if (MainActivity.visible && !Notifs.isRem(key)) return;
                     JSONObject a = Alarms.take(c, key);
                     if (a == null) return;
                     JSONObject cfg = Store.alarms(c);

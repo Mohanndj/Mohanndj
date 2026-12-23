@@ -769,6 +769,13 @@ public class MainActivity extends Activity {
             });
         }
 
+        // v297: a reminder's alarm is always rung here, its window over the screen, the page in sight too (it was the
+        // page's own bar there, behind any window open in it): the page asks this before leaving them to the app
+        @JavascriptInterface
+        public boolean remWindow() {
+            return true;
+        }
+
         // v124: may a reminder's alarm come up over whatever is open («ok»), or not yet given («denied»)?
         @JavascriptInterface
         public String overlayState() {

@@ -130,7 +130,8 @@ final class Notifs {
     // by the app itself when the alarm rings, over whatever is open (the phone lets an app start a window from the
     // background only when it may show itself over other apps; without that, the notification and its full screen)
     static void popUp(Context c, String tag, JSONObject extra, String snooze) {
-        if (!overApps(c)) return;
+        // (v297: the app on screen needs no such permission to show its own window)
+        if (!overApps(c) && !MainActivity.visible) return;
         try {
             c.startActivity(screenIntent(c, tag, extra, snooze));
         } catch (Exception ignored) {
@@ -158,7 +159,7 @@ final class Notifs {
         boolean alarm = data.has("key") && data.has("id");
         boolean remSilent = alarm && isRem(tag) && n.optBoolean("silent");
         Notification.Builder b = base(c, remSilent ? CH_ALARM_SILENT : quiet ? CH_QUIET : CH_GENERAL, title, body)
-                .setOnlyAlertOnce(!n.optBoolean("renotify")).setAutoCancel(!timer && !tag.equals("pin"));
+                .setOnlyAlertOnce(!n.optBoolean("renotify")).setAutoCancel(!timer && !tag.equals("pin") && !(alarm && isRem(tag)));
         if (timer) b.setOngoing(true).setCategory(Notification.CATEGORY_PROGRESS);
         // v122: the pinned one stays: «مسح الكل» leaves it (ongoing), and swiped away (Android 14 lets a finger take an
         // ongoing one) it is shown again at once (repostPin); it goes only when its setting is turned off
@@ -206,7 +207,8 @@ final class Notifs {
         } catch (Exception ignored) {
         }
         Notification.Builder b = base(c, channel, title, body).setCategory(Notification.CATEGORY_ALARM)
-                .setAutoCancel(true).setOnlyAlertOnce(late).setWhen(a.optLong("at", System.currentTimeMillis()))
+                // v297: a reminder's stays when tapped (its tap opens its window, which goes with the notification)
+                .setAutoCancel(!rem).setOnlyAlertOnce(late).setWhen(a.optLong("at", System.currentTimeMillis()))
                 .setDeleteIntent(action(c, DEL, key, "dismiss", extra));
         Icon ic = Icon.createWithResource(c, R.drawable.ic_stat);
         // a reminder's (v123, the owner's request): «قرأت النص» and «غفوة»
