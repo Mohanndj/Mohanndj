@@ -1427,6 +1427,11 @@ input.has-mic, textarea.has-mic { padding-left: 50px; }
 span.rem-clock { display: contents; }
 .rem-pray { display: flex; gap: 6px; flex: 1 1 100%; }
 .rem-pray select { flex: 1 1 0; min-width: 0; }
+.rem-prs { gap: 6px; }
+.rem-prs .chip { cursor: pointer; position: relative; padding: 6px 14px; }
+.rem-prs .chip input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.rem-prs .chip:has(input:checked) { border-color: var(--accent); color: var(--accent); font-weight: 700; background: var(--accent-soft); }
+.rem-prs .chip:has(input:focus-visible) { outline: 2px solid var(--accent); }
 .rem-sil { flex-basis: 100%; display: flex; align-items: center; gap: 6px; }
 .rem-rep { flex-basis: 100%; font-size: .85rem; }
 .rem-rep summary { cursor: pointer; color: var(--accent); padding: 4px 0; }

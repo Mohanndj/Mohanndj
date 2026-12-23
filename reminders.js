@@ -9,7 +9,24 @@ const remUi = { armed: '' };
 function normalizeReminder(x) {
   const times = [...new Set((Array.isArray(x.times) && x.times.length ? x.times : x.time ? [x.time] : []).filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
   return { id: x.id || uid(), text: String(x.text || ''), html: String(x.html || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep),
-    silent: !!x.silent, nobox: !!x.nobox, pr: x.pr && Prayer.NAMES[x.pr.name] ? { name: x.pr.name, off: Math.round(Number(x.pr.off)) || 0 } : null };
+    silent: !!x.silent, nobox: !!x.nobox, pr: remPrNorm(x.pr) };
+}
+// v299, his request «أضف القدرة على إضافة بعض الصلوات أو كلها»: one reminder by several prayers (`names`, in the day's
+// order; `name` the first of them, as older versions read it), the same before/after for each
+const REM_PRAYS = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'], REM_FIVE = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+function remPrNorm(p) {
+  if (!p) return null;
+  const want = Array.isArray(p.names) && p.names.length ? p.names : [p.name];
+  const names = REM_PRAYS.filter((k) => want.includes(k));
+  return names.length ? { name: names[0], names, off: Math.round(Number(p.off)) || 0 } : null;
+}
+// «بعد الفجر والظهر بـ ١٠ دقائق», «مع الصلوات الخمس»
+function remPrText(p) {
+  const ns = p.names || [p.name];
+  const list = REM_FIVE.every((k) => ns.includes(k)) && ns.length === 5 ? 'الصلوات الخمس' : ns.map((k) => Prayer.NAMES[k]).join(' و');
+  if (!p.off) return `مع ${list}`;
+  const w = minsWord(Math.abs(p.off));
+  return `${p.off < 0 ? 'قبل' : 'بعد'} ${list} ${/^\d/.test(w) ? 'بـ ' + w : 'ب' + w}`;
 }
 // a reminder with a day and an hour (v119, the owner's request: «منبهات أكتب فيها ما أشاء فتظهر لي بالمكتوب خارج التطبيق إن
 // حان وقتها»): an alarm that rings as a task's does (its tone, five minutes, with the app closed in the Android app),
@@ -74,7 +91,7 @@ function remDayOk(r, d) {
 const remHM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 function remTimesOn(r, d) {
   let ts = r.times;
-  if (r.pr) { const pt = prayerTimes(d), m = pt && pt[r.pr.name] != null ? pt[r.pr.name] + r.pr.off : null; ts = m != null && m >= 0 && m < 1440 ? [remHM(m)] : []; }
+  if (r.pr) { const pt = prayerTimes(d); ts = pt ? [...new Set((r.pr.names || [r.pr.name]).map((k) => (pt[k] != null ? pt[k] + r.pr.off : null)).filter((m) => m != null && m >= 0 && m < 1440).map(remHM))].sort() : []; }
   else if (r.rep && r.rep.u === 'h' && ts.length) { ts = []; for (let m = minutesOf(r.times[0]); m <= minutesOf(r.rep.to) && m < 1440; m += r.rep.iv) ts.push(remHM(m)); }
   return r.rep && r.rep.untilT && d === r.rep.until ? ts.filter((t) => t <= r.rep.untilT) : ts;
 }
@@ -96,7 +113,7 @@ const remNext = (r) => remSlots(r, Date.now(), 0, 1)[0] || null;
 const remWhenOf = (x) => `${dueLabel(x.d)} | ${fmtMin(minutesOf(x.tm))}`;
 // its repetition in words: «كل أسبوعين: الأحد، الخميس | الأوقات: … | حتى …»
 function remRepText(r) {
-  const p = r.rep, pr = r.pr ? prayerPhrase({ name: r.pr.name, offset: r.pr.off }) : '';
+  const p = r.rep, pr = r.pr ? remPrText(r.pr) : '';
   if (p && p.u === 'h') {
     const h = Math.floor(p.iv / 60), mi = p.iv % 60;
     const every = [h ? plural(h, 'ساعة', 'ساعتين', 'ساعات', 'ساعة') : '', mi ? plural(mi, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة') : ''].filter(Boolean).join(' و');
@@ -131,7 +148,8 @@ const remTimeHTML = () => `<div class="rem-time"><span>منبه (اختياري)
     <div class="rem-mode" role="group" aria-label="وقته"><label class="chip"><input type="radio" name="rmode" value="c" checked><span>ساعة محددة</span></label><label class="chip"><input type="radio" name="rmode" value="p"><span>بالصلاة</span></label></div>
     <input type="date" name="day" aria-label="يوم المنبه">
     <span class="rem-clock"><input type="time" name="at" aria-label="ساعة المنبه"></span>
-    <span class="rem-pray" hidden><select name="prel" aria-label="قبل أو بعد"><option value="before">قبل</option><option value="at">مع أذان</option><option value="after" selected>بعد</option></select><select name="prn" aria-label="الصلاة">${['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'].map((k) => `<option value="${k}">${Prayer.NAMES[k]}</option>`).join('')}</select><select name="prm" aria-label="بكم دقيقة">${[5, 10, 15, 20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}"${m === 10 ? ' selected' : ''}>بـ ${minsWord(m)}</option>`).join('')}</select></span>
+    <div class="chips wrap rem-prs rem-pray" role="group" aria-label="الصلوات" hidden><label class="chip"><input type="checkbox" name="prall"><span>كلها</span></label>${REM_PRAYS.map((k) => `<label class="chip"><input type="checkbox" name="prn" value="${k}"${k === 'fajr' ? ' checked' : ''}><span>${Prayer.NAMES[k]}</span></label>`).join('')}</div>
+    <span class="rem-pray" hidden><select name="prel" aria-label="قبل أو بعد"><option value="before">قبل</option><option value="at">مع أذان</option><option value="after" selected>بعد</option></select><select name="prm" aria-label="بكم دقيقة">${[5, 10, 15, 20, 30, 45, 60, 90, 120].map((m) => `<option value="${m}"${m === 10 ? ' selected' : ''}>بـ ${minsWord(m)}</option>`).join('')}</select></span>
     <div class="rem-more rem-clock"></div><button type="button" class="ghost sm rem-clock" data-action="rem-addtime">＋ ساعة أخرى في اليوم نفسه</button>
     <label class="chip rem-sil"><input type="checkbox" name="rsil"><span>🔕 بلا صوت (تظهر نافذته فقط)</span></label>
     <label class="chip rem-sil"><input type="checkbox" name="rbox" checked><span>☑ بمربع شطب (ويظهر في نافذة «تذكيراتك»)</span></label></div>
@@ -162,7 +180,8 @@ function remRepShow(root) {
   for (const el of root.querySelectorAll('.rem-clock')) el.hidden = pray;
   // repeated by hours: one starting hour, so «＋ ساعة أخرى» and the hours added go (v289)
   for (const el of root.querySelectorAll('.rem-more, [data-action="rem-addtime"]')) if (u === 'h') el.hidden = true;
-  const pe = root.querySelector('.rem-pray'); if (pe) pe.hidden = !pray;
+  for (const pe of root.querySelectorAll('.rem-pray')) pe.hidden = !pray;
+  remPrAll(root);
   const pm = root.querySelector('[name="prm"]'); if (pm) pm.hidden = v('prel') === 'at';
   const sum = root.querySelector('.rem-rep summary');
   if (sum) sum.textContent = u ? `التكرار: ${REM_UNITS[u]}` : 'التكرار';
@@ -179,7 +198,9 @@ function remRead(root) {
   // v292: without a box, it is only shown (no ticking, not in the «تذكيراتك» sheet)
   const nobox = !(root.querySelector('[name="rbox"]') || { checked: true }).checked;
   const pray = (root.querySelector('[name="rmode"]:checked') || {}).value === 'p';
-  const pr = pray ? { name: v('prn'), off: v('prel') === 'at' ? 0 : (v('prel') === 'before' ? -1 : 1) * Number(v('prm')) } : null;
+  const prs = [...root.querySelectorAll('[name="prn"]:checked')].map((x) => x.value);
+  if (pray && !prs.length) { toast('اختر صلاة واحدة على الأقل.'); return null; }
+  const pr = pray ? remPrNorm({ names: prs, off: v('prel') === 'at' ? 0 : (v('prel') === 'before' ? -1 : 1) * Number(v('prm')) }) : null;
   const day = v('day'), u = v('ru');
   // by hours: its one starting hour alone, the other hours are hidden then (v289)
   const times = pray ? [] : [...new Set([v('at'), ...(u === 'h' ? [] : [...root.querySelectorAll('[name="atx"]')].map((x) => x.value))].filter(Boolean))].sort();
@@ -336,7 +357,8 @@ function remFill(root, x) {
   set('day', x.due);
   if (x.pr) {
     root.querySelector('[name="rmode"][value="p"]').checked = true;
-    set('prn', x.pr.name); set('prel', x.pr.off ? (x.pr.off < 0 ? 'before' : 'after') : 'at');
+    for (const c of root.querySelectorAll('[name="prn"]')) c.checked = (x.pr.names || [x.pr.name]).includes(c.value);
+    set('prel', x.pr.off ? (x.pr.off < 0 ? 'before' : 'after') : 'at');
     const m = Math.abs(x.pr.off);
     if (m) { const sel = f('prm'); if (![...sel.options].some((o) => Number(o.value) === m)) sel.insertAdjacentHTML('beforeend', `<option value="${m}">بـ ${minsWord(m)}</option>`); sel.value = String(m); }
   } else {
@@ -494,4 +516,12 @@ document.addEventListener('change', (e) => {
   if (['rmd', 'rwd', 'rnth', 'rd'].includes(e.target.name)) e.target.dataset.touched = '1';
   remRepShow(root);
 });
+// «كلها»: the five prayers (the sunrise apart); it is ticked while they all are
+function remPrAll(root) { const all = root.querySelector('[name="prall"]'); if (all) all.checked = REM_FIVE.every((k) => (root.querySelector(`[name="prn"][value="${k}"]`) || {}).checked); }
+document.addEventListener('change', (e) => {
+  const g = e.target.closest('.rem-prs');
+  if (!g) return;
+  if (e.target.name === 'prall') for (const c of g.querySelectorAll('[name="prn"]')) { if (REM_FIVE.includes(c.value)) c.checked = e.target.checked; }
+  remPrAll(g);
+}, true);
 document.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('.rem-rep') && e.target.open) remRepShow(e.target.closest('[data-rem-form], #libForm') || e.target); }, true);
