@@ -97,45 +97,26 @@ final class YtPanel {
         setState(FULL);
     }
 
-    /** v293: the bubble «ارجع إلى» on the app's page: the last video he watched, opened again (YouTube itself then
-     *  starts it from its kept place, yt_keep.js). */
-    void openLast() {
-        String u = act.getSharedPreferences("yt", 0).getString("lu", null);
-        if (u == null) { open(); return; }
-        if (web == null) build(u);
-        else if (!u.equals(web.getUrl())) web.loadUrl(u);
-        setState(FULL);
+    /** v294 (the owner: «فقاعة للكتاب، وفقاعة للمكتوب، وفقاعة لمقطع اليوتيوب وهو شغال فأتنقل بينها»): the page's
+     *  ▶ bubble, shown while a video plays behind it (ICON), in place of the floating ▶; a tap shows YouTube again. */
+    void showAgain() {
+        if (web != null && state == ICON) setState(FULL);
     }
 
-    /** v293: the last video watched {u, t}, and whether YouTube is open now, for the page's bubble. */
-    String last() {
-        android.content.SharedPreferences p = act.getSharedPreferences("yt", 0);
-        String u = p.getString("lu", null);
-        if (u == null) return "null";
+    /** v294: for the page's bubble: {t, icon} (the video's name, and whether it plays behind the app's page). */
+    String now() {
+        if (web == null || state != ICON) return "null";
+        String t = web.getTitle();
+        t = t == null ? "" : t.replaceFirst("\\s*-\\s*YouTube\\s*$", "").trim();
+        if (t.startsWith("http") || t.contains("youtube.com")) t = "";
         try {
-            return new org.json.JSONObject().put("u", u).put("t", p.getString("lt", "")).put("open", web != null).toString();
+            return new org.json.JSONObject().put("t", t).put("icon", true).toString();
         } catch (Exception e) {
             return "null";
         }
     }
 
-    // v293: each second, the video open now kept as the last one (its address and its name without « - YouTube»)
-    private void keepLast() {
-        String u = web.getUrl();
-        if (u == null || !u.contains("/watch") || !u.contains("v=")) return;
-        android.content.SharedPreferences p = act.getSharedPreferences("yt", 0);
-        String t = web.getTitle();
-        t = t == null ? "" : t.replaceFirst("\\s*-\\s*YouTube\\s*$", "").trim();
-        if (t.startsWith("http") || t.contains("youtube.com")) t = ""; // (the address while its name has not come yet)
-        if (u.equals(p.getString("lu", null)) && (t.isEmpty() || t.equals(p.getString("lt", "")))) return;
-        p.edit().putString("lu", u).putString("lt", t.isEmpty() && u.equals(p.getString("lu", null)) ? p.getString("lt", "") : t).apply();
-    }
-
     private void build() {
-        build(HOME);
-    }
-
-    private void build(String first) {
         // the ads out (v152), then what draws him in (v153), then each video's place and his list (v160)
         script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_calm) + "\n" + raw(R.raw.yt_keep);
         box = new FrameLayout(act);
@@ -154,7 +135,7 @@ final class YtPanel {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // (signing in to his account goes through Google)
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
-        web.loadUrl(first);
+        web.loadUrl(HOME);
         poll();
     }
 
@@ -164,7 +145,6 @@ final class YtPanel {
     private void poll() {
         if (web == null) return;
         final WebView w = web;
-        try { keepLast(); } catch (Exception e) { Log.w(TAG, "last " + e); }
         web.evaluateJavascript("(function(){try{var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended&&v.currentTime>0)}catch(e){return false}})()",
                 r -> {
                     if (web != w) return; // (an answer from a YouTube closed since)
@@ -210,7 +190,7 @@ final class YtPanel {
     // when nothing plays) and over the app's page (▶: a tap shows YouTube again); in the place he leaves it, a long press
     // stopping YouTube; none over a video on the whole screen
     private void iconFor() {
-        icon(full == null && (state == ICON || state == FULL));
+        icon(full == null && state == FULL); // (v294: behind the app's page, its ▶ is the page's own bubble)
     }
 
     private void iconLook() {

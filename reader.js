@@ -547,6 +547,7 @@ async function rdOpen(id, at) {
   rdMenu(false); rdFPanel(false); rdPenBar(false);
   for (const btn of document.querySelectorAll('#rdView [data-rd="ask"]')) btn.setAttribute('aria-pressed', 'false');
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
+  backBub(); // (v294) the other bubbles, inside the reader
   try {
     const lib = await rdLib();
     const data = new Uint8Array(await f.blob.arrayBuffer());

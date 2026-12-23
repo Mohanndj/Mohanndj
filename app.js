@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 293;
+const APP_VERSION = 294;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1156,8 +1156,12 @@ function render() {
 // وأوقفها بضغطة مطوّلة»: leaving the reader or the «مؤلفاتي» editor leaves a round bubble on every page that opens it
 // again where he was (the book at its page, the chapter); it is dragged by the finger and stays where it is put, and a
 // long press hides it. Kept on this device alone: {k: 'rd'|'wr', id, ch, t}
-// v293: a bubble for each he left: the book read (rd), the writing (wr), YouTube's last video (yt, in the Android app)
-const BUB_KEY = 'mahami-bubble', BUB_POS = 'mahami-bubpos', BUB_YTOFF = 'mahami-bubytoff';
+// v293: a bubble for each he left: the book read (rd), the writing (wr)
+// v294 (his words: «أنا أقصد فقاعة للكتاب، وفقاعة للمكتوب، وفقاعة لمقطع اليوتيوب وهو شغال فأتنقل بينها»): the bubbles
+// stay inside the reader and the editor too (all but the one open), a tap going straight from one to the other; and
+// YouTube's ▶ is a bubble among them while a video plays behind the app's page (the Android app), in place of its
+// floating ▶: a tap shows it, a long press stops it
+const BUB_KEY = 'mahami-bubble', BUB_POS = 'mahami-bubpos';
 function bubAll() {
   let o = null;
   try { o = JSON.parse(localStorage.getItem(BUB_KEY) || 'null'); } catch {}
@@ -1166,40 +1170,40 @@ function bubAll() {
 }
 function bubSet(x) { try { const o = bubAll(); if (x) o[x.k] = x; localStorage.setItem(BUB_KEY, JSON.stringify(o)); } catch {} }
 function bubDrop(k) { try { const o = bubAll(); delete o[k]; localStorage.setItem(BUB_KEY, JSON.stringify(o)); } catch {} }
-// YouTube's last video, as the app keeps it ({u, t}), and whether YouTube is open now
+// the video playing behind the app's page now ({t}), or null
 function bubYt() {
   const N = window.WaiNative;
-  if (!N || typeof N.ytLast !== 'function') return null;
+  if (!N || typeof N.ytNow !== 'function') return null;
   let y = null;
-  try { y = JSON.parse(N.ytLast() || 'null'); } catch {}
-  if (!y || !y.u || y.open) return null;
-  if (localStorage.getItem(BUB_YTOFF) === y.u) return null;
-  return y;
+  try { y = JSON.parse(N.ytNow() || 'null'); } catch {}
+  return y && y.icon ? y : null;
 }
+function bubOpen() { return typeof rdState !== 'undefined' && rdState ? 'rd' : typeof wrState !== 'undefined' && wrState ? 'wr' : ''; }
 function bubList() {
-  const o = bubAll(), out = [];
-  if (o.rd) {
+  const o = bubAll(), out = [], now = bubOpen();
+  if (o.rd && now !== 'rd') {
     const b = typeof getBook === 'function' ? getBook(o.rd.id) : null;
     if (!b) bubDrop('rd');
     else out.push({ k: 'rd', ico: '📖', t: b.title, pg: b.rdAt ? ` ص ${b.rdAt}` : '' });
   }
-  if (o.wr) out.push({ k: 'wr', ico: '✍️', t: o.wr.t || '', pg: '' });
+  if (o.wr && now !== 'wr') out.push({ k: 'wr', ico: '✍️', t: o.wr.t || '', pg: '' });
   const y = bubYt();
-  if (y) out.push({ k: 'yt', ico: '▶', t: y.t || 'يوتيوب', pg: '', u: y.u });
+  if (y) out.push({ k: 'yt', ico: '▶', t: y.t || 'يوتيوب', pg: '' });
   return out;
 }
 function backBub() {
   let el = $('backBub');
-  const busy = (typeof rdState !== 'undefined' && rdState) || (typeof wrState !== 'undefined' && wrState);
-  const list = busy ? [] : bubList();
+  const list = bubList();
   if (!list.length) { if (el) el.hidden = true; return; }
   if (el && el.dataset.drag) return; // (a finger on it)
   if (!el) {
     el = document.createElement('div');
     el.id = 'backBub';
-    document.body.appendChild(el);
     addEventListener('resize', () => { if (!el.hidden) bubPlace(el); });
   }
+  // inside the reader or the editor (shown over the page in the top layer), else on the page
+  const now = bubOpen(), host = (now === 'rd' && $('rdView') && $('rdView').open && $('rdView')) || (now === 'wr' && $('wrEditor') && $('wrEditor').open && $('wrEditor')) || document.body;
+  if (el.parentNode !== host) host.appendChild(el);
   const sig = list.map((x) => `${x.k}|${x.t}|${x.pg}`).join('\n');
   if (el.dataset.sig !== sig) {
     el.dataset.sig = sig;
@@ -1210,9 +1214,9 @@ function backBub() {
       it.dataset.k = x.k;
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'bub-btn'; btn.textContent = x.ico;
-      btn.setAttribute('aria-label', `ارجع إلى «${x.t}»، واضغط مطوّلاً لتخفيها`);
+      btn.setAttribute('aria-label', x.k === 'yt' ? `«${x.t}» يعمل: اضغط لتفتحه، واضغط مطوّلاً لتوقفه` : `انتقل إلى «${x.t}»، واضغط مطوّلاً لتخفيها`);
       const tip = document.createElement('span');
-      tip.className = 'bub-tip'; tip.textContent = `ارجع إلى «${x.t}»${x.pg}`;
+      tip.className = 'bub-tip'; tip.textContent = x.k === 'yt' ? `▶ ${x.t}` : `«${x.t}»${x.pg}`;
       it.append(btn, tip);
       el.appendChild(it);
       bubWire(el, btn, x.k);
@@ -1240,7 +1244,8 @@ function bubWire(el, btn, k) {
     st.timer = setTimeout(() => {
       if (!st || st.moved) return;
       st.held = true; delete el.dataset.drag;
-      if (k === 'yt') { const y = bubYt(); if (y) try { localStorage.setItem(BUB_YTOFF, y.u); } catch {} } else bubDrop(k);
+      if (k === 'yt') { const N = window.WaiNative; if (N && typeof N.ytClose === 'function') N.ytClose(); haptic(); toast('أوقفت يوتيوب'); el.dataset.sig = ''; setTimeout(backBub, 300); return; }
+      bubDrop(k);
       haptic(); toast('أُخفيت الفقاعة'); backBub();
     }, 600);
     try { btn.setPointerCapture(e.pointerId); } catch {}
@@ -1267,6 +1272,9 @@ async function bubGo(k) {
   if (k === 'yt') { const N = window.WaiNative; if (N && typeof N.ytResume === 'function') N.ytResume(); return; }
   const x = bubAll()[k];
   if (!x) return;
+  // (v294) from the reader to the writing, or back: the one open closed first (its own bubble then kept)
+  if (typeof rdState !== 'undefined' && rdState) rdClose();
+  if (typeof wrState !== 'undefined' && wrState) wrClose();
   if (k === 'rd') { rdOpen(x.id); return; }
   const list = wrUi.list || await WBooks.all().catch(() => []);
   const w = list.find((b) => b.id === x.id);
@@ -1278,8 +1286,8 @@ async function bubGo(k) {
   render();
   wrEdit(w, ch);
 }
-// YouTube closes without the page being drawn again: its bubble comes when it closes, and goes when it opens
-setInterval(() => { if (window.WaiNative && typeof window.WaiNative.ytLast === 'function' && document.visibilityState === 'visible') backBub(); }, 2000);
+// (the app tells the page when YouTube goes behind it or comes back; this, in case a word is missed)
+setInterval(() => { if (window.WaiNative && typeof window.WaiNative.ytNow === 'function' && document.visibilityState === 'visible') backBub(); }, 3000);
 
 // a descriptive line whose pieces are joined by « | » shows each piece in its own small box,
 // so the eye tells them apart at once (one text never runs into another)

@@ -233,6 +233,8 @@ public class MainActivity extends Activity {
         if (whole) web.onPause();
         else if (resumed) web.onResume();
         visible = resumed && !whole;
+        // (v294) its ▶ bubble on the page comes or goes now
+        web.evaluateJavascript("window.backBub&&backBub()", null);
     }
 
     // back: the page's own steps (it closes what is open, then goes to «اليوم»); with none left, the app goes to
@@ -781,17 +783,28 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> yt.open());
         }
 
-        // v293: the page's bubble for YouTube: the last video watched (JSON {u, t, open}), and opening it again
+        // v294: the page's ▶ bubble while a video plays behind the app's page (JSON {t, icon}); a tap shows it, a long
+        // press stops it (as the floating ▶ did)
         @JavascriptInterface
-        public String ytLast() {
+        public String ytNow() {
             if (!allowed()) return "null";
-            return yt.last(); // (its prefs read here; «open» a plain field)
+            final String[] r = { "null" };
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            runOnUiThread(() -> { try { r[0] = yt.now(); } finally { done.countDown(); } });
+            try { done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException e) {}
+            return r[0];
         }
 
         @JavascriptInterface
         public void ytResume() {
             if (!allowed()) return;
-            runOnUiThread(() -> yt.openLast());
+            runOnUiThread(() -> yt.showAgain());
+        }
+
+        @JavascriptInterface
+        public void ytClose() {
+            if (!allowed()) return;
+            runOnUiThread(() -> yt.close());
         }
 
         // v166: «تويتر» in «المزيد»: Twitter over the app's page in a WebView of its own (XPanel), no bridge there

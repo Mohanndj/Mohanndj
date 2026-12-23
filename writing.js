@@ -1240,6 +1240,7 @@ function wrEdit(b, chId, find) {
   if (typeof wrIdeaLight === 'function') wrIdeaLight(); // (v181) the yellow light of the book's ideas
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   d.classList.toggle('wr-focus', wrFocusOn());
+  backBub(); // (v294) the other bubbles, inside the editor
   wrSetTheme(wrThemeOf());
   wrSetSheet(wrSheetOf());
   wrPopsClose();
