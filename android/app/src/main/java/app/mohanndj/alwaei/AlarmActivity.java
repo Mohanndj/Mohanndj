@@ -153,6 +153,8 @@ public class AlarmActivity extends Activity {
         if (locked) {
             EditText pin = new EditText(this);
             pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            pin.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            getWindow().getDecorView().setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
             pin.setGravity(Gravity.CENTER);
             pin.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
             pin.setLetterSpacing(0.3f);

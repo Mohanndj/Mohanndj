@@ -380,7 +380,7 @@ function remPinHTML() {
     ${on ? `<p class="note-text">موضوع: لا يظهر نص أي تذكير على الشاشة إلا به.</p>
       <div class="btn-row"><button type="button" class="ghost" data-action="rem-pin-edit">غيّره</button><button type="button" class="ghost${remUi.pinDel ? ' danger' : ''}" data-action="rem-pin-del">${remUi.pinDel ? 'متأكد؟' : 'أزله'}</button></div>`
     : `<p class="note-text">إذا وضعته لا يظهر نص أي تذكير على الشاشة إلا به. أربعة أرقام فأكثر، في هذا الجوال وحده.</p>
-      <div class="btn-row" style="flex-wrap:nowrap"><input type="password" id="remPinIn" inputmode="numeric" autocomplete="off" aria-label="الرقم السري" style="flex:1;min-width:0"><button type="button" class="primary" data-action="rem-pin-save">احفظه</button></div>`}
+      <div class="btn-row" style="flex-wrap:nowrap"><input type="text" id="remPinIn" class="pin-dots" inputmode="numeric" autocomplete="off" data-novoice aria-label="الرقم السري" style="flex:1;min-width:0"><button type="button" class="primary" data-action="rem-pin-save">احفظه</button></div>`}
   </section>`;
 }
 

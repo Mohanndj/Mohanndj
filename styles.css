@@ -277,6 +277,7 @@ textarea { resize: vertical; line-height: 1.6; }
 .alarm-text span { font-size: 1.1rem; font-weight: 700; overflow-wrap: anywhere; }
 #alarmPin { justify-self: start; width: 9em; letter-spacing: .4em; text-align: center; font-size: 1.1rem; background: var(--bg); color: var(--fg); border-radius: 10px; }
 #alarmPin[hidden] { display: none; }
+.pin-dots { -webkit-text-security: disc; text-security: disc; }
 .alarm-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .alarm-actions button:not(.primary) { background: color-mix(in srgb, var(--bg) 15%, transparent); color: var(--bg); }
 .toast { background: var(--fg); color: var(--bg); border-radius: 12px; padding: 12px 16px; text-align: center; font-size: .92rem; }
