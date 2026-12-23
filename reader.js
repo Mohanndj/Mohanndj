@@ -32,7 +32,7 @@ const RdFiles = (() => {
     put: (f) => tx('readwrite', (s) => s.put(f)),
     del: (id) => tx('readwrite', (s) => s.delete(id)),
     // every file's book and size (v221, «المكتبة»); the files themselves are not read
-    list: () => tx('readonly', (s) => s.getAll()).then((a) => (a || []).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at, cov: f.cov || '', n: f.n || 0 }))),
+    list: () => tx('readonly', (s) => s.getAll()).then((a) => (a || []).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at, cov: f.cov || '', cw: f.cw || 0, n: f.n || 0 }))),
     // (v290) the picture of its first page and its number of pages, kept with the file (one PDF read per file per device)
     patch: async (id, o) => { const f = await tx('readonly', (s) => s.get(id)); if (f) await tx('readwrite', (s) => s.put({ ...f, ...o })); },
     forget: () => { if (dbp) dbp.then((d) => d.close()).catch(() => {}); dbp = null; },
@@ -231,7 +231,7 @@ const lbCover = (b, f, big = true) => (f.cov ? `<img class="lb-cov${big ? '' : '
 function lbRecentHTML(books) {
   const r = books.filter(({ b }) => b.rdSeen).sort((x, y) => y.b.rdSeen - x.b.rdSeen).slice(0, 3);
   if (!r.length) return '';
-  return `<p class="lb-lbl">آخر ما فتحت</p><div class="lb-recent">${r.map(({ b, f }) => `<button type="button" class="lb-rc" data-rd="open" data-v="${b.id}">${lbCover(b, f, false)}<span class="lb-txt"><b>${esc(b.title)}</b><small>${b.rdAt ? `توقفت عند ${rdPageLabel(b, b.rdAt)}` : 'لم تبدأه هنا'}</small></span></button>`).join('')}</div>`;
+  return `<p class="lb-lbl">آخر ما فتحت</p><div class="lb-recent">${r.map(({ b, f }) => `<button type="button" class="lb-rc" data-rd="open" data-v="${b.id}">${lbCover(b, f, false)}<span class="lb-txt"><b>${esc(b.title)}</b></span></button>`).join('')}</div>`;
 }
 function lbShelvesHTML(books) {
   const sh = lbShelves();
@@ -293,22 +293,23 @@ document.addEventListener('click', (e) => {
 });
 // the first page of each file, drawn once on this device (in the background, one file at a time) with its number of pages
 let lbCovBusy = false;
+const LB_COV_W = 360; // (v296) his ask «أن تظهر صور الكتب في المكتبة بشكل أكبر»: wide enough for the bigger cover on a phone
 async function lbCovers() {
   if (lbCovBusy || !rdShelf) return;
-  const f = rdShelf.find((x) => getBook(x.id) && !x.cov && !x.covFail);
+  const f = rdShelf.find((x) => getBook(x.id) && (!x.cov || x.cw < LB_COV_W) && !x.covFail); // (v296) covers drawn at 160 are drawn again, sharper
   if (!f) return;
   lbCovBusy = true;
   try {
     const rec = await RdFiles.get(f.id);
     const lib = await rdLib();
     const doc = await lib.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()), cMapUrl: './vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: './vendor/pdfjs/standard_fonts/', isEvalSupported: false }).promise;
-    const pg = await doc.getPage(1), vp0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 160 / vp0.width });
+    const pg = await doc.getPage(1), vp0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: LB_COV_W / vp0.width });
     const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
     const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
     await pg.render({ canvasContext: cx, viewport: vp }).promise;
-    f.cov = cv.toDataURL('image/jpeg', 0.7); f.n = doc.numPages;
+    f.cov = cv.toDataURL('image/jpeg', 0.7); f.cw = LB_COV_W; f.n = doc.numPages;
     doc.destroy();
-    await RdFiles.patch(f.id, { cov: f.cov, n: f.n });
+    await RdFiles.patch(f.id, { cov: f.cov, cw: f.cw, n: f.n });
   } catch { f.covFail = true; }
   lbCovBusy = false;
   if (ui.tab === 'library' && !document.querySelector('#lbFdName, #lbMvName')) render();
