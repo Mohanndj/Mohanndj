@@ -875,7 +875,7 @@ function rdAction(a, el, e) {
   if (a === 'ext') { rdExtend(el.dataset.v); return; }
   if (a === 'idea') { rdBubbleHide(); $('rdTmPop').hidden = true; rdIdeaPop(); return; }
   if (a === 'ideasave') { if (rdIdeaSave()) rdPopHide(); return; }
-  if (a === 'remsave') { if (remAddFrom($('rdRemQ'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
+  if (a === 'remsave') { if (remAddFrom($('rdPop').querySelector('.rem-ed'), $('rdPop').querySelector('[data-rem-form]'))) rdPopHide(); return; }
   if (a === 'theme') { rdKeep('mahami-rdtheme', el.dataset.v); rdThemeSet(el.dataset.v); rdPenTheme(el.dataset.v); rdThemePop(); return; }
   if (a === 'warm') { rdKeep('mahami-rdwarm', el.dataset.v); rdWarmSet(el.dataset.v); rdThemePop(); return; }
   if (a === 'dim') { rdKeep('mahami-rddim', el.dataset.v); rdDimSet(el.dataset.v); rdThemePop(); return; }
@@ -2526,12 +2526,13 @@ function rdRemPop() {
   const pop = $('rdPop');
   pop.className = 'rd-pop rd-rem';
   pop.innerHTML = `<b class="rd-ex-h">🔔 تذكير وأنت تقرأ</b>
-    <div class="rd-remf" data-rem-form><label class="field"><span>التذكير</span><textarea id="rdRemQ" rows="2" placeholder="مثل: أتصل بفلان بعد العصر"></textarea></label>
+    <div class="rd-remf" data-rem-form>${remEdHTML(null, 'مثل: أتصل بفلان بعد العصر')}
     ${remTimeHTML()}</div>
     <p class="note-text explain">يُحفظ في «${esc(pageName('reminders'))}» ويبقى «القارئ» مفتوحاً، والمؤقت يكمل.</p>
     <div class="btn-row"><button type="button" class="primary" data-rd="remsave">احفظ وأكمل القراءة</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
   pop.hidden = false;
-  setTimeout(() => { const x = $('rdRemQ'); if (x) x.focus(); }, 50);
+  qxReset();
+  setTimeout(() => remEdFocus($('rdPop').querySelector('[data-rem-form]')), 50);
 }
 
 // ---------- «💡 فكرة» (v236): the tenth of the ideas he was offered, «طبق ١٠»: an idea that comes while reading goes to

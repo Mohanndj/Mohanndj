@@ -195,7 +195,7 @@ function openQuote(id, type) {
       ${id ? '<button type="button" class="danger" data-action="lib-delete">حذف</button>' : ''}
     </div>`;
   libArmed = false;
-  qxHist = []; qxFut = []; qxRange = null; qxDown = null; qxLast = null; qxLastAt = null;
+  qxReset();
   qxFontsFor(x.html);
   const d = lsheet();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
@@ -451,7 +451,7 @@ function qxEditHTML(x) {
   return x.text ? ls.map((l) => `<p>${l ? esc(l) : '<br>'}</p>`).join('') : '<p><br></p>';
 }
 function qxFocusEnd() {
-  const el = $('qText');
+  const el = qxEl();
   if (!el) return;
   el.focus();
   const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
@@ -465,13 +465,23 @@ const QX_TOOLS = [['h3', 'عنوان', 'عنوان'], ['p', 'نص', 'نص عاد
   ['clear', 'مسح التنسيق', 'مسح التنسيق'], '|', ['undo', '↶', 'تراجع'], ['redo', '↷', 'إعادة']];
 // (v172, his ask: «البيج والرمادي وباقي طبقتها دون إكثار») the notes' pale colours and four more of the same tier, here only
 const QX_HIGHLIGHTS = [...NOTE_HIGHLIGHTS, ['#efe3cf', 'بيج'], ['#e4e4e4', 'رمادي'], ['#e6ddf6', 'بنفسجي'], ['#d3f0ee', 'فيروزي']];
-const qxToolsHTML = () => `<div class="q-tools" role="toolbar" aria-label="تنسيق العبارة">${QX_TOOLS.map((t) => (t === '|' ? '<i class="q-sep" aria-hidden="true"></i>' : `<button type="button" data-qcmd="${t[0]}" aria-label="${t[2]}" title="${t[2]}">${t[1]}</button>`)).join('')}</div><div class="q-pal" id="qPal" hidden></div>`;
+const qxToolsHTML = (tools = QX_TOOLS, label = 'تنسيق العبارة') => `<div class="q-tools" role="toolbar" aria-label="${label}">${tools.map((t) => (t === '|' ? '<i class="q-sep" aria-hidden="true"></i>' : `<button type="button" data-qcmd="${t[0]}" aria-label="${t[2]}" title="${t[2]}">${t[1]}</button>`)).join('')}</div><div class="q-pal" hidden></div>`;
 // «تراجع»: what the phrase was before each tool and each pause in typing
 // (v171) each step keeps where the cursor was, and «إعادة» takes back what «تراجع» undid
 let qxHist = [], qxFut = [], qxTyping = 0, qxRange = null, qxDown = null, qxHold = 0;
 // (v175) the words a highlight was just put on, and the cursor left after them: the next highlight goes on the same words
 let qxLast = null, qxLastAt = null;
-const qxEl = () => $('qText');
+// (v298) more than one such field (a reminder's too): the one being written in, its own palette
+let qxCur = null;
+function qxEl() {
+  if (qxCur && qxCur.isConnected) return qxCur;
+  const a = document.activeElement;
+  return (a && a.closest && a.closest('.q-edit')) || document.querySelector('dialog[open] .q-edit') || document.querySelector('.q-edit');
+}
+function qxPal() { const el = qxEl(), f = el && el.closest('.q-field'); return f ? f.querySelector('.q-pal') : null; }
+const qxIsEd = (t) => !!(t && t.classList && t.classList.contains('q-edit'));
+function qxUse(el) { if (el && el !== qxCur) { qxHist = []; qxFut = []; qxRange = null; qxLast = null; qxLastAt = null; qxCur = el; } }
+function qxReset() { qxHist = []; qxFut = []; qxRange = null; qxDown = null; qxLast = null; qxLastAt = null; qxCur = null; }
 function qxCaret() {
   const s = getSelection(), el = qxEl();
   if (!el || !s.rangeCount || !el.contains(s.anchorNode)) return -1;
@@ -568,7 +578,7 @@ function qxShow(rg) {
   while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentNode;
   if (!sc || sc === document.body) return;
   const r = rg.getBoundingClientRect(); if (!r.width && !r.height) return;
-  const f = el.closest('.q-field'), pal = $('qPal'), over = pal && !pal.hidden ? pal : f && f.querySelector('.q-tools');
+  const f = el.closest('.q-field'), pal = qxPal(), over = pal && !pal.hidden ? pal : f && f.querySelector('.q-tools');
   const box = sc.getBoundingClientRect(), vv = window.visualViewport;
   const top = Math.max(box.top, over ? over.getBoundingClientRect().bottom : box.top) + 8;
   const bottom = Math.min(box.bottom, vv ? vv.offsetTop + vv.height : innerHeight) - 8;
@@ -577,10 +587,10 @@ function qxShow(rg) {
 }
 // (v175) the palette held just under the tools, so it never slides over them or the phrase
 function qxPalTop() {
-  const pal = $('qPal'), el = qxEl(), bar = el && el.closest('.q-field') && el.closest('.q-field').querySelector('.q-tools');
+  const pal = qxPal(), el = qxEl(), bar = el && el.closest('.q-field') && el.closest('.q-field').querySelector('.q-tools');
   if (pal && bar) pal.style.top = bar.offsetHeight + 'px';
 }
-addEventListener('resize', () => { const pal = document.getElementById('qPal'); if (pal && !pal.hidden) qxPalTop(); });
+addEventListener('resize', () => { const pal = qxPal(); if (pal && !pal.hidden) qxPalTop(); });
 // the tools on the text selected look pressed (bold, a heading, a list…)
 function qxStates() {
   const el = qxEl(), bar = el && el.closest('.q-field') && el.closest('.q-field').querySelector('.q-tools');
@@ -681,7 +691,7 @@ function qxCmd(cmd) {
   const el = qxEl();
   if (!el) return;
   if (cmd.startsWith('pal:')) {
-    const k = cmd.slice(4), pal = $('qPal');
+    const k = cmd.slice(4), pal = qxPal();
     if (qxDown) qxRange = qxDown; else { clearTimeout(qxHold); qxHold = 0; qxKeep(); }
     qxBack(); // the text stays selected while the palette is open, so the choices that follow work on it
     if (k !== 'hi') qxLast = null; // (another tool, or the palette closed: the words just highlighted are let go)
@@ -727,12 +737,16 @@ function qxCmd(cmd) {
 // the tools keep the cursor and the selection in the phrase
 document.addEventListener('pointerdown', (e) => {
   if (!qxEl()) return;
-  if (e.target.closest('.q-tools button, #qPal button')) {
+  const ed = e.target.closest && e.target.closest('.q-edit');
+  if (ed) qxUse(ed);
+  if (e.target.closest('.q-tools button, .q-pal button')) {
     e.preventDefault();
+    const fe = e.target.closest('.q-field') && e.target.closest('.q-field').querySelector('.q-edit');
+    qxUse(fe);
     const o = qxSelOff();
-    qxDown = qxLast && e.target.closest('#qPal [data-qhi]') && (!o || (o.s === o.e && qxLastAt && o.s === qxLastAt.s)) ? qxLast : o || qxRange;
+    qxDown = qxLast && e.target.closest('.q-pal [data-qhi]') && (!o || (o.s === o.e && qxLastAt && o.s === qxLastAt.s)) ? qxLast : o || qxRange;
     clearTimeout(qxHold); qxHold = setTimeout(() => { qxHold = 0; qxDown = null; }, 900);
-  } else if (!e.target.closest('#qPal, .q-tools')) { const p = $('qPal'); if (p) p.hidden = true; qxLast = null; }
+  } else if (!e.target.closest('.q-pal, .q-tools')) { const p = qxPal(); if (p) p.hidden = true; qxLast = null; }
 });
 let qxSelT = 0;
 document.addEventListener('selectionchange', () => {
@@ -765,13 +779,14 @@ document.addEventListener('click', (e) => {
   else if (t.dataset.qlh) { for (const b of qxBlocks()) b.style.lineHeight = t.dataset.qlh; }
 });
 document.addEventListener('focusin', (e) => {
-  if (e.target.id !== 'qText' || e.target.firstChild) return; // (only an empty field: a loose line is gathered on save)
+  if (qxIsEd(e.target)) qxUse(e.target);
+  if (!qxIsEd(e.target) || e.target.firstChild) return; // (only an empty field: a loose line is gathered on save)
   const p = document.createElement('p'); p.append(document.createElement('br'));
   e.target.append(p);
   const r = document.createRange(); r.setStart(p, 0); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r);
 });
 document.addEventListener('input', (e) => {
-  if (e.target.id !== 'qText') return;
+  if (!qxIsEd(e.target)) return;
   qxLast = null;
   // a new line after a verse box or a quotation is plain text
   if (e.inputType === 'insertParagraph') {
@@ -784,17 +799,17 @@ document.addEventListener('input', (e) => {
   clearTimeout(qxTyping); qxTyping = setTimeout(qxMark, 700);
 });
 document.addEventListener('beforeinput', (e) => {
-  if (e.target.id !== 'qText') return;
+  if (!qxIsEd(e.target)) return;
   if (e.inputType === 'historyUndo') { e.preventDefault(); qxUndo(); }
   else if (e.inputType === 'historyRedo') { e.preventDefault(); qxRedo(); }
   else { clearTimeout(qxTyping); if (!qxHist.length) qxMark(); }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.target.id === 'qText' && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); if (e.key.toLowerCase() === 'y' || e.shiftKey) qxRedo(); else qxUndo(); }
+  if (qxIsEd(e.target) && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); if (e.key.toLowerCase() === 'y' || e.shiftKey) qxRedo(); else qxUndo(); }
 });
 // what is pasted keeps what «مؤلفاتي» keeps (headings, bold, italic, its lines)
 document.addEventListener('paste', (e) => {
-  if (!(e.target.closest && e.target.closest('#qText'))) return;
+  if (!(e.target.closest && e.target.closest('.q-edit'))) return;
   const cd = e.clipboardData;
   if (!cd) return;
   e.preventDefault();

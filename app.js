@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 297;
+const APP_VERSION = 298;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -3116,7 +3116,7 @@ $('hzStudy').addEventListener('close', () => { if (hzs) { hzs = null; render(); 
   if (params.get('action') && params.get('id')) alarmAction(params.get('action'), params.get('id'), params.get('key') || '');
   const nw = params.get('new');
   if (nw === 'idea') { ui.tab = 'ideas'; render(); openIdea(null, { quick: true }); }
-  else if (nw === 'reminder') { ui.tab = 'reminders'; render(); setTimeout(() => { const x = document.querySelector('[data-rem-form] input'); if (x) x.focus(); }, 300); }
+  else if (nw === 'reminder') { ui.tab = 'reminders'; render(); setTimeout(() => remEdFocus(document.querySelector('[data-rem-form]')), 300); }
   else if (nw === 'journal') { ui.tab = 'journal'; render(); openJournal(null, (suggestedTpl() || {}).id); }
   else if (nw) openSheet(null, nw === 'goal' ? { kind: 'goal', repeat: true } : { kind: 'task' });
   // the widget «فوائد الكتب» on the home screen: this benefit's own window (v178)

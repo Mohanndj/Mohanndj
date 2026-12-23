@@ -8,7 +8,7 @@ const remUi = { armed: '' };
 
 function normalizeReminder(x) {
   const times = [...new Set((Array.isArray(x.times) && x.times.length ? x.times : x.time ? [x.time] : []).filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
-  return { id: x.id || uid(), text: String(x.text || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep),
+  return { id: x.id || uid(), text: String(x.text || ''), html: String(x.html || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep),
     silent: !!x.silent, nobox: !!x.nobox, pr: x.pr && Prayer.NAMES[x.pr.name] ? { name: x.pr.name, off: Math.round(Number(x.pr.off)) || 0 } : null };
 }
 // a reminder with a day and an hour (v119, the owner's request: «منبهات أكتب فيها ما أشاء فتظهر لي بالمكتوب خارج التطبيق إن
@@ -215,17 +215,49 @@ function remRead(root) {
 const remActive = () => S.reminders.filter((x) => !x.done).sort((a, b) => b.created - a.created);
 const remDoneToday = () => S.reminders.filter((x) => x.done && x.doneAt === today());
 
+// (v298, his request «في إدخال نص التذكيرات اجعل المربع يتحمل النص كله ويمتد معه، وكذلك اجعل لب القدرة في وضع نقاط وألوان
+// وتضخيم النص»): the reminder's field grows with its text, and has bold, colour, highlight, size and lists (the
+// affirmations' tools). A formatted reminder is one reminder, its text (for the alarm and the notification) its lines
+// with «• » and «١- »; a plain one is as before (each line a reminder)
+const REM_TOOLS = ['bold', 'pal:color', 'pal:hi', 'bigger', 'smaller', '|', 'ul', 'ol', '|', 'undo', 'redo'].map((k) => (k === '|' ? k : QX_TOOLS.find((t) => t !== '|' && t[0] === k)));
+const remEdHTML = (x, ph) => `<div class="field q-field rem-q"><span>التذكير</span>${qxToolsHTML(REM_TOOLS, 'تنسيق التذكير')}<div class="q-edit q-rich rem-ed${S.settings.digits === 'arab' ? ' q-ar' : ''}" contenteditable="true" role="textbox" aria-multiline="true" aria-label="التذكير" data-ph="${esc(ph || '')}">${x ? remEdBody(x) : '<p><br></p>'}</div></div>`;
+// its lines, a list's items with their mark
+function remPlain(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html || '';
+  for (const l of t.content.querySelectorAll('ol, ul')) [...l.children].forEach((li, i) => li.prepend(l.nodeName === 'OL' ? `${i + 1}- ` : '• '));
+  return qxPlain(t.innerHTML);
+}
+// the formatting shown while it is still this reminder's text
+function remShownHTML(x) {
+  if (!x || !x.html) return '';
+  const h = qxSafe(x.html);
+  return h && remPlain(h) === x.text ? h : '';
+}
+function remEdBody(x) {
+  const h = remShownHTML(x);
+  if (h) { qxFontsFor(h); return h; }
+  return x.text ? String(x.text).split('\n').map((l) => `<p>${l ? esc(l) : '<br>'}</p>`).join('') : '<p><br></p>';
+}
+// what is written in the field: {texts: the reminders it makes, html (one formatted reminder) or ''}
+function remEdRead(ed) {
+  const html = qxSafe(ed ? ed.innerHTML : '');
+  if (qxRich(html)) { const t = remPlain(html); return { texts: t ? [t] : [], html }; }
+  return { texts: qxPlain(html).split('\n').map((l) => l.trim()).filter(Boolean), html: '' };
+}
+const remTextHTML = (x) => { const h = remShownHTML(x); if (h) { qxFontsFor(h); return `<span class="rem-rich q-rich${S.settings.digits === 'arab' ? ' q-ar' : ''}">${h}</span>`; } return esc(x.text); };
+function remEdFocus(root) { const el = root && root.querySelector('.rem-ed'); if (!el) return; qxUse(el); el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); }
 function remRow(x, withDelete) {
   const armed = remUi.armed === x.id;
   const head = x.nobox && !x.done
-    ? `<div class="shop-item rem-nobox"><span class="shop-box" aria-hidden="true">•</span><span class="shop-name">${esc(x.text)}${remWhenLine(x)}</span></div>`
+    ? `<div class="shop-item rem-nobox"><span class="shop-box" aria-hidden="true">•</span><span class="shop-name">${remTextHTML(x)}${remWhenLine(x)}</span></div>`
     : `<button type="button" class="shop-item" data-action="rem-toggle" data-v="${x.id}" aria-pressed="${x.done}">
-      <span class="shop-box" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="shop-name">${esc(x.text)}${remWhenLine(x)}</span>
+      <span class="shop-box" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="shop-name">${remTextHTML(x)}${remWhenLine(x)}</span>
     </button>`;
   return `<li class="${x.done ? 'got' : ''}">${head}${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
 }
 const remForm = () => `<form class="idea-quick shop-add rem-add" data-rem-form autocomplete="off">
-    <input type="text" name="what" placeholder="تذكير جديد، مثل: أعد الكتاب لصاحبه" aria-label="تذكير جديد">
+    ${remEdHTML(null, 'تذكير جديد، مثل: أعد الكتاب لصاحبه')}
     <button type="submit" class="primary">${icon('plus')}</button>
     ${remTimeHTML()}
   </form>`;
@@ -273,23 +305,24 @@ function remindPopup(force) {
 function openRemQuick() {
   ldraft = { kind: 'remquick', id: 'x', isNew: true };
   $('libForm').innerHTML = `${sheetHead('🔔 تذكير جديد')}
-    <label class="field"><span>التذكير</span><textarea id="remQ" rows="2" placeholder="مثل: أعد الكتاب لصاحبه"></textarea></label>
+    ${remEdHTML(null, 'مثل: أعد الكتاب لصاحبه')}
     ${remTimeHTML()}
     <div class="sheet-actions"><button type="submit" class="primary">احفظ التذكير</button></div>`;
+  qxReset();
   showLib();
-  setTimeout(() => { const x = $('remQ'); if (x) x.focus(); }, 50);
+  setTimeout(() => remEdFocus($('libForm')), 50);
 }
-function saveRemQuick() { return ldraft.editId ? remEditSave() : remAddFrom($('remQ'), $('libForm')); }
+function saveRemQuick() { return ldraft.editId ? remEditSave() : remAddFrom($('libForm').querySelector('.rem-ed'), $('libForm')); }
 // (his request «ضع القدرة على التعديل على التذكيرات الموجودة!»): ✎ beside each reminder on its page opens it in the
 // same small form, its text and its alarm filled in as they are
 function openRemEdit(x) {
   ldraft = { kind: 'remquick', id: 'x', isNew: false, editId: x.id };
   $('libForm').innerHTML = `${sheetHead('✎ تعديل التذكير')}
-    <label class="field"><span>التذكير</span><textarea id="remQ" rows="2"></textarea></label>
+    ${remEdHTML(x)}
     ${remTimeHTML()}
     <div class="sheet-actions"><button type="submit" class="primary">احفظ التعديل</button></div>`;
   const root = $('libForm');
-  $('remQ').value = x.text;
+  qxReset();
   remFill(root, x);
   ldraft.was = remFormSig(root);
   showLib();
@@ -328,13 +361,14 @@ function remEditSave() {
   const x = S.reminders.find((r) => r.id === ldraft.editId);
   if (!x) return true;
   const root = $('libForm');
-  const text = $('remQ').value.split('\n').map((s) => s.trim()).filter(Boolean).join(' ');
+  const rd = remEdRead(root.querySelector('.rem-ed'));
+  const text = rd.html ? rd.texts[0] || '' : rd.texts.join(' ');
   if (!text) { toast('اكتب التذكير أولاً.'); return false; }
   const same = remFormSig(root) === ldraft.was;
   // its alarm left as it was: kept as it is, even if its hour has passed
   const when = same ? null : remRead(root);
   if (!same && !when) return false;
-  x.text = text; x.updated = Date.now();
+  x.text = text; x.html = rd.html; x.updated = Date.now();
   x.nobox = !(root.querySelector('[name="rbox"]') || { checked: true }).checked;
   if (when) {
     Object.assign(x, normalizeReminder({ ...x, time: '', pr: null, silent: false, ...when, nobox: x.nobox, id: x.id }));
@@ -349,11 +383,11 @@ function remEditSave() {
 }
 // a reminder written in a small form: the header's «تذكير», and «🔔 تذكير» in the reader (v230)
 function remAddFrom(input, root) {
-  const texts = input.value.split('\n').map((s) => s.trim()).filter(Boolean);
+  const { texts, html } = remEdRead(input);
   if (!texts.length) { toast('اكتب التذكير أولاً.'); return false; }
   const when = remRead(root);
   if (!when) return false;
-  for (const text of texts) S.reminders.push(normalizeReminder({ text, ...when }));
+  for (const text of texts) S.reminders.push(normalizeReminder({ text, html, ...when }));
   // just written, so just seen: the next reminder comes four hours from now
   S.settings.remShown = Date.now();
   save();
@@ -436,19 +470,17 @@ document.addEventListener('click', (e) => {
 document.addEventListener('submit', (e) => {
   if (!e.target.matches('[data-rem-form]')) return;
   e.preventDefault();
-  const f = e.target.elements;
-  const texts = f.what.value.split('\n').map((s) => s.trim()).filter(Boolean);
+  const { texts, html } = remEdRead(e.target.querySelector('.rem-ed'));
   if (!texts.length) return;
   const when = remRead(e.target);
   if (!when) return;
-  for (const text of texts) S.reminders.push(normalizeReminder({ text, ...when }));
+  for (const text of texts) S.reminders.push(normalizeReminder({ text, html, ...when }));
   // just written, so just seen: the next reminder comes four hours from now
   S.settings.remShown = Date.now();
   save(); render();
   const nx = remTimed(normalizeReminder(when)) ? remNext(normalizeReminder(when)) : null;
   if (nx) { ensureNotifPermission(); toast(`يرنّ منبهه ${remWhenOf(nx)}`); }
-  const again = document.querySelector('[data-rem-form] input[name=what]');
-  if (again) again.focus();
+  remEdFocus(document.querySelector('[data-rem-form]'));
 });
 // opening the app, or coming back to it
 setTimeout(() => remindPopup(), 1500);

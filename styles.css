@@ -3351,3 +3351,14 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 #backBub .bub-tip { position: absolute; top: 50%; left: 60px; transform: translateY(-50%); pointer-events: none; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 3px 10px; font-size: .82rem; box-shadow: 0 2px 6px rgba(0,0,0,.15); max-width: 58vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #backBub.bub-r .bub-tip { left: auto; right: 60px; }
 @media print { #backBub { display: none !important; } }
+/* v298, «اجعل المربع يتحمل النص كله ويمتد معه»: a reminder's field grows with its text, with its tools (bold, colour, size,
+   lists); a formatted reminder shown as formatted, in the text's own font and size */
+.rem-q { flex: 1 1 100%; margin: 0; }
+.rem-q .q-edit.rem-ed { min-height: 3.4em; padding: 8px 12px 8px 52px; }
+.rem-ed.q-rich, .rem-rich.q-rich { font-family: inherit; font-size: 1rem; line-height: 1.7; }
+.rem-rich { display: block; }
+.rem-rich p, .rem-rich ul, .rem-rich ol { margin: 0 0 .2em; }
+.rem-add > .primary { margin-inline-start: auto; }
+.shop-list .rem-rich li { display: list-item; }
+.rem-rich ul, .rem-rich ol { padding-inline-start: 1.3em; }
+.rem-rich ul { list-style: disc; } .rem-rich ol { list-style: arabic-indic; }
