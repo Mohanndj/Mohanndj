@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 292;
+const APP_VERSION = 293;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1156,45 +1156,93 @@ function render() {
 // وأوقفها بضغطة مطوّلة»: leaving the reader or the «مؤلفاتي» editor leaves a round bubble on every page that opens it
 // again where he was (the book at its page, the chapter); it is dragged by the finger and stays where it is put, and a
 // long press hides it. Kept on this device alone: {k: 'rd'|'wr', id, ch, t}
-const BUB_KEY = 'mahami-bubble', BUB_POS = 'mahami-bubpos';
-const bubGet = () => { try { return JSON.parse(localStorage.getItem(BUB_KEY) || 'null'); } catch { return null; } };
-function bubSet(x) { try { if (x) localStorage.setItem(BUB_KEY, JSON.stringify(x)); else localStorage.removeItem(BUB_KEY); } catch {} }
+// v293: a bubble for each he left: the book read (rd), the writing (wr), YouTube's last video (yt, in the Android app)
+const BUB_KEY = 'mahami-bubble', BUB_POS = 'mahami-bubpos', BUB_YTOFF = 'mahami-bubytoff';
+function bubAll() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(BUB_KEY) || 'null'); } catch {}
+  if (o && o.k) o = { [o.k]: o }; // (v292 kept one only)
+  return o && typeof o === 'object' ? o : {};
+}
+function bubSet(x) { try { const o = bubAll(); if (x) o[x.k] = x; localStorage.setItem(BUB_KEY, JSON.stringify(o)); } catch {} }
+function bubDrop(k) { try { const o = bubAll(); delete o[k]; localStorage.setItem(BUB_KEY, JSON.stringify(o)); } catch {} }
+// YouTube's last video, as the app keeps it ({u, t}), and whether YouTube is open now
+function bubYt() {
+  const N = window.WaiNative;
+  if (!N || typeof N.ytLast !== 'function') return null;
+  let y = null;
+  try { y = JSON.parse(N.ytLast() || 'null'); } catch {}
+  if (!y || !y.u || y.open) return null;
+  if (localStorage.getItem(BUB_YTOFF) === y.u) return null;
+  return y;
+}
+function bubList() {
+  const o = bubAll(), out = [];
+  if (o.rd) {
+    const b = typeof getBook === 'function' ? getBook(o.rd.id) : null;
+    if (!b) bubDrop('rd');
+    else out.push({ k: 'rd', ico: '📖', t: b.title, pg: b.rdAt ? ` ص ${b.rdAt}` : '' });
+  }
+  if (o.wr) out.push({ k: 'wr', ico: '✍️', t: o.wr.t || '', pg: '' });
+  const y = bubYt();
+  if (y) out.push({ k: 'yt', ico: '▶', t: y.t || 'يوتيوب', pg: '', u: y.u });
+  return out;
+}
 function backBub() {
   let el = $('backBub');
-  const x = bubGet();
   const busy = (typeof rdState !== 'undefined' && rdState) || (typeof wrState !== 'undefined' && wrState);
-  if (!x || busy) { if (el) el.hidden = true; return; }
+  const list = busy ? [] : bubList();
+  if (!list.length) { if (el) el.hidden = true; return; }
+  if (el && el.dataset.drag) return; // (a finger on it)
   if (!el) {
     el = document.createElement('div');
     el.id = 'backBub';
-    el.innerHTML = '<button type="button" class="bub-btn"></button><span class="bub-tip"></span>';
     document.body.appendChild(el);
-    bubWire(el);
+    addEventListener('resize', () => { if (!el.hidden) bubPlace(el); });
   }
-  let pg = '';
-  if (x.k === 'rd') { const b = typeof getBook === 'function' ? getBook(x.id) : null; if (!b) { bubSet(null); el.hidden = true; return; } x.t = b.title; if (b.rdAt) pg = ` ص ${b.rdAt}`; }
-  el.querySelector('.bub-btn').textContent = x.k === 'rd' ? '📖' : '✍️';
-  el.querySelector('.bub-btn').setAttribute('aria-label', `ارجع إلى «${x.t || ''}»، واضغط مطوّلاً لتخفيها`);
-  el.querySelector('.bub-tip').textContent = `ارجع إلى «${x.t || ''}»${pg}`;
+  const sig = list.map((x) => `${x.k}|${x.t}|${x.pg}`).join('\n');
+  if (el.dataset.sig !== sig) {
+    el.dataset.sig = sig;
+    el.textContent = '';
+    for (const x of list) {
+      const it = document.createElement('div');
+      it.className = 'bub-it';
+      it.dataset.k = x.k;
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'bub-btn'; btn.textContent = x.ico;
+      btn.setAttribute('aria-label', `ارجع إلى «${x.t}»، واضغط مطوّلاً لتخفيها`);
+      const tip = document.createElement('span');
+      tip.className = 'bub-tip'; tip.textContent = `ارجع إلى «${x.t}»${x.pg}`;
+      it.append(btn, tip);
+      el.appendChild(it);
+      bubWire(el, btn, x.k);
+    }
+  }
   el.hidden = false;
   bubPlace(el);
 }
 function bubPlace(el, pos) {
   let p = pos;
   if (!p) { try { p = JSON.parse(localStorage.getItem(BUB_POS) || 'null'); } catch {} }
-  const W = innerWidth, H = innerHeight, s = 52;
-  const x = p ? Math.round(p.x * W) : 14, y = p ? Math.round(p.y * H) : H - 150;
-  const cx = Math.max(6, Math.min(W - s - 6, x)), cy = Math.max(60, Math.min(H - s - 70, y));
+  const W = innerWidth, H = innerHeight, s = 52, h = el.offsetHeight || s;
+  const x = p ? Math.round(p.x * W) : 14, y = p ? Math.round(p.y * H) : H - 98 - h;
+  const cx = Math.max(6, Math.min(W - s - 6, x)), cy = Math.max(60, Math.min(H - h - 70, y));
   el.style.left = `${cx}px`; el.style.top = `${cy}px`;
-  el.classList.toggle('bub-r', cx > W / 2); // on the right half its words go to its left
+  el.classList.toggle('bub-r', cx > W / 2); // on the right half their words go to their left
   return { cx, cy };
 }
-function bubWire(el) {
-  const btn = el.querySelector('.bub-btn');
+// a drag on any bubble moves them all; a long press hides that one; a tap opens it
+function bubWire(el, btn, k) {
   let st = null;
   btn.addEventListener('pointerdown', (e) => {
     st = { x: e.clientX, y: e.clientY, l: el.offsetLeft, t: el.offsetTop, moved: false, held: false };
-    st.timer = setTimeout(() => { if (st && !st.moved) { st.held = true; bubSet(null); el.hidden = true; haptic(); toast('أُخفيت الفقاعة'); } }, 600);
+    el.dataset.drag = '1';
+    st.timer = setTimeout(() => {
+      if (!st || st.moved) return;
+      st.held = true; delete el.dataset.drag;
+      if (k === 'yt') { const y = bubYt(); if (y) try { localStorage.setItem(BUB_YTOFF, y.u); } catch {} } else bubDrop(k);
+      haptic(); toast('أُخفيت الفقاعة'); backBub();
+    }, 600);
     try { btn.setPointerCapture(e.pointerId); } catch {}
   });
   btn.addEventListener('pointermove', (e) => {
@@ -1204,26 +1252,25 @@ function bubWire(el) {
     st.moved = true; clearTimeout(st.timer);
     bubPlace(el, { x: (st.l + dx) / innerWidth, y: (st.t + dy) / innerHeight });
   });
-  const end = () => {
+  btn.addEventListener('pointerup', () => {
     if (!st) return;
-    clearTimeout(st.timer);
+    clearTimeout(st.timer); delete el.dataset.drag;
     const s0 = st; st = null;
     if (s0.held) return;
     if (s0.moved) { try { localStorage.setItem(BUB_POS, JSON.stringify({ x: el.offsetLeft / innerWidth, y: el.offsetTop / innerHeight })); } catch {} return; }
-    bubGo();
-  };
-  btn.addEventListener('pointerup', end);
-  btn.addEventListener('pointercancel', () => { if (st) clearTimeout(st.timer); st = null; });
+    bubGo(k);
+  });
+  btn.addEventListener('pointercancel', () => { if (st) clearTimeout(st.timer); st = null; delete el.dataset.drag; });
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
-  addEventListener('resize', () => { if (!el.hidden) bubPlace(el); });
 }
-async function bubGo() {
-  const x = bubGet();
+async function bubGo(k) {
+  if (k === 'yt') { const N = window.WaiNative; if (N && typeof N.ytResume === 'function') N.ytResume(); return; }
+  const x = bubAll()[k];
   if (!x) return;
-  if (x.k === 'rd') { rdOpen(x.id); return; }
+  if (k === 'rd') { rdOpen(x.id); return; }
   const list = wrUi.list || await WBooks.all().catch(() => []);
   const w = list.find((b) => b.id === x.id);
-  if (!w) { bubSet(null); backBub(); toast('لم يعد هذا العمل موجوداً.'); return; }
+  if (!w) { bubDrop('wr'); backBub(); toast('لم يعد هذا العمل موجوداً.'); return; }
   const ch = w.chapters.some((c) => c.id === x.ch) ? x.ch : w.chapters[0] && w.chapters[0].id;
   if (!ch) return;
   if ($('libSheet') && $('libSheet').open) closeLib();
@@ -1231,6 +1278,8 @@ async function bubGo() {
   render();
   wrEdit(w, ch);
 }
+// YouTube closes without the page being drawn again: its bubble comes when it closes, and goes when it opens
+setInterval(() => { if (window.WaiNative && typeof window.WaiNative.ytLast === 'function' && document.visibilityState === 'visible') backBub(); }, 2000);
 
 // a descriptive line whose pieces are joined by « | » shows each piece in its own small box,
 // so the eye tells them apart at once (one text never runs into another)

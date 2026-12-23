@@ -97,7 +97,45 @@ final class YtPanel {
         setState(FULL);
     }
 
+    /** v293: the bubble «ارجع إلى» on the app's page: the last video he watched, opened again (YouTube itself then
+     *  starts it from its kept place, yt_keep.js). */
+    void openLast() {
+        String u = act.getSharedPreferences("yt", 0).getString("lu", null);
+        if (u == null) { open(); return; }
+        if (web == null) build(u);
+        else if (!u.equals(web.getUrl())) web.loadUrl(u);
+        setState(FULL);
+    }
+
+    /** v293: the last video watched {u, t}, and whether YouTube is open now, for the page's bubble. */
+    String last() {
+        android.content.SharedPreferences p = act.getSharedPreferences("yt", 0);
+        String u = p.getString("lu", null);
+        if (u == null) return "null";
+        try {
+            return new org.json.JSONObject().put("u", u).put("t", p.getString("lt", "")).put("open", web != null).toString();
+        } catch (Exception e) {
+            return "null";
+        }
+    }
+
+    // v293: each second, the video open now kept as the last one (its address and its name without « - YouTube»)
+    private void keepLast() {
+        String u = web.getUrl();
+        if (u == null || !u.contains("/watch") || !u.contains("v=")) return;
+        android.content.SharedPreferences p = act.getSharedPreferences("yt", 0);
+        String t = web.getTitle();
+        t = t == null ? "" : t.replaceFirst("\\s*-\\s*YouTube\\s*$", "").trim();
+        if (t.startsWith("http") || t.contains("youtube.com")) t = ""; // (the address while its name has not come yet)
+        if (u.equals(p.getString("lu", null)) && (t.isEmpty() || t.equals(p.getString("lt", "")))) return;
+        p.edit().putString("lu", u).putString("lt", t.isEmpty() && u.equals(p.getString("lu", null)) ? p.getString("lt", "") : t).apply();
+    }
+
     private void build() {
+        build(HOME);
+    }
+
+    private void build(String first) {
         // the ads out (v152), then what draws him in (v153), then each video's place and his list (v160)
         script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_calm) + "\n" + raw(R.raw.yt_keep);
         box = new FrameLayout(act);
@@ -116,7 +154,7 @@ final class YtPanel {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // (signing in to his account goes through Google)
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
-        web.loadUrl(HOME);
+        web.loadUrl(first);
         poll();
     }
 
@@ -126,6 +164,7 @@ final class YtPanel {
     private void poll() {
         if (web == null) return;
         final WebView w = web;
+        try { keepLast(); } catch (Exception e) { Log.w(TAG, "last " + e); }
         web.evaluateJavascript("(function(){try{var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended&&v.currentTime>0)}catch(e){return false}})()",
                 r -> {
                     if (web != w) return; // (an answer from a YouTube closed since)

@@ -781,6 +781,19 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> yt.open());
         }
 
+        // v293: the page's bubble for YouTube: the last video watched (JSON {u, t, open}), and opening it again
+        @JavascriptInterface
+        public String ytLast() {
+            if (!allowed()) return "null";
+            return yt.last(); // (its prefs read here; «open» a plain field)
+        }
+
+        @JavascriptInterface
+        public void ytResume() {
+            if (!allowed()) return;
+            runOnUiThread(() -> yt.openLast());
+        }
+
         // v166: «تويتر» in «المزيد»: Twitter over the app's page in a WebView of its own (XPanel), no bridge there
         @JavascriptInterface
         public void openX() {
