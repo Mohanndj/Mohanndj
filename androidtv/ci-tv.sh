@@ -41,7 +41,7 @@ adb shell input keyevent DPAD_CENTER; sleep 2
 PID=$(adb shell pidof app.mohanndj.alwaei.tv | tr -d '\r')
 adb forward tcp:9224 "localabstract:webview_devtools_remote_$PID" > /dev/null
 WS=$(curl -s -m 5 localhost:9224/json | python3 -c "import sys,json; print([p for p in json.load(sys.stdin) if 'youtube.com' in p.get('url','')][0]['webSocketDebuggerUrl'])" 2>/dev/null)
-V='(function(){var v=document.querySelector("video");return JSON.stringify({url:location.pathname+location.search,v:v&&{rs:v.readyState,src:!!v.currentSrc,paused:v.paused,t:v.currentTime,muted:v.muted},focus:(document.activeElement||{}).textContent,tv:window.__waiTv&&window.__waiTv.v,taps:window.__waiTv&&window.__waiTv.taps,ov:!!document.querySelector(".ytmVideoPlayerOverlayPlayButton"),err:(document.querySelector(".ytp-error,.player-error,ytm-player-error-message-renderer")||{}).textContent})})()'
+V='(function(){var v=document.querySelector("video");return JSON.stringify({url:location.pathname+location.search,v:v&&{rs:v.readyState,src:!!v.currentSrc,paused:v.paused,t:v.currentTime,muted:v.muted},focus:(document.activeElement||{}).textContent,tv:window.__waiTv&&window.__waiTv.v,taps:window.__waiTv&&window.__waiTv.taps,ov:!!document.querySelector(".ytmVideoPlayerOverlayPlayButton"),dlg:window.__waiTv&&[window.__waiTv.dialog,window.__waiTv.closed,window.__waiTv.kicks,window.__waiTv.unmuted],err:(document.querySelector(".ytp-error,.player-error,ytm-player-error-message-renderer")||{}).textContent})})()'
 [ -n "$WS" ] && echo "video before: $(python3 android/ci-cdp.py "$WS" "$V")"
 adb shell input keyevent DPAD_CENTER; sleep 15
 [ -n "$WS" ] && echo "video after OK: $(python3 android/ci-cdp.py "$WS" "$V")"
@@ -50,6 +50,8 @@ shot TVSHOT
 if [ -n "$WS" ]; then
   python3 android/ci-cdp.py "$WS" "location.href='/watch?v=dQw4w9WgXcQ', 1" > /dev/null; sleep 30
   echo "video 2: $(python3 android/ci-cdp.py "$WS" "$V")"
+  sleep 20
+  echo "video 2 later: $(python3 android/ci-cdp.py "$WS" "$V")"
   shot TVSHOT
 fi
 adb logcat -d -s WaiTV:* | grep 'page ' | grep -o 'tv.*' | tail -2 | cut -c1-600

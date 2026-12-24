@@ -196,8 +196,9 @@
     if (v) { try { var p2 = v.play(); if (p2 && p2.catch) p2.catch(function () {}); } catch (e) {} }
     tap();
   }
-  function pause() { var mp = player(), v = video(); if (mp) { try { mp.pauseVideo(); } catch (e) {} } if (v) v.pause(); }
-  function toggle() { var v = video(); if (!v) return; if (v.paused || v.ended) { if (v.ended) v.currentTime = 0; play(); } else pause(); }
+  var userPaused = false, kickAt = 0, kicks = 0;
+  function pause() { userPaused = true; var mp = player(), v = video(); if (mp) { try { mp.pauseVideo(); } catch (e) {} } if (v) v.pause(); }
+  function toggle() { var v = video(); if (!v) return; if (v.paused || v.ended) { userPaused = false; if (v.ended) v.currentTime = 0; play(); } else pause(); }
   function inList(id) { return load(LIST, []).some(function (x) { return x.id === id; }); }
   function addToList() {
     var id = vid(); if (!id) return;
@@ -214,7 +215,7 @@
     if (!wat.isConnected) document.body.appendChild(wat);
     var id = vid(), v = video();
     if (id !== curVid) {
-      curVid = id; wake(); playedFor = '';
+      curVid = id; wake(); playedFor = ''; userPaused = false; kicks = 0;
       resumedSeen = (window.__waiKeep || {}).resumed || 0;
       wNote.classList.remove('on');
       if (bPlay && wat.classList.contains('off') === false) focusOn(bPlay);
@@ -252,6 +253,17 @@
     // (YouTube starts a video it starts by itself without its sound, «Tap to unmute»: its sound back, never during an
     // ad, which yt_noads.js keeps muted)
     if (!isAd && v.muted && !v.paused) { var mp = player(); try { if (mp && mp.unMute) mp.unMute(); } catch (e) {} v.muted = false; st.unmuted = (st.unmuted || 0) + 1; }
+    // (YouTube's own window over the video, «Get the best experience» and the like: closed, it stops the video)
+    [].forEach.call(document.querySelectorAll('[role="dialog"], ytm-bottom-sheet-renderer, bottom-sheet-container, tp-yt-paper-dialog'), function (d) {
+      var r = d.getBoundingClientRect(); if (r.width < 5 || r.height < 5) return;
+      st.dialog = (d.textContent || '').trim().slice(0, 60);
+      var b = [].filter.call(d.querySelectorAll('button, [role="button"]'), function (x) { return /not now|no thanks|dismiss|close|cancel|skip|ليس الآن|لا، شكر|إغلاق|إلغاء|تخط/i.test((x.textContent || '') + ' ' + (x.getAttribute('aria-label') || '')); })[0];
+      if (b) { b.click(); st.closed = (st.closed || 0) + 1; }
+    });
+    // (stopped not by him, after it started: started again, a few times)
+    if (playedFor === id && v.paused && !v.ended && !isAd && !userPaused && v.currentSrc && kicks < 6 && Date.now() - kickAt > 2000) {
+      kickAt = Date.now(); kicks++; st.kicks = (st.kicks || 0) + 1; play();
+    }
     if (v.paused || v.ended) wake();
     if (Date.now() > hideAt && controlsOn()) {
       wat.classList.add('off');
@@ -346,7 +358,7 @@
   // the remote's own keys for playing: play/stop, forward, back
   window.__waiTvMedia = function (k) {
     if (!st.watch) return;
-    if (k === 'pp') toggle(); else if (k === 'play') play(); else if (k === 'pause') pause();
+    if (k === 'pp') toggle(); else if (k === 'play') { userPaused = false; play(); } else if (k === 'pause') pause();
     else if (k === 'ff') seek(10); else if (k === 'rw') seek(-10);
     wake();
   };
