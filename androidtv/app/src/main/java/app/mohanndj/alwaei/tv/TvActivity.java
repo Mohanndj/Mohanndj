@@ -1,0 +1,274 @@
+package app.mohanndj.alwaei.tv;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.speech.RecognizerIntent;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+
+/**
+ * The TV app «يوتيوب الهادئ» (2026-12-24), the owner: «عندي تلفزيون من شركة tcl نظام قوقل هل يمكن أن أشغل اليوتيوب فيه
+ * بدون إعلانات؟ … أقصد نفس ما سوينا في الوعي الشخصي؟», and «أ: نعم، ابنه بهذا الشكل» on the pictures shown to him.
+ * YouTube's site in a web view on the whole screen, as in the phone app's YtPanel: no bridge to anything, the requests
+ * for ads refused, and the phone app's scripts (yt_noads, yt_calm, yt_keep) with the TV's own (yt_tv: our first page,
+ * the video alone with big buttons, the remote's arrows). The remote's «رجوع» and its keys for playing reach the page.
+ */
+public class TvActivity extends Activity {
+    static final String TAG = "WaiTV";
+    static final String HOME = "https://m.youtube.com/";
+    private static final int VOICE = 7;
+    private WebView web;
+    private FrameLayout root;
+    private View full;
+    private WebChromeClient.CustomViewCallback fullCb;
+    private String script = "";
+    private int blocked;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
+        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_calm) + "\n" + raw(R.raw.yt_keep) + "\n" + raw(R.raw.yt_tv);
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false); // (with a remote there is no tap to start a video)
+        s.setGeolocationEnabled(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        // (a TV's web view says it is not a phone, and YouTube's site for phones, which the scripts know, would send its
+        // site for computers instead: the same browser's name, with «Mobile» as a phone's has it)
+        String ua = s.getUserAgentString();
+        if (ua != null && !ua.contains("Mobile")) s.setUserAgentString(ua.replace(" Safari/", " Mobile Safari/"));
+        CookieManager.getInstance().setAcceptCookie(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
+        web.setWebViewClient(new Client());
+        web.setWebChromeClient(new Chrome());
+        web.setFocusable(true);
+        web.requestFocus();
+        if (b != null) web.restoreState(b);
+        if (web.getUrl() == null) web.loadUrl(HOME);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (web != null) web.saveState(out);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // (the TV turned to another app or off: the place kept, the video stopped)
+        if (web != null) web.evaluateJavascript("window.__waiKeepSave&&window.__waiKeepSave();(function(){var v=document.querySelector('video');if(v)v.pause()})()", null);
+        CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) { web.destroy(); web = null; }
+        super.onDestroy();
+    }
+
+    // «رجوع»: the video's whole screen first, then the page's own (its buttons hidden), then YouTube's pages, then out
+    @Override
+    public void onBackPressed() {
+        if (full != null) { hideFull(); return; }
+        if (web == null) { super.onBackPressed(); return; }
+        web.evaluateJavascript("window.__waiTvBack?window.__waiTvBack():'no'", r -> {
+            if (r != null && r.contains("done")) return;
+            if (web != null && web.canGoBack()) web.goBack();
+            else finish();
+        });
+    }
+
+    // the remote's keys for playing, to the page's video
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        String k = null;
+        switch (e.getKeyCode()) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: case KeyEvent.KEYCODE_HEADSETHOOK: k = "pp"; break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY: k = "play"; break;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE: k = "pause"; break;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: k = "ff"; break;
+            case KeyEvent.KEYCODE_MEDIA_REWIND: k = "rw"; break;
+            case KeyEvent.KEYCODE_SEARCH: if (e.getAction() == KeyEvent.ACTION_DOWN) voice(); return true;
+            default: break;
+        }
+        if (k == null) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && web != null)
+            web.evaluateJavascript("window.__waiTvMedia&&window.__waiTvMedia('" + k + "')", null);
+        return true;
+    }
+
+    // the voice search: the TV's own, its words searched on YouTube
+    private void voice() {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "قل ما تبحث عنه");
+        try {
+            startActivityForResult(i, VOICE);
+        } catch (ActivityNotFoundException x) {
+            Toast.makeText(this, "البحث بالصوت غير متاح في هذا التلفزيون: اكتب ما تبحث عنه", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != VOICE || res != RESULT_OK || data == null || web == null) return;
+        ArrayList<String> words = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        if (words == null || words.isEmpty() || words.get(0).trim().isEmpty()) return;
+        try {
+            web.loadUrl("https://m.youtube.com/results?search_query=" + URLEncoder.encode(words.get(0).trim(), "UTF-8"));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String raw(int id) {
+        try (InputStream in = getResources().openRawResource(id)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+            return o.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void inject(WebView v) {
+        if (!script.isEmpty()) v.evaluateJavascript(script, null);
+    }
+
+    // YouTube, its videos and Google's sign-in stay here; nothing else is opened
+    static boolean inside(Uri u) {
+        if (u == null || !"https".equals(u.getScheme()) || u.getHost() == null) return false;
+        String h = u.getHost();
+        return h.equals("youtube.com") || h.endsWith(".youtube.com") || h.equals("youtu.be") || h.equals("google.com") || h.endsWith(".google.com")
+                || h.endsWith(".googleusercontent.com") || h.endsWith(".gstatic.com") || h.endsWith(".ytimg.com") || h.endsWith(".googlevideo.com");
+    }
+
+    // the requests for ads: refused (an empty answer); the same list as the phone app's YtPanel
+    static boolean ad(Uri u) {
+        String h = u.getHost() == null ? "" : u.getHost(), p = u.getPath() == null ? "" : u.getPath();
+        if (h.endsWith("doubleclick.net") || h.endsWith("googleadservices.com") || h.endsWith("googlesyndication.com")
+                || h.equals("imasdk.googleapis.com") || h.endsWith("adservice.google.com")) return true;
+        if (!(h.equals("youtube.com") || h.endsWith(".youtube.com"))) return false;
+        return p.startsWith("/pagead/") || p.startsWith("/api/stats/ads") || p.startsWith("/ptracking") || p.startsWith("/get_midroll_")
+                || p.startsWith("/youtubei/v1/player/ad_break") || p.startsWith("/api/stats/atr");
+    }
+
+    private final class Client extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+            Uri u = req.getUrl();
+            // the voice button of our first page (yt_tv.js): a page never opened
+            if (inside(u) && u.getQueryParameter("wai-voice") != null) { voice(); return true; }
+            return !inside(u); // (a TV has nowhere else to open a link; YouTube's «open in the app» stays here)
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            if (ad(req.getUrl())) {
+                blocked++;
+                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+            }
+            return null;
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            inject(view);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            inject(view);
+            // a line in the TV's log for checking the build (androidtv/ci-tv.sh)
+            view.postDelayed(() -> {
+                if (web != null) web.evaluateJavascript(
+                        "(function(){try{return JSON.stringify({u:location.host,p:location.pathname,bridge:typeof WaiNative,ad:window.__waiAd||null,calm:window.__waiCalm||null,keep:window.__waiKeep||null,tv:window.__waiTv||null})}catch(e){return 'error '+e}})()",
+                        r -> Log.i(TAG, "page " + r + " blocked " + blocked));
+            }, 8000);
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+            inject(view); // (YouTube moves between its pages without loading a new one; the scripts run once a page)
+        }
+    }
+
+    private void hideFull() {
+        if (full == null) return;
+        root.removeView(full);
+        full = null;
+        web.setVisibility(View.VISIBLE);
+        if (fullCb != null) fullCb.onCustomViewHidden();
+        fullCb = null;
+    }
+
+    private final class Chrome extends WebChromeClient {
+        @Override
+        public void onShowCustomView(View view, CustomViewCallback c) {
+            if (full != null) { c.onCustomViewHidden(); return; }
+            full = view;
+            fullCb = c;
+            web.setVisibility(View.GONE);
+            root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+
+        @Override
+        public void onHideCustomView() {
+            hideFull();
+        }
+
+        // no microphone, camera, place or files for YouTube's page
+        @Override
+        public void onPermissionRequest(PermissionRequest req) {
+            req.deny();
+        }
+
+        @Override
+        public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback c) {
+            c.invoke(origin, false, false);
+        }
+
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> c, FileChooserParams p) {
+            c.onReceiveValue(null);
+            return true;
+        }
+    }
+}

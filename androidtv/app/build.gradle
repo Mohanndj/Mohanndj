@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+// the build's number (GitHub's run number): each new app installs over the one before, keeping its data
+def vc = Integer.parseInt((project.findProperty('vc') ?: '1').toString())
+
+// the phone app's YouTube scripts, the same files (ads out, nothing suggested, each video's place and «للاستماع»):
+// copied in when the build starts (not by a task: every task reading the app's files would have to wait on it), so the
+// two never differ
+def shared = "$buildDir/shared/res"
+copy {
+    from('../../android/app/src/main/res/raw') { include 'yt_noads.js', 'yt_calm.js', 'yt_keep.js' }
+    into("$shared/raw")
+}
+
+android {
+    namespace 'app.mohanndj.alwaei.tv'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.mohanndj.alwaei.tv'
+        minSdk 26
+        targetSdk 34
+        versionCode vc
+        versionName "1.${vc}"
+    }
+
+    sourceSets {
+        main.res.srcDirs += [shared]
+    }
+
+    // the phone app's own key (locked in android/app/alwaei.p12.enc, opened by the repository's secret)
+    signingConfigs {
+        release {
+            storeFile file('../../android/app/alwaei.p12')
+            storeType 'pkcs12'
+            storePassword System.getenv('ANDROID_KEY_PASSWORD') ?: ''
+            keyAlias 'alwaei'
+            keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: ''
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
