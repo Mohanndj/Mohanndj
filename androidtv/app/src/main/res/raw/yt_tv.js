@@ -249,6 +249,9 @@
       play();
       if (st.tries % 8 === 0) { playedFor = id; st.played++; } // (four seconds of asking, then left to him)
     }
+    // (YouTube starts a video it starts by itself without its sound, «Tap to unmute»: its sound back, never during an
+    // ad, which yt_noads.js keeps muted)
+    if (!isAd && v.muted && !v.paused) { var mp = player(); try { if (mp && mp.unMute) mp.unMute(); } catch (e) {} v.muted = false; st.unmuted = (st.unmuted || 0) + 1; }
     if (v.paused || v.ended) wake();
     if (Date.now() > hideAt && controlsOn()) {
       wat.classList.add('off');
