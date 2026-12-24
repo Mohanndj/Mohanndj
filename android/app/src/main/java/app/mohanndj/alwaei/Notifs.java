@@ -174,7 +174,7 @@ final class Notifs {
         try {
             // behind the secret number (v287): the notification shows «🔒 تذكير», its window keeps the text for the number
             extra.put("id", data.optString("id", "")).put("key", data.optString("key", "")).put("title", title)
-                    .put("body", data.optString("full", body)).put("lock", data.optBoolean("lock"));
+                    .put("body", data.optString("full", body)).put("lock", data.optBoolean("lock")).put("silent", remSilent);
         } catch (Exception ignored) {
         }
         JSONArray acts = n.optJSONArray("actions");
@@ -203,7 +203,7 @@ final class Notifs {
         String channel = silent ? CH_ALARM_SILENT : late ? (rem ? CH_ALARM_MUTE : CH_ALARM_LATE) : alarmChannel(cfg.optString("tone"), cfg.optBoolean("sound", true));
         JSONObject extra = new JSONObject();
         try {
-            extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock"));
+            extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock")).put("silent", silent);
         } catch (Exception ignored) {
         }
         Notification.Builder b = base(c, channel, title, body).setCategory(Notification.CATEGORY_ALARM)

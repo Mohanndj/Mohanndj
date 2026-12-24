@@ -64,7 +64,13 @@ public class AlarmReceiver extends BroadcastReceiver {
                     if (!action.equals("dismiss")) Notifs.cancel(c, tag);
                     Alarms.cancelQuiet(c, key);
                     if (action.equals("snooze")) {
-                        JSONObject a = new JSONObject().put("key", key).put("id", id).put("title", x.optString("title")).put("body", x.optString("body"));
+                        // v300, his report «ظهر نصه بمنبه»: snoozed, it stays as it was: behind the secret number (the
+                        // notification «🔒 تذكير», its text kept for its window) and «بلا صوت» if so
+                        boolean lk = x.optBoolean("lock");
+                        JSONObject a = new JSONObject().put("key", key).put("id", id).put("title", x.optString("title"))
+                                .put("body", lk ? "🔒 تذكير" : x.optString("body"));
+                        if (lk) a.put("lock", true).put("full", x.optString("body"));
+                        if (x.optBoolean("silent")) a.put("silent", true);
                         Alarms.snooze(c, a);
                     } else if (action.equals("done")) {
                         Alarms.dropDay(c, id, key);
