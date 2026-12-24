@@ -166,7 +166,17 @@
     document.body.appendChild(wat);
   }
   function seek(s) { var v = video(); if (v && !ad() && isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration - 1, v.currentTime + s)); }
-  function toggle() { var v = video(); if (!v) return; if (v.paused || v.ended) { if (v.ended) v.currentTime = 0; v.play(); } else v.pause(); }
+  // (YouTube's own player is asked first: before its first start the video has nothing to play, and only the player
+  // gives it its media)
+  function player() { var mp = document.getElementById('movie_player'); return mp && typeof mp.playVideo === 'function' ? mp : null; }
+  function play() {
+    var mp = player(), v = video();
+    if (mp) { try { mp.playVideo(); } catch (e) {} }
+    if (v && v.currentSrc) { try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} }
+    else if (!mp) { var big = document.querySelector('.ytp-large-play-button, .ytp-play-button, button[aria-label*="Play"], .player-controls-play-button'); if (big) big.click(); }
+  }
+  function pause() { var mp = player(), v = video(); if (mp) { try { mp.pauseVideo(); } catch (e) {} } if (v) v.pause(); }
+  function toggle() { var v = video(); if (!v) return; if (v.paused || v.ended) { if (v.ended) v.currentTime = 0; play(); } else pause(); }
   function inList(id) { return load(LIST, []).some(function (x) { return x.id === id; }); }
   function addToList() {
     var id = vid(); if (!id) return;
@@ -210,8 +220,14 @@
       setTimeout(function () { wNote.classList.remove('on'); }, 6000);
     }
     // (the video started once by itself when its page opens: with a remote there is no tap to start it)
-    if (playedFor !== id && v.readyState >= 2 && v.paused && !v.ended) { playedFor = id; st.played++; try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} }
-    else if (playedFor !== id && !v.paused) playedFor = id;
+    // (once its player is there, or its media is: tried again every half second for a few seconds if it still stands)
+    st.v = { rs: v.readyState, src: !!v.currentSrc, paused: v.paused, t: Math.floor(t), mp: !!player() };
+    if (playedFor !== id && !v.paused) playedFor = id;
+    else if (playedFor !== id && !v.ended && (player() || v.readyState >= 2)) {
+      st.tries = (st.tries || 0) + 1;
+      play();
+      if (st.tries % 8 === 0) { playedFor = id; st.played++; } // (four seconds of asking, then left to him)
+    }
     if (v.paused || v.ended) wake();
     if (Date.now() > hideAt && controlsOn()) {
       wat.classList.add('off');
@@ -306,7 +322,7 @@
   // the remote's own keys for playing: play/stop, forward, back
   window.__waiTvMedia = function (k) {
     if (!st.watch) return;
-    if (k === 'pp') toggle(); else if (k === 'play') { var v = video(); if (v) v.play(); } else if (k === 'pause') { var w = video(); if (w) w.pause(); }
+    if (k === 'pp') toggle(); else if (k === 'play') play(); else if (k === 'pause') pause();
     else if (k === 'ff') seek(10); else if (k === 'rw') seek(-10);
     wake();
   };

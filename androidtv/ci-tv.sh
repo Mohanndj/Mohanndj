@@ -38,7 +38,7 @@ for k in DPAD_DOWN DPAD_DOWN DPAD_CENTER; do adb shell input keyevent $k; sleep 
 sleep 30
 adb shell input keyevent DPAD_CENTER; sleep 2
 shot TVSHOT
-adb logcat -d -s WaiTV:* | grep 'page ' | tail -2
+adb logcat -d -s WaiTV:* | grep 'page ' | grep -o 'tv.*' | tail -2 | cut -c1-600
 adb shell input keyevent BACK; sleep 3; adb shell input keyevent BACK; sleep 3
 adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after back: still open" || echo "after back: closed"
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5

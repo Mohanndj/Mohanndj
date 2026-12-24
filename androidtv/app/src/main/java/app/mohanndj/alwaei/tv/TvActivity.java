@@ -216,18 +216,23 @@ public class TvActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             inject(view);
-            // a line in the TV's log for checking the build (androidtv/ci-tv.sh)
-            view.postDelayed(() -> {
-                if (web != null) web.evaluateJavascript(
-                        "(function(){try{return JSON.stringify({u:location.host,p:location.pathname,bridge:typeof WaiNative,ad:window.__waiAd||null,calm:window.__waiCalm||null,keep:window.__waiKeep||null,tv:window.__waiTv||null})}catch(e){return 'error '+e}})()",
-                        r -> Log.i(TAG, "page " + r + " blocked " + blocked));
-            }, 8000);
+            logSoon();
         }
 
         @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
             inject(view); // (YouTube moves between its pages without loading a new one; the scripts run once a page)
+            logSoon();
         }
+    }
+
+    // a line in the TV's log for checking the build (androidtv/ci-tv.sh), a while after each page
+    private void logSoon() {
+        root.postDelayed(() -> {
+            if (web != null) web.evaluateJavascript(
+                    "(function(){try{return JSON.stringify({u:location.host,p:location.pathname,bridge:typeof WaiNative,ad:window.__waiAd||null,calm:window.__waiCalm||null,keep:window.__waiKeep||null,tv:window.__waiTv||null})}catch(e){return 'error '+e}})()",
+                    r -> Log.i(TAG, "page " + r + " blocked " + blocked));
+        }, 12000);
     }
 
     private void hideFull() {
