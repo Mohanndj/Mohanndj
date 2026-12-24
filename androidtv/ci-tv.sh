@@ -41,7 +41,7 @@ adb shell input keyevent DPAD_CENTER; sleep 2
 PID=$(adb shell pidof app.mohanndj.alwaei.tv | tr -d '\r')
 adb forward tcp:9224 "localabstract:webview_devtools_remote_$PID" > /dev/null
 WS=$(curl -s -m 5 localhost:9224/json | python3 -c "import sys,json; print([p for p in json.load(sys.stdin) if 'youtube.com' in p.get('url','')][0]['webSocketDebuggerUrl'])" 2>/dev/null)
-V='(function(){var v=document.querySelector("video");return JSON.stringify({url:location.pathname+location.search,v:v&&{rs:v.readyState,src:!!v.currentSrc,paused:v.paused,t:v.currentTime},focus:(document.activeElement||{}).textContent,tv:window.__waiTv&&window.__waiTv.v})})()'
+V='(function(){var v=document.querySelector("video");return JSON.stringify({url:location.pathname+location.search,v:v&&{rs:v.readyState,src:!!v.currentSrc,paused:v.paused,t:v.currentTime},focus:(document.activeElement||{}).textContent,tv:window.__waiTv&&window.__waiTv.v,taps:window.__waiTv&&window.__waiTv.taps})})()'
 [ -n "$WS" ] && echo "video before: $(python3 android/ci-cdp.py "$WS" "$V")"
 adb shell input keyevent DPAD_CENTER; sleep 15
 [ -n "$WS" ] && echo "video after OK: $(python3 android/ci-cdp.py "$WS" "$V")"
@@ -51,3 +51,4 @@ adb shell input keyevent BACK; sleep 3; adb shell input keyevent BACK; sleep 3
 adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after back: still open" || echo "after back: closed"
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5
 exit 0
+adb logcat -d -s WaiTV:* | grep tapped | tail -3

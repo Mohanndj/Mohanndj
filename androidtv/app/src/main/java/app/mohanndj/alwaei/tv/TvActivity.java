@@ -245,6 +245,34 @@ public class TvActivity extends Activity {
     }
 
     private final class Chrome extends WebChromeClient {
+        // YouTube's player, before its first start, waits for a real touch: yt_tv.js says where its «play» is
+        // («wai-tap:x,y», parts of the page's width and height), and the app touches it there
+        @Override
+        public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
+            String t = m.message();
+            if (t == null || !t.startsWith("wai-tap:") || web == null) return false;
+            try {
+                String[] xy = t.substring(8).split(",");
+                float x = Float.parseFloat(xy[0]) * web.getWidth(), y = Float.parseFloat(xy[1]) * web.getHeight();
+                long at = android.os.SystemClock.uptimeMillis();
+                android.view.MotionEvent d = android.view.MotionEvent.obtain(at, at, android.view.MotionEvent.ACTION_DOWN, x, y, 0);
+                d.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                web.dispatchTouchEvent(d);
+                d.recycle();
+                web.postDelayed(() -> {
+                    if (web == null) return;
+                    long t2 = android.os.SystemClock.uptimeMillis();
+                    android.view.MotionEvent u = android.view.MotionEvent.obtain(at, t2, android.view.MotionEvent.ACTION_UP, x, y, 0);
+                    u.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                    web.dispatchTouchEvent(u);
+                    u.recycle();
+                    Log.i(TAG, "tapped " + x + "," + y);
+                }, 60);
+            } catch (Exception ignored) {
+            }
+            return true;
+        }
+
         @Override
         public void onShowCustomView(View view, CustomViewCallback c) {
             if (full != null) { c.onCustomViewHidden(); return; }

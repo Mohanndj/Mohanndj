@@ -169,11 +169,28 @@
   // (YouTube's own player is asked first: before its first start the video has nothing to play, and only the player
   // gives it its media)
   function player() { var mp = document.getElementById('movie_player'); return mp && typeof mp.playVideo === 'function' ? mp : null; }
+  // before its first start YouTube's player on this site waits for a real touch, which a remote has not: our layer is
+  // put aside a moment, and the app touches YouTube's own «play» for him (it hears «wai-tap» in the page's console)
+  var tapAt = 0, tapUntil = 0;
+  function tap() {
+    if (Date.now() - tapAt < 4000) return;
+    tapAt = Date.now(); tapUntil = tapAt + 1500; st.taps = (st.taps || 0) + 1;
+    document.documentElement.classList.remove('wai-tvwatch');
+    setTimeout(function () {
+      var at = null;
+      [].some.call(document.querySelectorAll('.ytp-large-play-button, .player-controls-play-button, button.ytp-play-button, button[aria-label^="Play"], button[aria-label^="تشغيل"], #movie_player, #player-container-id, .player-container'), function (e) {
+        var r = e.getBoundingClientRect();
+        if (r.width < 10 || r.height < 10 || r.bottom < 0 || r.top > innerHeight) return false;
+        at = { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight }; return true;
+      });
+      if (at) console.log('wai-tap:' + at.x.toFixed(3) + ',' + at.y.toFixed(3));
+    }, 400);
+  }
   function play() {
     var mp = player(), v = video();
+    if (v && v.currentSrc) { try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} return; }
     if (mp) { try { mp.playVideo(); } catch (e) {} }
-    if (v && v.currentSrc) { try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} }
-    else if (!mp) { var big = document.querySelector('.ytp-large-play-button, .ytp-play-button, button[aria-label*="Play"], .player-controls-play-button'); if (big) big.click(); }
+    tap();
   }
   function pause() { var mp = player(), v = video(); if (mp) { try { mp.pauseVideo(); } catch (e) {} } if (v) v.pause(); }
   function toggle() { var v = video(); if (!v) return; if (v.paused || v.ended) { if (v.ended) v.currentTime = 0; play(); } else pause(); }
@@ -335,7 +352,7 @@
     var root = document.documentElement;
     root.classList.add('wai-tv');
     root.classList.toggle('wai-tvhome', h);
-    root.classList.toggle('wai-tvwatch', w);
+    root.classList.toggle('wai-tvwatch', w && Date.now() > tapUntil);
     if (h) {
       drawHome();
       if (!home.contains(document.activeElement)) focusOn(home.querySelector('.tvh-go') || input);
