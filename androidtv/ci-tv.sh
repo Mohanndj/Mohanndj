@@ -46,6 +46,12 @@ V='(function(){var v=document.querySelector("video");return JSON.stringify({url:
 adb shell input keyevent DPAD_CENTER; sleep 15
 [ -n "$WS" ] && echo "video after OK: $(python3 android/ci-cdp.py "$WS" "$V")"
 shot TVSHOT
+# another video (the one the phone app's check plays), opened from the page
+if [ -n "$WS" ]; then
+  python3 android/ci-cdp.py "$WS" "location.href='/watch?v=dQw4w9WgXcQ', 1" > /dev/null; sleep 30
+  echo "video 2: $(python3 android/ci-cdp.py "$WS" "$V")"
+  shot TVSHOT
+fi
 adb logcat -d -s WaiTV:* | grep 'page ' | grep -o 'tv.*' | tail -2 | cut -c1-600
 adb shell input keyevent BACK; sleep 3; adb shell input keyevent BACK; sleep 3
 adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after back: still open" || echo "after back: closed"
