@@ -37,6 +37,14 @@ adb logcat -c
 for k in DPAD_DOWN DPAD_DOWN DPAD_CENTER; do adb shell input keyevent $k; sleep 3; done
 sleep 30
 adb shell input keyevent DPAD_CENTER; sleep 2
+# the video, asked of the page (the test build's debugging): as it stands, then after «موافق» on «تشغيل»
+PID=$(adb shell pidof app.mohanndj.alwaei.tv | tr -d '\r')
+adb forward tcp:9224 "localabstract:webview_devtools_remote_$PID" > /dev/null
+WS=$(curl -s -m 5 localhost:9224/json | python3 -c "import sys,json; print([p for p in json.load(sys.stdin) if 'youtube.com' in p.get('url','')][0]['webSocketDebuggerUrl'])" 2>/dev/null)
+V='(function(){var v=document.querySelector("video");return JSON.stringify({url:location.pathname+location.search,v:v&&{rs:v.readyState,src:!!v.currentSrc,paused:v.paused,t:v.currentTime},focus:(document.activeElement||{}).textContent,tv:window.__waiTv&&window.__waiTv.v})})()'
+[ -n "$WS" ] && echo "video before: $(python3 android/ci-cdp.py "$WS" "$V")"
+adb shell input keyevent DPAD_CENTER; sleep 15
+[ -n "$WS" ] && echo "video after OK: $(python3 android/ci-cdp.py "$WS" "$V")"
 shot TVSHOT
 adb logcat -d -s WaiTV:* | grep 'page ' | grep -o 'tv.*' | tail -2 | cut -c1-600
 adb shell input keyevent BACK; sleep 3; adb shell input keyevent BACK; sleep 3
