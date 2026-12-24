@@ -178,7 +178,7 @@
     document.documentElement.classList.remove('wai-tvwatch');
     setTimeout(function () {
       var at = null;
-      [].some.call(document.querySelectorAll('.ytp-large-play-button, .player-controls-play-button, button.ytp-play-button, button[aria-label^="Play"], button[aria-label^="تشغيل"], #movie_player, #player-container-id, .player-container'), function (e) {
+      [].some.call(document.querySelectorAll('.ytmVideoPlayerOverlayPlayButton, .ytp-large-play-button, .player-controls-play-button, button.ytp-play-button, button[aria-label^="Play"], button[aria-label^="تشغيل"], #movie_player, #player-container-id, .player-container'), function (e) {
         var r = e.getBoundingClientRect();
         if (r.width < 10 || r.height < 10 || r.bottom < 0 || r.top > innerHeight) return false;
         at = { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height / 2) / innerHeight }; return true;
@@ -189,7 +189,11 @@
   function play() {
     var mp = player(), v = video();
     if (v && v.currentSrc) { try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} return; }
+    // (as the phone app's check starts it: YouTube's own «play» pressed, its player and its video asked)
+    var big = document.querySelector('.ytmVideoPlayerOverlayPlayButton, .ytp-large-play-button');
+    if (big) { try { big.click(); } catch (e) {} }
     if (mp) { try { mp.playVideo(); } catch (e) {} }
+    if (v) { try { var p2 = v.play(); if (p2 && p2.catch) p2.catch(function () {}); } catch (e) {} }
     tap();
   }
   function pause() { var mp = player(), v = video(); if (mp) { try { mp.pauseVideo(); } catch (e) {} } if (v) v.pause(); }
