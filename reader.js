@@ -604,7 +604,7 @@ function rdPopsClose() {
   if ($('rdFPanel') && !$('rdFPanel').hidden) { rdFPanel(false); return true; }
   if ($('rdPenBar') && !$('rdPenBar').hidden) { rdPenBar(false); return true; }
   if ($('rdTmPop') && !$('rdTmPop').hidden) { $('rdTmPop').hidden = true; return true; }
-  if (rdPopReq()) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return true; }
+  if (rdPopReq()) { rdMsg('أكمل النافذة بأحد أزرارها أولاً.'); return true; }
   if ($('rdPop') && !$('rdPop').hidden) { rdPopHide(); rdBubbleHide(); return true; }
   if ($('rdBubble') && !$('rdBubble').hidden) { rdBubbleHide(); return true; }
   if (rdState && $('rdView').classList.contains('rd-panel-on') && innerWidth < 700) { rdPanelToggle(); return true; }
@@ -807,7 +807,7 @@ function rdModeShow() {
 }
 function rdAction(a, el, e) {
   const st = rdState;
-  if (rdPopReq() && a !== 'presave' && a !== 'postsave' && a !== 'prenot' && !(el && el.closest && el.closest('#rdPop'))) { rdMsg('أجب عن السؤالين أولاً، ثم أكمل.'); return; }
+  if (rdPopReq() && a !== 'presave' && a !== 'postsave' && a !== 'prenot' && !(el && el.closest && el.closest('#rdPop'))) { rdMsg('أكمل النافذة بأحد أزرارها أولاً.'); return; }
   if (a === 'close') { rdClose(); return; }
   if (a === 'menu') { rdMenu(); return; }
   if (a === 'fpanel') { rdFPanel(); return; }
@@ -885,8 +885,8 @@ function rdAction(a, el, e) {
   if (a === 'tm') { rdTm(el.dataset.v); }
 }
 // a field left focused in a closed form keeps the dictation microphone floating above the page
-// the timer's questions («قبل القراءة» and «بعد الجلسة») must be answered: his words «اجعل الإجابة إلزامية على
-// أسئلة المؤقت» (v237): no «تخطَّ», and nothing closes them (back, the reader's buttons, a tap) until both are written
+// the timer's questions («قبل القراءة» and «بعد الجلسة») stay until one of their buttons (v237: back, the reader's
+// buttons and a tap do not close them); the answers are optional (v300, his words «أتراجع الآن واجعله الإجابة اختيارية»)
 function rdPopReq() { const pop = $('rdPop'); return !!(pop && !pop.hidden && pop.dataset.req); }
 function rdPopHide(force) {
   const pop = $('rdPop');
@@ -2372,7 +2372,7 @@ function rdTm(v) {
   if (v === 'own') { const m = Math.round(num(($('rdTmMin') || {}).value || '')); if (!(m >= 1 && m <= 600)) { toast('اكتب الدقائق، مثل: ٢٥'); return; } v = String(m); }
   const fresh = !wrTmS && /^\d+$/.test(v);
   $('rdTmPop').hidden = true;
-  if (fresh && b) { // (v236) a session begins: «قبل القراءة»; (v237) the timer starts when both are answered
+  if (fresh && b) { // (v236) a session begins: «قبل القراءة»; (v300) the timer starts on «ابدأ»; the answers are optional
     rdSess({ id: b.id, from: rdBookPage(b, rdState.cur), pre: ['', ''], wait: v });
     rdPrePop();
     return;
@@ -2395,22 +2395,12 @@ function rdPrePop() {
   pop.className = 'rd-pop rd-rem';
   pop.innerHTML = `<b class="rd-ex-h">قبل القراءة</b>
     <div class="rd-remf">${rdPre().map(([q, x], i) => `<label class="field"><span>${rdQLabel('١٢'[i], q, x)}</span><textarea id="rdPre${i}" rows="2" dir="rtl">${esc(s.pre[i] || '')}</textarea></label>`).join('')}</div>
-    <div class="btn-row"><button type="button" class="primary" data-rd="presave">ابدأ القراءة والمؤقت</button><button type="button" class="ghost" data-rd="prenot">لا أقرأ الآن</button></div>
-    <p class="note-text rd-req" id="rdReqMsg" hidden>أجب عن السؤالين لتبدأ.</p>`;
+    <div class="btn-row"><button type="button" class="primary" data-rd="presave">ابدأ القراءة والمؤقت</button><button type="button" class="ghost" data-rd="prenot">لا أقرأ الآن</button></div>`;
   pop.dataset.req = '1'; pop.hidden = false;
   setTimeout(() => { const x = $('rdPre0'); if (x) x.focus(); }, 50);
 }
-function rdReqMiss(ids) { // the first empty answer: marked and focused, its line shown
-  const miss = ids.map((id) => $(id)).filter((x) => x && !x.value.trim());
-  ids.forEach((id) => { const x = $(id); if (x) x.classList.toggle('rd-miss', miss.includes(x)); });
-  if (!miss.length) return false;
-  const m = $('rdReqMsg'); if (m) m.hidden = false;
-  miss[0].focus();
-  return true;
-}
 function rdPreSave() {
   const s = rdSess();
-  if (rdReqMiss(['rdPre0', 'rdPre1'])) return;
   if (s) {
     s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : ''));
     const v = s.wait; delete s.wait; s.t = Date.now(); rdSess(s);
@@ -2486,8 +2476,7 @@ function rdPostPop() {
     ${(s.pts || []).length ? `<p class="note-text">ومعها نقاطك أثناء القراءة: ${(s.pts || []).length}</p>` : ''}
     <p class="note-text explain">تُحفظ في تبويب «بعد الجلسة» في صفحة الكتاب، مع جوابيك «قبل القراءة».</p>
     ${s.full && Date.now() - s.end < 1800000 ? `<div class="rd-ext"><span>أو مدّد الجلسة:</span>${RD_EXT.map((m) => `<button type="button" class="chip" data-rd="ext" data-v="${m}">${wrNum(m)} د</button>`).join('')}</div>` : ''}
-    <div class="btn-row"><button type="button" class="primary" data-rd="postsave">احفظ</button></div>
-    <p class="note-text rd-req" id="rdReqMsg" hidden>أجب عن السؤالين لتحفظ الجلسة.</p>`;
+    <div class="btn-row"><button type="button" class="primary" data-rd="postsave">احفظ</button></div>`;
   pop.dataset.req = '1'; pop.hidden = false;
 }
 // (v242, his words «إذا انتهى وقت القراءة المقرر اجعل من ضمن الخيارات تمديد الجلسة»: when the time set ran out, not
@@ -2508,7 +2497,6 @@ function rdExtend(v) {
 function rdPostSave() {
   const s = rdSess(), b = rdBook();
   if (!s || !b) { rdPopHide(true); return; }
-  if (rdReqMiss(['rdPost0', 'rdPost1'])) return;
   const pg = (id) => { const x = ($(id).value || '').match(/[0-9٠-٩۰-۹]+/); return x ? Math.round(num(x[0])) : ''; };
   const a = [0, 1].map((i) => $(`rdPost${i}`).value.trim());
   if (a.some(Boolean) || s.pre.some(Boolean) || (s.pts || []).length) {

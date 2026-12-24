@@ -226,7 +226,7 @@ const RN_QS = [['ماذا بقي في ذهني؟', 'أجيب والكتاب مغ
 // الصفحات»: «من صفحة» and «إلى صفحة» for «بعد الجلسة» only; the book's page does not move
 const rnQsHTML = (bare, pages) => `<div class="rs-after">${bare ? '' : '<b>بعد الجلسة</b>'}${pages ? `<div class="rn-pgs"><label class="field"><span>من صفحة</span><input type="text" inputmode="numeric" id="rnFrom" class="num-in" placeholder="${pages.page ? digitsOut(String(pages.page)) : 'مثل: ٢٠'}" data-novoice autocomplete="off"></label><label class="field"><span>إلى صفحة</span><input type="text" inputmode="numeric" id="rnTo" class="num-in" placeholder="مثل: ${digitsOut(String((pages.page || 0) + 20))}" data-novoice autocomplete="off"></label></div>` : ''}${RN_QS.map(([q, x], i) => `<label class="field"><span>${'٦٧'[i]}- ${q}${x ? ` – ${x}` : ''}</span><textarea id="rnQ${i}" rows="3"></textarea></label>`).join('')}</div>`;
 // (v236) «بعد الجلسة» was answered today in the reader, when its timer ended: the card does not ask it again
-const rnRdToday = (b) => !!b && b.after.some((e) => e.rd && e.d === today());
+const rnRdToday = (b) => !!b && b.after.some((e) => e.rd && e.d === today() && e.a.some(Boolean)); // (v300) answered, not left empty
 // (v194) the answers: one entry in the book's own tab «بعد الجلسة» (no longer a benefit), from page to page,
 // each answer under its question (none = nothing saved)
 function rnQsSave(b, from, to, d) {
