@@ -48,7 +48,7 @@ public class TvActivity extends Activity {
     private FrameLayout root;
     private View full;
     private WebChromeClient.CustomViewCallback fullCb;
-    private String script = "";
+    private String script = "", models = "";
     private int blocked;
     private boolean pageVoice; // (the voice search asked by YouTube's own microphone, its words given back to it)
 
@@ -57,6 +57,9 @@ public class TvActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
         script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + raw(R.raw.yt_music);
+        // the two builds of the model that keeps the speech (yt_music.js), handed to the page as text
+        models = "window.__waiRnn='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise), android.util.Base64.NO_WRAP)
+                + "';window.__waiRnnS='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise_small), android.util.Base64.NO_WRAP) + "'";
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (debug) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
@@ -195,20 +198,28 @@ public class TvActivity extends Activity {
         }
     }
 
-    private String raw(int id) {
+    private byte[] bytes(int id) {
         try (InputStream in = getResources().openRawResource(id)) {
             java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
-            return o.toString("UTF-8");
+            return o.toByteArray();
         } catch (Exception e) {
-            return "";
+            return new byte[0];
         }
     }
 
+    private String raw(int id) {
+        return new String(bytes(id), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     private void inject(WebView v) {
-        if (!script.isEmpty()) v.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";\n" + script, null);
+        if (script.isEmpty()) return;
+        // (the models are two million letters: given once a page, to a page of YouTube that does not have them yet)
+        v.evaluateJavascript("(window.__waiRnn||!/(^|\\.)youtube\\.com$/.test(location.hostname))?1:0",
+                r -> { if (web != null && !"1".equals(r)) v.evaluateJavascript(models, null); });
+        v.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";\n" + script, null);
     }
 
     // back from the settings: the filter as they now say
@@ -297,6 +308,11 @@ public class TvActivity extends Activity {
         public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
             String t = m.message();
             if ("wai-voice".equals(t)) { pageVoice = true; voice(); return true; }
+            if ("wai-slow".equals(t)) { // (yt_music.js: neither build of the model keeps up on this TV, the sound is left as it is)
+                Toast.makeText(TvActivity.this, "تلفزيونك لا يلحق بعزل الكلام عن الموسيقى، فتُرك الصوت كما هو.", Toast.LENGTH_LONG).show();
+                Log.i(TAG, "music slow");
+                return true;
+            }
             if (t == null || !t.startsWith("wai-tap:") || web == null) return false;
             try {
                 String[] xy = t.substring(8).split(",");

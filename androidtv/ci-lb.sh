@@ -60,6 +60,8 @@ shot TVSHOT
 # a video
 cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 25
 echo "watch: $(cdp "$P")"
+# the speech kept and the music lowered (yt_music.js): which way it runs here, and how much of the time it takes
+echo "music: $(cdp 'JSON.stringify(window.__waiMusicSt)')"
 shot TVSHOT
 for k in DPAD_DOWN DPAD_DOWN; do adb shell input keyevent $k; sleep 3; done
 echo "watch down: $(cdp "$P")"
@@ -88,4 +90,5 @@ adb shell input keyevent BACK; sleep 3
 adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after settings: still open" || echo "after settings: closed"
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5
 adb logcat -d -s WaiTV:* | grep 'page ' | tail -4 | cut -c1-800
+adb logcat -d -s WaiTV:* | grep -c 'music slow' | sed 's/^/music slow told: /'
 exit 0

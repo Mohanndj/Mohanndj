@@ -14,8 +14,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * The TV app's settings (2026-12-25), the owner: «واجعل ذلك خيارا عاما ألغيه من الاعدادات» (the filter that lessens the
- * music, yt_music.js: on unless turned off here). Opened from its own tile among the TV's apps, or the remote's «menu».
+ * The TV app's settings (2026-12-25), the owner: «واجعل ذلك خيارا عاما ألغيه من الاعدادات» (what keeps the speech and
+ * lessens the music, yt_music.js: on unless turned off here). Opened from its own tile among the TV's apps, the remote's
+ * «menu», or «back» on YouTube's first page.
  */
 public class SettingsActivity extends Activity {
     static final String PREFS = "wai", MUSIC = "music";
@@ -78,7 +79,7 @@ public class SettingsActivity extends Activity {
     private void show() {
         boolean on = music(this);
         toggle.setText(on ? "تخفيف الموسيقى: يعمل ✓" : "تخفيف الموسيقى: مطفأ");
-        state.setText(on ? "يخفّف الموسيقى في كل مقطع ويُبقي الكلام. قد يجعل الصوت أرقّ."
+        state.setText(on ? "يعزل الكلام في كل مقطع ويخفّف الموسيقى. قد تبقى موسيقى خافتة تحت الكلام نفسه."
                 : "صوت المقاطع كما هو، بلا تخفيف.");
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(18 * getResources().getDisplayMetrics().density);
