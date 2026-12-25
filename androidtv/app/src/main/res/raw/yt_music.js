@@ -8,12 +8,6 @@
 // Measured here on speech mixed with music, not on a TV: between the sentences the music falls by 25 dB and more; under
 // the speech itself part of it stays. It lowers music, it does not delete every note.
 (function () {
-  if (window.__waiMusicSt) { window.__waiMusicSt.apply(); return; }
-  var st = window.__waiMusicSt = { on: false, el: 0, err: '', mode: '', size: '', why: '', load: -1, slow: false, rate: 0 };
-  var AC = window.AudioContext || window.webkitAudioContext;
-  var ctx, src, el, chain, mod, trying = false, failed = false, small = false;
-  var srcs = window.WeakMap ? new WeakMap() : null; // (a video's sound can be taken only once: kept, for a video that comes back)
-
   // What the model asks of the one who runs it: more memory, and copying inside it (the builds of @jitsi/rnnoise-wasm).
   // host() and core() take nothing from outside themselves: their text is also what the sound's own thread is given.
   function host() {
@@ -72,11 +66,38 @@
     };
   }
 
-  var code = 'var host=' + host + ',core=' + core + ';registerProcessor("wai-speech",class extends AudioWorkletProcessor{' +
-    'constructor(o){super();var t=this,p=t.port,q=o.processorOptions;p.onmessage=function(){t.run=null;t.dead=1};' +
-    'try{var h=host();t.run=core(h.start(new WebAssembly.Instance(new WebAssembly.Module(q.model),h.imp)),function(m){p.postMessage(m)},q.small);p.postMessage({ok:1})}catch(e){p.postMessage({err:String(e)})}}' +
-    'process(i,o){var a=i[0],b=o[0],k;if(this.run)try{this.run(a[0],a[1],b[0],b[1],b[0].length);return true}catch(e){this.run=null;this.port.postMessage({broke:String(e)})}' +
-    'for(k=0;k<b.length;k++)if(a[k]||a[0])b[k].set(a[k]||a[0]);return !this.dead}})';
+  // The same work in the sound's own thread, away from the page's (a page busy drawing does not make the sound stutter
+  // there). A piece that breaks passes as it came, and so does all after it, until the page takes the model off.
+  function thread() {
+    registerProcessor('wai-speech', class extends AudioWorkletProcessor {
+      constructor(o) {
+        super();
+        var t = this, p = t.port, q = o.processorOptions, h;
+        p.onmessage = function () { t.run = null; t.dead = 1; };
+        try {
+          h = host();
+          t.run = core(h.start(new WebAssembly.Instance(new WebAssembly.Module(q.model), h.imp)), function (m) { p.postMessage(m); }, q.small);
+          p.postMessage({ ok: 1 });
+        } catch (e) { p.postMessage({ err: String(e) }); }
+      }
+      process(i, o) {
+        var a = i[0], b = o[0], k;
+        if (this.run) try { this.run(a[0], a[1], b[0], b[1], b[0].length); return true; } catch (e) { this.run = null; this.port.postMessage({ broke: String(e) }); }
+        for (k = 0; k < b.length; k++) if (a[k] || a[0]) b[k].set(a[k] || a[0]);
+        return !this.dead;
+      }
+    });
+  }
+  // This file is also what the app gives that thread when the page's rules refuse a script made in the page
+  // (TvActivity serves it as /wai-speech.js of the page's own address): there, only the part above runs.
+  if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') { thread(); return; }
+
+  if (window.__waiMusicSt) { window.__waiMusicSt.apply(); return; }
+  var st = window.__waiMusicSt = { on: false, el: 0, err: '', mode: '', size: '', why: '', made: '', load: -1, slow: false, rate: 0 };
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var ctx, src, el, chain, mod, trying = false, failed = false, small = false;
+  var srcs = window.WeakMap ? new WeakMap() : null; // (a video's sound can be taken only once: kept, for a video that comes back)
+  var code = 'var host=' + host + ',core=' + core + ';(' + thread + ')()';
 
   function note(e) { st.err = String(e && e.message || e).slice(0, 120); }
   // the model cannot run here: the sound as it is from here on (the app tells the viewer once)
@@ -151,7 +172,12 @@
     }
     if (!ctx.audioWorklet || !window.AudioWorkletNode) { inPage('no worklet'); return; }
     try {
-      mod = mod || ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+      // the thread's script, asked for once a page: one made here, and if the page's rules refuse that (st.made says
+      // how), this same file from the page's own address, where the app answers with it
+      mod = mod || ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' }))).catch(function (e) {
+        st.made = String(e && e.message || e).slice(0, 80);
+        return ctx.audioWorklet.addModule(location.origin + '/wai-speech.js');
+      });
       mod.then(function () {
         var node = new AudioWorkletNode(ctx, 'wai-speech', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
           channelCount: 2, channelCountMode: 'explicit', processorOptions: { model: u, small: tiny } });

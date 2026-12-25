@@ -49,6 +49,7 @@ public class TvActivity extends Activity {
     private View full;
     private WebChromeClient.CustomViewCallback fullCb;
     private String script = "", models = "";
+    private byte[] speech = new byte[0]; // (yt_music.js as a file, for the sound's own thread)
     private int blocked;
     private boolean pageVoice; // (the voice search asked by YouTube's own microphone, its words given back to it)
 
@@ -56,7 +57,8 @@ public class TvActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
-        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + raw(R.raw.yt_music);
+        speech = bytes(R.raw.yt_music);
+        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + new String(speech, java.nio.charset.StandardCharsets.UTF_8);
         // the two builds of the model that keeps the speech (yt_music.js), handed to the page as text
         models = "window.__waiRnn='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise), android.util.Base64.NO_WRAP)
                 + "';window.__waiRnnS='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise_small), android.util.Base64.NO_WRAP) + "'";
@@ -258,6 +260,11 @@ public class TvActivity extends Activity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+            // yt_music.js for the sound's own thread: YouTube's page refuses a script made in the page, so the thread asks
+            // for it at the page's own address, and the app answers with the file (nothing goes out to YouTube)
+            Uri u = req.getUrl();
+            if ("/wai-speech.js".equals(u.getPath()) && u.getHost() != null && (u.getHost().equals("youtube.com") || u.getHost().endsWith(".youtube.com")))
+                return new WebResourceResponse("application/javascript", "utf-8", new ByteArrayInputStream(speech));
             if (ad(req.getUrl())) {
                 blocked++;
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));

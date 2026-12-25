@@ -68,6 +68,22 @@ cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sl
 echo "watch: $(cdp "$P")"
 # the speech kept and the music lowered (yt_music.js): which way it runs here, and how much of the time it takes
 echo "music: $(cdp 'JSON.stringify(window.__waiMusicSt)')"
+# the sound's own thread in YouTube's page: does it take a script made in the page, one written as an address, the app's
+# own copy (/wai-speech.js); what the page's rules said of each, and the rules themselves
+W=$(cat <<'JS'
+(function(){var out={ua:(navigator.userAgent.match(/Chrome\/[0-9.]+/)||[""])[0],v:[]};
+addEventListener("securitypolicyviolation",function(e){out.v.push(e.violatedDirective+" "+String(e.blockedURI).slice(0,40)+" "+e.disposition)});
+var c=new AudioContext();
+function code(n){return 'registerProcessor("'+n+'",class extends AudioWorkletProcessor{process(){return false}})'}
+function t(n,u){return c.audioWorklet.addModule(u).then(function(){out[n]="ok"},function(e){out[n]=String(e).slice(0,80)})}
+return t("made",URL.createObjectURL(new Blob([code("wai-a")],{type:"application/javascript"})))
+.then(function(){return t("data","data:application/javascript,"+encodeURIComponent(code("wai-b")))})
+.then(function(){return t("own",location.origin+"/wai-speech.js")})
+.then(function(){return fetch(location.pathname).then(function(r){out.csp=(r.headers.get("content-security-policy")||"").slice(0,500);out.ro=(r.headers.get("content-security-policy-report-only")||"").slice(0,200)},function(e){out.csp="fetch "+e})})
+.then(function(){c.close();return JSON.stringify(out)})})()
+JS
+)
+echo "thread: $(cdp "$W")"
 shot TVSHOT
 for k in DPAD_DOWN DPAD_DOWN; do adb shell input keyevent $k; sleep 3; done
 echo "watch down: $(cdp "$P")"
