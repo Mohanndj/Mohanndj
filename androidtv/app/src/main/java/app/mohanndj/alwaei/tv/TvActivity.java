@@ -52,6 +52,10 @@ public class TvActivity extends Activity {
     private byte[] speech = new byte[0]; // (yt_music.js as a file, for the sound's own thread)
     private int blocked;
     private boolean pageVoice; // (the voice search asked by YouTube's own microphone, its words given back to it)
+    private android.widget.LinearLayout line; // (the music setting's line over a video)
+    private android.widget.TextView lineA, lineB;
+    private String watched = ""; // (the video whose page is open, so that its line is shown once)
+    private boolean musicDown; // (this page said the model cannot run or keep up on this TV)
 
     @Override
     protected void onCreate(Bundle b) {
@@ -59,9 +63,6 @@ public class TvActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
         speech = bytes(R.raw.yt_music);
         script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + new String(speech, java.nio.charset.StandardCharsets.UTF_8);
-        // the two builds of the model that keeps the speech (yt_music.js), handed to the page as text
-        models = "window.__waiRnn='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise), android.util.Base64.NO_WRAP)
-                + "';window.__waiRnnS='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise_small), android.util.Base64.NO_WRAP) + "'";
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (debug) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
@@ -153,6 +154,102 @@ public class TvActivity extends Activity {
         Log.i(TAG, "leave ask");
     }
 
+    // The setting on the video's own page (2026-12-25), the owner: «أضف الإعداد إلى صفحة المقطع نفسه بحيث يسهل إيقافه أو
+    // تركه», and «أ: تتغيّر الحال فوراً» on the picture of two ways. The video page's arrows and «OK» are all YouTube's, so:
+    // a long press of «back» while a video's page is open turns the setting off or on (the same one as the settings'
+    // screen: it stays for the videos after), and a line over the video says its state for a few seconds. A short «back»
+    // is as before.
+    @Override
+    public boolean onKeyLongPress(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_BACK && watching()) {
+            boolean on = !SettingsActivity.music(this);
+            getSharedPreferences(SettingsActivity.PREFS, MODE_PRIVATE).edit().putBoolean(SettingsActivity.MUSIC, on).apply();
+            if (web != null) {
+                give(web);
+                web.evaluateJavascript("window.__waiMusic=" + on + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
+            }
+            Log.i(TAG, "music flip " + on);
+            showLine(true);
+            return true; // (the key's release is then not a «back»)
+        }
+        return super.onKeyLongPress(code, e);
+    }
+
+    private boolean watching() {
+        String u = web == null ? null : web.getUrl();
+        return u != null && u.contains("#/watch");
+    }
+
+    // a video's page opened: the line once, so that the long press is known; another page: the line away
+    // (the video is known by its id: YouTube may write more after it in the same page's address)
+    private void watchLine(String url) {
+        int i = url == null ? -1 : url.indexOf("#/watch");
+        String v = i < 0 ? "" : url.substring(i);
+        int k = Math.max(v.indexOf("?v="), v.indexOf("&v="));
+        if (k >= 0) { int e = v.indexOf('&', k + 1); v = e < 0 ? v.substring(k + 1) : v.substring(k + 1, e); }
+        if (v.equals(watched)) return;
+        watched = v;
+        if (v.isEmpty()) hideLine(); else showLine(false);
+    }
+
+    private final Runnable lineOff = this::hideLine;
+
+    private void hideLine() {
+        if (line != null) line.setVisibility(View.GONE);
+    }
+
+    // The line: after a long press, the state in big letters and how to change it back; when a video opens, both in one
+    // small line. It says the setting, as the settings' screen does; and once the page has said that this TV cannot run
+    // the model or keep up with it, it no longer says «يعمل» (before that word comes, while the model loads, it may).
+    private void showLine(boolean pressed) {
+        if (root == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        if (line == null) {
+            line = new android.widget.LinearLayout(this);
+            line.setOrientation(android.widget.LinearLayout.VERTICAL);
+            line.setGravity(android.view.Gravity.CENTER);
+            line.setFocusable(false);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(Color.parseColor("#D9000000"));
+            bg.setCornerRadius(16 * dp);
+            bg.setStroke((int) (2 * dp), Color.parseColor("#4DFFFFFF"));
+            line.setBackground(bg);
+            line.setPadding((int) (26 * dp), (int) (10 * dp), (int) (26 * dp), (int) (12 * dp));
+            lineA = new android.widget.TextView(this);
+            lineA.setTextColor(Color.WHITE);
+            lineA.setGravity(android.view.Gravity.CENTER);
+            lineB = new android.widget.TextView(this);
+            lineB.setTextColor(Color.parseColor("#CFE5E1"));
+            lineB.setTextSize(16);
+            lineB.setGravity(android.view.Gravity.CENTER);
+            line.addView(lineA);
+            line.addView(lineB);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = (int) (30 * dp);
+            root.addView(line, lp);
+        }
+        boolean on = SettingsActivity.music(this);
+        String state = !on ? "تخفيف الموسيقى: مطفأ" : musicDown ? "تخفيف الموسيقى: لا يعمل على هذا التلفزيون" : "تخفيف الموسيقى: يعمل ✓";
+        if (pressed) {
+            lineA.setText(state);
+            lineA.setTextSize(24);
+            lineA.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            lineB.setText(on ? "لإيقافه: اضغط زر «رجوع» ضغطة مطوّلة" : "لتشغيله: اضغط زر «رجوع» ضغطة مطوّلة");
+            lineB.setVisibility(on && musicDown ? View.GONE : View.VISIBLE); // (nothing runs there to be stopped)
+        } else {
+            lineA.setText(state + " | لتغييره اضغط «رجوع» مطوّلاً");
+            lineA.setTextSize(17);
+            lineA.setTypeface(android.graphics.Typeface.DEFAULT);
+            lineB.setVisibility(View.GONE);
+        }
+        line.setVisibility(View.VISIBLE);
+        line.bringToFront();
+        root.removeCallbacks(lineOff);
+        root.postDelayed(lineOff, 5000);
+        Log.i(TAG, "line " + (pressed ? "pressed " : "opened ") + lineA.getText());
+    }
+
     private void key(int code) {
         long at = android.os.SystemClock.uptimeMillis();
         web.dispatchKeyEvent(new KeyEvent(at, at, KeyEvent.ACTION_DOWN, code, 0));
@@ -228,17 +325,30 @@ public class TvActivity extends Activity {
 
     private void inject(WebView v) {
         if (script.isEmpty()) return;
-        // (the models are two million letters: given once a page, to a page of YouTube that does not have them yet)
-        v.evaluateJavascript("(window.__waiRnn||!/(^|\\.)youtube\\.com$/.test(location.hostname))?1:0",
-                r -> { if (web != null && !"1".equals(r)) v.evaluateJavascript(models, null); });
+        give(v);
         v.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";\n" + script, null);
+    }
+
+    // The two builds of the model that keeps the speech (yt_music.js), handed to the page as text. They are two million
+    // letters, and the setting is off unless he turns it on: so they are made only once it is on, and given once a page,
+    // to a page of YouTube that does not have them yet (the page's script asks for them again by its clock).
+    private void give(WebView v) {
+        if (!SettingsActivity.music(this)) return;
+        v.evaluateJavascript("(window.__waiRnn||!/(^|\\.)youtube\\.com$/.test(location.hostname))?1:0", r -> {
+            if (web == null || "1".equals(r)) return;
+            if (models.isEmpty()) models = "window.__waiRnn='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise), android.util.Base64.NO_WRAP)
+                    + "';window.__waiRnnS='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise_small), android.util.Base64.NO_WRAP) + "'";
+            v.evaluateJavascript(models, null);
+        });
     }
 
     // back from the settings: the filter as they now say
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) web.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
+        if (web == null) return;
+        give(web);
+        web.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
     }
 
     // YouTube, its videos and Google's sign-in stay here; nothing else is opened
@@ -289,18 +399,21 @@ public class TvActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            musicDown = false; // (a page loaded anew tries the model anew)
             inject(view);
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
             inject(view);
+            watchLine(url);
             logSoon();
         }
 
         @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
             inject(view); // (YouTube moves between its pages without loading a new one; the scripts run once a page)
+            watchLine(url);
             logSoon();
         }
     }
@@ -335,6 +448,7 @@ public class TvActivity extends Activity {
                 Toast.makeText(TvActivity.this, "wai-slow".equals(t) ? "تلفزيونك أضعف من أن يشغّل «تخفيف الموسيقى»، فبقي الصوت كما هو."
                         : "تعذّر تشغيل «تخفيف الموسيقى»، فبقي الصوت كما هو.", Toast.LENGTH_LONG).show();
                 Log.i(TAG, "wai-slow".equals(t) ? "music slow" : "music fail");
+                musicDown = true;
                 return true;
             }
             if (t == null || !t.startsWith("wai-tap:") || web == null) return false;
@@ -367,6 +481,7 @@ public class TvActivity extends Activity {
             fullCb = c;
             web.setVisibility(View.GONE);
             root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            if (line != null) line.bringToFront();
         }
 
         @Override

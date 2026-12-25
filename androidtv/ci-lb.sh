@@ -66,6 +66,12 @@ shot TVSHOT
 # a video
 cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 25
 echo "watch: $(cdp "$P")"
+# the setting is off as the app comes (2026-12-25, «أ: أبقها مطفأة أصلاً»): the video's sound untouched, and the models not
+# handed to the page; a long «back» on the video's page turns it on, the models come then, and the video goes on
+MS='(function(){var v=document.querySelector("video"),s=window.__waiMusicSt;return JSON.stringify({want:window.__waiMusic,rnn:!!window.__waiRnn,t:v&&v.currentTime,p:v&&v.paused,st:s})})()'
+echo "music as it comes: $(cdp "$MS")"
+adb shell input keyevent --longpress BACK; sleep 2; shot TVSHOT; sleep 10
+echo "music turned on: $(cdp "$MS")"
 # the speech kept and the music lowered (yt_music.js): which way it runs here, and how much of the time it takes
 echo "music: $(cdp 'JSON.stringify(window.__waiMusicSt)')"
 # how many videos the page holds (the model is put on the first), and whether the page is served by a worker of its own
@@ -95,6 +101,7 @@ shot TVSHOT
 adb shell input keyevent DPAD_CENTER; sleep 3
 adb shell dumpsys activity activities | grep -m1 -oE 'mResumedActivity[^}]*' ; shot TVSHOT
 adb shell input keyevent DPAD_CENTER; sleep 2; shot TVSHOT
+adb shell input keyevent DPAD_CENTER; sleep 2 # (the setting turned on again, for what follows)
 adb shell input keyevent BACK; sleep 3
 adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after settings: still open" || echo "after settings: closed"
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5
@@ -105,8 +112,23 @@ adb logcat -d -s WaiTV:* | grep -cE 'music (slow|fail)' | sed 's/^/music slow or
 adb shell am force-stop app.mohanndj.alwaei.tv; sleep 3
 adb shell am start -W -n app.mohanndj.alwaei.tv/.TvActivity > /dev/null; sleep 40; connect
 if [ -n "$WS" ]; then
-  cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 22
+  cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 1; shot TVSHOT # (the line a video's page opens with)
+  sleep 9; chooser; sleep 22
   echo "second open: $(cdp '(function(){var s=navigator.serviceWorker,v=document.querySelector("video");return JSON.stringify({sw:!!(s&&s.controller),t:v&&v.currentTime,music:window.__waiMusicSt})})()')"
   shot TVSHOT
+  # the setting on the video's own page: a long «back» turns it off, with a line of its state, and the video stays; another
+  # turns it on again; a short «back» is as before
+  M='(function(){var v=document.querySelector("video"),s=window.__waiMusicSt;return JSON.stringify({h:location.hash.slice(0,28),want:window.__waiMusic,on:s&&s.on,mode:s&&s.mode,t:v&&v.currentTime,p:v&&v.paused})})()'
+  said() { adb logcat -d -s WaiTV:* | grep -E 'music flip|line ' | tail -2 | sed 's/^.*WaiTV *: //' | tr '\n' ';'; }
+  echo "lines at open: $(adb logcat -d -s WaiTV:* | grep -c 'line opened')"
+  adb shell input keyevent --longpress BACK; sleep 1; shot TVSHOT; sleep 2
+  echo "long back 1: $(cdp "$M") / $(said)"
+  adb shell input keyevent --longpress BACK; sleep 1; shot TVSHOT; sleep 5
+  echo "long back 2: $(cdp "$M") / $(said)"
+  shot TVSHOT # (the line gone by itself)
+  adb shell input keyevent BACK; sleep 4; echo "short back: $(cdp 'location.hash') flips $(adb logcat -d -s WaiTV:* | grep -c 'music flip')"
+  # a video opened from YouTube's own page, as the remote does it: the small line at its opening
+  cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 2; shot TVSHOT; sleep 5
+  echo "the line's times:"; adb logcat -d -v time -s WaiTV:* | grep -E 'music flip|line |back ' | sed 's/ I\/WaiTV *([ 0-9]*)//' | cut -c1-150
 fi
 exit 0

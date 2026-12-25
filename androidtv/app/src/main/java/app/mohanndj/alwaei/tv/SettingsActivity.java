@@ -15,14 +15,17 @@ import android.widget.TextView;
 
 /**
  * The TV app's settings (2026-12-25), the owner: «واجعل ذلك خيارا عاما ألغيه من الاعدادات» (what keeps the speech and
- * lessens the music, yt_music.js: on unless turned off here). Opened from its own tile among the TV's apps, the remote's
- * «menu», or «back» on YouTube's first page.
+ * lessens the music, yt_music.js). Opened from its own tile among the TV's apps, the remote's «menu», or «back» on
+ * YouTube's first page.
+ * It is off unless he turns it on: on his TV, with music as loud as the speaker, the speech came out chopped («سيئ، كله
+ * تقطيع»), a softer one was no use to him («ما ينفع»), and he chose «أ: أبقها مطفأة أصلاً» (he turns it on for the videos
+ * whose music is quiet). The choice is kept under a new name, so that the TV where it was on as it came starts off too.
  */
 public class SettingsActivity extends Activity {
-    static final String PREFS = "wai", MUSIC = "music";
+    static final String PREFS = "wai", MUSIC = "music_on";
 
     static boolean music(Context c) {
-        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(MUSIC, true);
+        return c.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(MUSIC, false);
     }
 
     private Button toggle;
@@ -65,7 +68,7 @@ public class SettingsActivity extends Activity {
         toggle.setOnFocusChangeListener((x, f) -> show());
         box.addView(toggle, new LinearLayout.LayoutParams((int) (440 * dp), LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView note = new TextView(this);
-        note.setText("اضغط «موافق» في الريموت للتبديل، و«رجوع» للخروج.");
+        note.setText("اضغط «موافق» في الريموت للتبديل، و«رجوع» للخروج.\nوفي صفحة المقطع: ضغطة مطوّلة على «رجوع» تبدّله.");
         note.setTextColor(Color.parseColor("#7FA39D"));
         note.setTextSize(15);
         note.setGravity(Gravity.CENTER);
@@ -79,8 +82,8 @@ public class SettingsActivity extends Activity {
     private void show() {
         boolean on = music(this);
         toggle.setText(on ? "تخفيف الموسيقى: يعمل ✓" : "تخفيف الموسيقى: مطفأ");
-        state.setText(on ? "يعزل الكلام في كل مقطع ويخفّف الموسيقى. قد يبقى شيء من الموسيقى تحت الكلام نفسه."
-                : "صوت المقاطع كما هو، بلا تخفيف.");
+        state.setText(on ? "يعزل الكلام ويخفّف الموسيقى في كل مقطع.\nينفع حين تكون الموسيقى أهدأ من الكلام، وقد يتقطّع الكلام حين تعلو الموسيقى."
+                : "صوت المقاطع كما هو، بلا تخفيف.\nشغّله للمقاطع التي موسيقاها أهدأ من الكلام.");
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(18 * getResources().getDisplayMetrics().density);
         bg.setColor(Color.parseColor(on ? "#0F766E" : "#3A4745"));

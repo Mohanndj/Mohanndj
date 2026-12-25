@@ -2,7 +2,9 @@
 // (RNNoise). The owner (2026-12-25): «هل تستطيع أن تزيل الموسيقى من كل مقطع أشغله؟» and «واجعل ذلك خيارا عاما ألغيه من
 // الاعدادات»; of the two tone filters that were here before: «ما يفيد بشيء إزالة الموسيقى»; then «أ: جرّب عازل كلام», and
 // after hearing a sample of it: «حاول بأبلغ ما لديك، ما في الصوتية تقدم جيد». On unless the app's setting says off
-// (window.__waiMusic = false, set by the app before this runs). Two builds of the model come from the app as text, and
+// (window.__waiMusic = false, set by the app before this runs); and the app's setting is off unless he turns it on, since
+// on his TV music as loud as the speaker chopped the speech («سيئ، كله تقطيع», then «أ: أبقها مطفأة أصلاً»): the models
+// come from the app only once it is on. Two builds of the model come from the app as text, and
 // nothing is fetched from outside: the big one (window.__waiRnn, the one whose sample he heard), and a small one (window.__waiRnnS,
 // two and a half times lighter, harder on the music and on the speech too) for a TV that cannot keep up with the big.
 // Measured here on speech mixed with music, not on a TV: between the sentences the music falls by 25 dB and more; under
