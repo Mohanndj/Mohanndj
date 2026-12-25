@@ -82,6 +82,16 @@ public class TvActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new Client());
+        // (what a page's own worker asks for goes past the web view's client: the same two answers there)
+        try {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebResourceRequest req) {
+                    return answer(req);
+                }
+            });
+        } catch (Throwable ignored) {
+        }
         web.setWebChromeClient(new Chrome());
         web.setFocusable(true);
         web.requestFocus();
@@ -249,6 +259,20 @@ public class TvActivity extends Activity {
                 || p.startsWith("/youtubei/v1/player/ad_break") || p.startsWith("/api/stats/atr");
     }
 
+    // What the app answers itself, in place of YouTube. yt_music.js for the sound's own thread: YouTube's page refuses a
+    // script made in the page, so the thread asks for it at the page's own address, and the app answers with the file
+    // (the request does not go out). And the requests for ads: an empty answer.
+    private WebResourceResponse answer(WebResourceRequest req) {
+        Uri u = req.getUrl();
+        if ("/wai-speech.js".equals(u.getPath()) && u.getHost() != null && (u.getHost().equals("youtube.com") || u.getHost().endsWith(".youtube.com")))
+            return new WebResourceResponse("application/javascript", "utf-8", new ByteArrayInputStream(speech));
+        if (ad(u)) {
+            blocked++;
+            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        }
+        return null;
+    }
+
     private final class Client extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -260,16 +284,7 @@ public class TvActivity extends Activity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-            // yt_music.js for the sound's own thread: YouTube's page refuses a script made in the page, so the thread asks
-            // for it at the page's own address, and the app answers with the file (nothing goes out to YouTube)
-            Uri u = req.getUrl();
-            if ("/wai-speech.js".equals(u.getPath()) && u.getHost() != null && (u.getHost().equals("youtube.com") || u.getHost().endsWith(".youtube.com")))
-                return new WebResourceResponse("application/javascript", "utf-8", new ByteArrayInputStream(speech));
-            if (ad(req.getUrl())) {
-                blocked++;
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-            }
-            return null;
+            return answer(req);
         }
 
         @Override

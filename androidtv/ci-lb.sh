@@ -68,22 +68,8 @@ cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sl
 echo "watch: $(cdp "$P")"
 # the speech kept and the music lowered (yt_music.js): which way it runs here, and how much of the time it takes
 echo "music: $(cdp 'JSON.stringify(window.__waiMusicSt)')"
-# the sound's own thread in YouTube's page: does it take a script made in the page, one written as an address, the app's
-# own copy (/wai-speech.js); what the page's rules said of each, and the rules themselves
-W=$(cat <<'JS'
-(function(){var out={ua:(navigator.userAgent.match(/Chrome\/[0-9.]+/)||[""])[0],v:[]};
-addEventListener("securitypolicyviolation",function(e){out.v.push(e.violatedDirective+" "+String(e.blockedURI).slice(0,40)+" "+e.disposition)});
-var c=new AudioContext();
-function code(n){return 'registerProcessor("'+n+'",class extends AudioWorkletProcessor{process(){return false}})'}
-function t(n,u){return c.audioWorklet.addModule(u).then(function(){out[n]="ok"},function(e){out[n]=String(e).slice(0,80)})}
-return t("made",URL.createObjectURL(new Blob([code("wai-a")],{type:"application/javascript"})))
-.then(function(){return t("data","data:application/javascript,"+encodeURIComponent(code("wai-b")))})
-.then(function(){return t("own",location.origin+"/wai-speech.js")})
-.then(function(){return fetch(location.pathname).then(function(r){out.csp=(r.headers.get("content-security-policy")||"").slice(0,500);out.ro=(r.headers.get("content-security-policy-report-only")||"").slice(0,200)},function(e){out.csp="fetch "+e})})
-.then(function(){c.close();return JSON.stringify(out)})})()
-JS
-)
-echo "thread: $(cdp "$W")"
+# how many videos the page holds (the model is put on the first), and whether the page is served by a worker of its own
+echo "page: $(cdp '(function(){var s=navigator.serviceWorker;return (s?s.getRegistrations():Promise.resolve([])).then(function(r){return JSON.stringify({videos:document.querySelectorAll("video").length,sw:!!(s&&s.controller),regs:r.length})})})()')"
 shot TVSHOT
 for k in DPAD_DOWN DPAD_DOWN; do adb shell input keyevent $k; sleep 3; done
 echo "watch down: $(cdp "$P")"
@@ -114,4 +100,13 @@ adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after settings: stil
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5
 adb logcat -d -s WaiTV:* | grep 'page ' | tail -4 | cut -c1-800
 adb logcat -d -s WaiTV:* | grep -cE 'music (slow|fail)' | sed 's/^/music slow or fail told: /'
+# the app opened a second time (YouTube's page may by then be served by its own worker): is the sound's thread still
+# given the app's copy of its script
+adb shell am force-stop app.mohanndj.alwaei.tv; sleep 3
+adb shell am start -W -n app.mohanndj.alwaei.tv/.TvActivity > /dev/null; sleep 40; connect
+if [ -n "$WS" ]; then
+  cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 22
+  echo "second open: $(cdp '(function(){var s=navigator.serviceWorker,v=document.querySelector("video");return JSON.stringify({sw:!!(s&&s.controller),t:v&&v.currentTime,music:window.__waiMusicSt})})()')"
+  shot TVSHOT
+fi
 exit 0

@@ -3,7 +3,7 @@
 // الاعدادات»; of the two tone filters that were here before: «ما يفيد بشيء إزالة الموسيقى»; then «أ: جرّب عازل كلام», and
 // after hearing a sample of it: «حاول بأبلغ ما لديك، ما في الصوتية تقدم جيد». On unless the app's setting says off
 // (window.__waiMusic = false, set by the app before this runs). Two builds of the model come from the app as text, and
-// nothing is fetched: the big one (window.__waiRnn, the one whose sample he heard), and a small one (window.__waiRnnS,
+// nothing is fetched from outside: the big one (window.__waiRnn, the one whose sample he heard), and a small one (window.__waiRnnS,
 // two and a half times lighter, harder on the music and on the speech too) for a TV that cannot keep up with the big.
 // Measured here on speech mixed with music, not on a TV: between the sentences the music falls by 25 dB and more; under
 // the speech itself part of it stays. It lowers music, it does not delete every note.
@@ -42,7 +42,7 @@
       x.j(m, po, pi);
       if (heap.buffer !== x.c.buffer) heap = new Float32Array(x.c.buffer);
       for (i = 0; i < F; i++) { v = heap[b + i] / 32768; ey += v * v; }
-      if (ey !== ey) throw new Error('the model gave no number'); // (caught by the one who runs this: the sound as it is)
+      if (!(ey < 1e9)) throw new Error('the model gave no number'); // (caught by the one who runs this: the sound as it is)
       // The big model's own answer pushed further: where it kept little of what it heard (music alone), less still is
       // let through; where it kept nearly all (speech), nearly nothing changes. Its answer is for the sound two pieces
       // back. (The small model is hard enough as it is: PUSH 1 leaves its answer alone.)
@@ -88,12 +88,12 @@
       }
     });
   }
-  // This file is also what the app gives that thread when the page's rules refuse a script made in the page
-  // (TvActivity serves it as /wai-speech.js of the page's own address): there, only the part above runs.
+  // This file is also what the app gives that thread (TvActivity answers /wai-speech.js of the page's own address with
+  // it; YouTube's page refuses a script made in the page): there, only the part above runs.
   if (typeof registerProcessor === 'function' && typeof AudioWorkletProcessor === 'function') { thread(); return; }
 
   if (window.__waiMusicSt) { window.__waiMusicSt.apply(); return; }
-  var st = window.__waiMusicSt = { on: false, el: 0, err: '', mode: '', size: '', why: '', made: '', load: -1, slow: false, rate: 0 };
+  var st = window.__waiMusicSt = { on: false, el: 0, err: '', mode: '', size: '', why: '', own: '', load: -1, slow: false, rate: 0 };
   var AC = window.AudioContext || window.webkitAudioContext;
   var ctx, src, el, chain, mod, trying = false, failed = false, small = false;
   var srcs = window.WeakMap ? new WeakMap() : null; // (a video's sound can be taken only once: kept, for a video that comes back)
@@ -172,20 +172,23 @@
     }
     if (!ctx.audioWorklet || !window.AudioWorkletNode) { inPage('no worklet'); return; }
     try {
-      // the thread's script, asked for once a page: one made here, and if the page's rules refuse that (st.made says
-      // how), this same file from the page's own address, where the app answers with it
-      mod = mod || ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' }))).catch(function (e) {
-        st.made = String(e && e.message || e).slice(0, 80);
-        return ctx.audioWorklet.addModule(location.origin + '/wai-speech.js');
+      // the thread's script, asked for once a page: this same file from the page's own address, where the app answers
+      // with it; and where nobody answers (st.own says how), one made here, which YouTube's page refuses
+      mod = mod || ctx.audioWorklet.addModule(location.origin + '/wai-speech.js').catch(function (e) {
+        st.own = String(e && e.message || e).slice(0, 80);
+        return ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
       });
       mod.then(function () {
         var node = new AudioWorkletNode(ctx, 'wai-speech', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
           channelCount: 2, channelCountMode: 'explicit', processorOptions: { model: u, small: tiny } });
+        var at = 0; // (0 waiting for its word, 1 running, 2 given up for the page's way)
+        function stop() { node.port.postMessage(0); }
+        function giveUp(why) { if (at) return; at = 2; stop(); inPage(why); }
         node.port.onmessage = function (e) {
           var m = e.data;
-          if (m.ok) done(node, 'thread', function () { node.port.postMessage(0); }); else if (m.err) inPage(m.err); else heard(m);
+          if (m.ok) { if (!at) { at = 1; done(node, 'thread', stop); } } else if (m.err) giveUp(m.err); else heard(m);
         };
-        node.onprocessorerror = function () { heard({ broke: 'the sound thread stopped' }); };
+        node.onprocessorerror = function () { if (at === 1) heard({ broke: 'the sound thread stopped' }); else giveUp('the sound thread stopped'); };
       }).catch(inPage);
     } catch (e) { inPage(e); }
   }
