@@ -63,9 +63,6 @@ public class TvActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
         speech = bytes(R.raw.yt_music);
         script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + new String(speech, java.nio.charset.StandardCharsets.UTF_8);
-        // the two builds of the model that keeps the speech (yt_music.js), handed to the page as text
-        models = "window.__waiRnn='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise), android.util.Base64.NO_WRAP)
-                + "';window.__waiRnnS='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise_small), android.util.Base64.NO_WRAP) + "'";
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (debug) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
@@ -167,7 +164,10 @@ public class TvActivity extends Activity {
         if (code == KeyEvent.KEYCODE_BACK && watching()) {
             boolean on = !SettingsActivity.music(this);
             getSharedPreferences(SettingsActivity.PREFS, MODE_PRIVATE).edit().putBoolean(SettingsActivity.MUSIC, on).apply();
-            if (web != null) web.evaluateJavascript("window.__waiMusic=" + on + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
+            if (web != null) {
+                give(web);
+                web.evaluateJavascript("window.__waiMusic=" + on + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
+            }
             Log.i(TAG, "music flip " + on);
             showLine(true);
             return true; // (the key's release is then not a «back»)
@@ -325,17 +325,30 @@ public class TvActivity extends Activity {
 
     private void inject(WebView v) {
         if (script.isEmpty()) return;
-        // (the models are two million letters: given once a page, to a page of YouTube that does not have them yet)
-        v.evaluateJavascript("(window.__waiRnn||!/(^|\\.)youtube\\.com$/.test(location.hostname))?1:0",
-                r -> { if (web != null && !"1".equals(r)) v.evaluateJavascript(models, null); });
+        give(v);
         v.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";\n" + script, null);
+    }
+
+    // The two builds of the model that keeps the speech (yt_music.js), handed to the page as text. They are two million
+    // letters, and the setting is off unless he turns it on: so they are made only once it is on, and given once a page,
+    // to a page of YouTube that does not have them yet (the page's script asks for them again by its clock).
+    private void give(WebView v) {
+        if (!SettingsActivity.music(this)) return;
+        v.evaluateJavascript("(window.__waiRnn||!/(^|\\.)youtube\\.com$/.test(location.hostname))?1:0", r -> {
+            if (web == null || "1".equals(r)) return;
+            if (models.isEmpty()) models = "window.__waiRnn='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise), android.util.Base64.NO_WRAP)
+                    + "';window.__waiRnnS='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise_small), android.util.Base64.NO_WRAP) + "'";
+            v.evaluateJavascript(models, null);
+        });
     }
 
     // back from the settings: the filter as they now say
     @Override
     protected void onResume() {
         super.onResume();
-        if (web != null) web.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
+        if (web == null) return;
+        give(web);
+        web.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
     }
 
     // YouTube, its videos and Google's sign-in stay here; nothing else is opened

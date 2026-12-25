@@ -66,6 +66,12 @@ shot TVSHOT
 # a video
 cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 25
 echo "watch: $(cdp "$P")"
+# the setting is off as the app comes (2026-12-25, «أ: أبقها مطفأة أصلاً»): the video's sound untouched, and the models not
+# handed to the page; a long «back» on the video's page turns it on, the models come then, and the video goes on
+MS='(function(){var v=document.querySelector("video"),s=window.__waiMusicSt;return JSON.stringify({want:window.__waiMusic,rnn:!!window.__waiRnn,t:v&&v.currentTime,p:v&&v.paused,st:s})})()'
+echo "music as it comes: $(cdp "$MS")"
+adb shell input keyevent --longpress BACK; sleep 2; shot TVSHOT; sleep 10
+echo "music turned on: $(cdp "$MS")"
 # the speech kept and the music lowered (yt_music.js): which way it runs here, and how much of the time it takes
 echo "music: $(cdp 'JSON.stringify(window.__waiMusicSt)')"
 # how many videos the page holds (the model is put on the first), and whether the page is served by a worker of its own
