@@ -110,8 +110,24 @@ public class TvActivity extends Activity {
     public void onBackPressed() {
         if (full != null) { hideFull(); return; }
         if (web == null) { super.onBackPressed(); return; }
+        String before = web.getUrl();
+        if (before != null && (before.endsWith("/tv#/") || before.endsWith("/tv")) && System.currentTimeMillis() - leaveAt < 2500) { finish(); return; }
         key(KeyEvent.KEYCODE_ESCAPE);
+        // (the page did not go back: YouTube's other «back» key; on its first page, a second «رجوع» leaves)
+        root.postDelayed(() -> {
+            if (web == null) return;
+            String now = web.getUrl();
+            if (now != null && now.equals(before)) {
+                if (now.endsWith("/tv#/") || now.endsWith("/tv")) {
+                    leaveAt = System.currentTimeMillis();
+                    Toast.makeText(this, "اضغط «رجوع» مرة أخرى للخروج", Toast.LENGTH_SHORT).show();
+                } else key(KeyEvent.KEYCODE_DEL);
+            }
+            Log.i(TAG, "back " + before + " -> " + web.getUrl());
+        }, 400);
     }
+
+    private long leaveAt;
 
     private void key(int code) {
         long at = android.os.SystemClock.uptimeMillis();

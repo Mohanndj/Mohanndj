@@ -18,6 +18,10 @@
     if (r.contents || r.playerOverlays || r.onResponseReceivedActions) note(r);
     if (r.contents && (r.contents.singleColumnWatchNextResults || r.contents.twoColumnWatchNextResults || r.currentVideoEndpoint)) {
       st.next = (st.next || 0) + 1; walk(r, 0);
+      // (the TV page's lists of related videos, under the video when the remote goes down)
+      var w = r.contents.singleColumnWatchNextResults;
+      if (w && w.pivot) { delete w.pivot; st.cut++; st.pivot = (st.pivot || 0) + 1; }
+      if (w) st.wkeys = Object.keys(w).join(',');
     }
     if (r.playerOverlays) walk(r.playerOverlays, 0);
     return r;

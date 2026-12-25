@@ -44,16 +44,14 @@ press_to "guest" || { adb shell input keyevent DPAD_CENTER; sleep 6; echo "ok: $
 sleep 10
 echo "home2: $(cdp "$P")"
 shot TVSHOT
-# the remote's «back» as which key: Escape, then Backspace
-cdp "location.hash='#/search';1" > /dev/null; sleep 8
+# YouTube's search, with the remote: its page and its microphone
+press_to "Search"
 echo "search: $(cdp "$P")"
-echo "mic: $(cdp '(function(){return [].map.call(document.querySelectorAll("ytlr-search-voice,ytlr-search-voice-mic-button,[class*=voice],[class*=Voice],[aria-label*=oice],[aria-label*=ic]"),function(e){return e.tagName+" "+(e.getAttribute("aria-label")||"")}).slice(0,10).join(" | ")})()')"
+echo "mic: $(cdp '(function(){return [].map.call(document.querySelectorAll("*"),function(e){return e.tagName.toLowerCase()}).filter(function(n){return /search|voice|mic|keyboard/.test(n)}).filter(function(n,i,a){return a.indexOf(n)==i}).join(" ")})()')"
 shot TVSHOT
-adb shell input keyevent ESCAPE; sleep 4; echo "after ESC: $(cdp 'location.hash')"
-cdp "location.hash='#/search';1" > /dev/null; sleep 6
-adb shell input keyevent DEL; sleep 4; echo "after DEL: $(cdp 'location.hash')"
-cdp "location.hash='#/search';1" > /dev/null; sleep 6
-adb shell input keyevent BACK; sleep 4; echo "after BACK (app ESC): $(cdp 'location.hash')"
+for k in DPAD_UP DPAD_UP DPAD_LEFT; do adb shell input keyevent $k; sleep 1.5; done
+echo "search focus: $(cdp "$F")"
+shot TVSHOT
 # a video
 cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; cdp "$T" | grep -q guest && press_to guest; sleep 25
 echo "watch: $(cdp "$P")"
@@ -67,6 +65,8 @@ echo "after end: $(cdp "$P")"
 shot TVSHOT
 sleep 15; echo "later: $(cdp "$P")"
 shot TVSHOT
+cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 12; cdp "$T" | grep -q guest && press_to guest; sleep 8
+echo "watch again: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back1: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back2: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back3: $(cdp 'location.hash')"
