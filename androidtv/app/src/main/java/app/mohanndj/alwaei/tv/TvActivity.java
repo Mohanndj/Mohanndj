@@ -52,6 +52,10 @@ public class TvActivity extends Activity {
     private byte[] speech = new byte[0]; // (yt_music.js as a file, for the sound's own thread)
     private int blocked;
     private boolean pageVoice; // (the voice search asked by YouTube's own microphone, its words given back to it)
+    private android.widget.LinearLayout line; // (the music setting's line over a video)
+    private android.widget.TextView lineA, lineB;
+    private String watched = ""; // (the video whose page is open, so that its line is shown once)
+    private boolean musicDown; // (this page said the model cannot run or keep up on this TV)
 
     @Override
     protected void onCreate(Bundle b) {
@@ -151,6 +155,95 @@ public class TvActivity extends Activity {
             .create();
         asking.show();
         Log.i(TAG, "leave ask");
+    }
+
+    // The setting on the video's own page (2026-12-25), the owner: «أضف الإعداد إلى صفحة المقطع نفسه بحيث يسهل إيقافه أو
+    // تركه», and «أ: تتغيّر الحال فوراً» on the picture of two ways. The video page's arrows and «OK» are all YouTube's, so:
+    // a long press of «back» while a video's page is open turns the setting off or on (the same one as the settings'
+    // screen: it stays for the videos after), and a line over the video says its state for a few seconds. A short «back»
+    // is as before.
+    @Override
+    public boolean onKeyLongPress(int code, KeyEvent e) {
+        if (code == KeyEvent.KEYCODE_BACK && watching()) {
+            boolean on = !SettingsActivity.music(this);
+            getSharedPreferences(SettingsActivity.PREFS, MODE_PRIVATE).edit().putBoolean(SettingsActivity.MUSIC, on).apply();
+            if (web != null) web.evaluateJavascript("window.__waiMusic=" + on + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
+            Log.i(TAG, "music flip " + on);
+            showLine(true);
+            return true; // (the key's release is then not a «back»)
+        }
+        return super.onKeyLongPress(code, e);
+    }
+
+    private boolean watching() {
+        String u = web == null ? null : web.getUrl();
+        return u != null && u.contains("#/watch");
+    }
+
+    // a video's page opened: the line once, so that the long press is known; another page: the line away
+    private void watchLine(String url) {
+        int i = url == null ? -1 : url.indexOf("#/watch");
+        String v = i < 0 ? "" : url.substring(i);
+        if (v.equals(watched)) return;
+        watched = v;
+        if (v.isEmpty()) hideLine(); else showLine(false);
+    }
+
+    private final Runnable lineOff = this::hideLine;
+
+    private void hideLine() {
+        if (line != null) line.setVisibility(View.GONE);
+    }
+
+    // The line: after a long press, the state in big letters and how to change it back; when a video opens, both in one
+    // small line. What it says is what happens: where this TV cannot run the model, it does not say «يعمل».
+    private void showLine(boolean pressed) {
+        if (root == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        if (line == null) {
+            line = new android.widget.LinearLayout(this);
+            line.setOrientation(android.widget.LinearLayout.VERTICAL);
+            line.setGravity(android.view.Gravity.CENTER);
+            line.setFocusable(false);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(Color.parseColor("#D9000000"));
+            bg.setCornerRadius(16 * dp);
+            bg.setStroke((int) (2 * dp), Color.parseColor("#4DFFFFFF"));
+            line.setBackground(bg);
+            line.setPadding((int) (26 * dp), (int) (10 * dp), (int) (26 * dp), (int) (12 * dp));
+            lineA = new android.widget.TextView(this);
+            lineA.setTextColor(Color.WHITE);
+            lineA.setGravity(android.view.Gravity.CENTER);
+            lineB = new android.widget.TextView(this);
+            lineB.setTextColor(Color.parseColor("#CFE5E1"));
+            lineB.setTextSize(16);
+            lineB.setGravity(android.view.Gravity.CENTER);
+            line.addView(lineA);
+            line.addView(lineB);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = (int) (30 * dp);
+            root.addView(line, lp);
+        }
+        boolean on = SettingsActivity.music(this);
+        String state = !on ? "تخفيف الموسيقى: مطفأ" : musicDown ? "تخفيف الموسيقى: لا يعمل على هذا التلفزيون" : "تخفيف الموسيقى: يعمل ✓";
+        if (pressed) {
+            lineA.setText(state);
+            lineA.setTextSize(24);
+            lineA.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            lineB.setText(on ? "لإيقافه: اضغط زر «رجوع» ضغطة مطوّلة" : "لتشغيله: اضغط زر «رجوع» ضغطة مطوّلة");
+            lineB.setVisibility(View.VISIBLE);
+        } else {
+            lineA.setText(state + " | لتغييره اضغط «رجوع» مطوّلاً");
+            lineA.setTextSize(17);
+            lineA.setTypeface(android.graphics.Typeface.DEFAULT);
+            lineB.setVisibility(View.GONE);
+        }
+        line.setVisibility(View.VISIBLE);
+        line.bringToFront();
+        root.removeCallbacks(lineOff);
+        root.postDelayed(lineOff, 5000);
+        Log.i(TAG, "line " + (pressed ? "pressed " : "opened ") + lineA.getText());
     }
 
     private void key(int code) {
@@ -289,18 +382,21 @@ public class TvActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            musicDown = false; // (a page loaded anew tries the model anew)
             inject(view);
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
             inject(view);
+            watchLine(url);
             logSoon();
         }
 
         @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
             inject(view); // (YouTube moves between its pages without loading a new one; the scripts run once a page)
+            watchLine(url);
             logSoon();
         }
     }
@@ -335,6 +431,7 @@ public class TvActivity extends Activity {
                 Toast.makeText(TvActivity.this, "wai-slow".equals(t) ? "تلفزيونك أضعف من أن يشغّل «تخفيف الموسيقى»، فبقي الصوت كما هو."
                         : "تعذّر تشغيل «تخفيف الموسيقى»، فبقي الصوت كما هو.", Toast.LENGTH_LONG).show();
                 Log.i(TAG, "wai-slow".equals(t) ? "music slow" : "music fail");
+                musicDown = true;
                 return true;
             }
             if (t == null || !t.startsWith("wai-tap:") || web == null) return false;
