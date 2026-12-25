@@ -185,8 +185,8 @@ public class TvActivity extends Activity {
     private void watchLine(String url) {
         int i = url == null ? -1 : url.indexOf("#/watch");
         String v = i < 0 ? "" : url.substring(i);
-        int k = v.indexOf("v=");
-        if (k >= 0) { int e = v.indexOf('&', k); v = e < 0 ? v.substring(k) : v.substring(k, e); }
+        int k = Math.max(v.indexOf("?v="), v.indexOf("&v="));
+        if (k >= 0) { int e = v.indexOf('&', k + 1); v = e < 0 ? v.substring(k + 1) : v.substring(k + 1, e); }
         if (v.equals(watched)) return;
         watched = v;
         if (v.isEmpty()) hideLine(); else showLine(false);
@@ -199,7 +199,8 @@ public class TvActivity extends Activity {
     }
 
     // The line: after a long press, the state in big letters and how to change it back; when a video opens, both in one
-    // small line. What it says is what happens: where this TV cannot run the model, it does not say «يعمل».
+    // small line. It says the setting, as the settings' screen does; and once the page has said that this TV cannot run
+    // the model or keep up with it, it no longer says «يعمل» (before that word comes, while the model loads, it may).
     private void showLine(boolean pressed) {
         if (root == null) return;
         float dp = getResources().getDisplayMetrics().density;
@@ -235,7 +236,7 @@ public class TvActivity extends Activity {
             lineA.setTextSize(24);
             lineA.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             lineB.setText(on ? "لإيقافه: اضغط زر «رجوع» ضغطة مطوّلة" : "لتشغيله: اضغط زر «رجوع» ضغطة مطوّلة");
-            lineB.setVisibility(View.VISIBLE);
+            lineB.setVisibility(on && musicDown ? View.GONE : View.VISIBLE); // (nothing runs there to be stopped)
         } else {
             lineA.setText(state + " | لتغييره اضغط «رجوع» مطوّلاً");
             lineA.setTextSize(17);
@@ -467,6 +468,7 @@ public class TvActivity extends Activity {
             fullCb = c;
             web.setVisibility(View.GONE);
             root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            if (line != null) line.bringToFront();
         }
 
         @Override
