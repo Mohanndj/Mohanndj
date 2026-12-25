@@ -111,23 +111,32 @@ public class TvActivity extends Activity {
         if (full != null) { hideFull(); return; }
         if (web == null) { super.onBackPressed(); return; }
         String before = web.getUrl();
-        if (before != null && (before.endsWith("/tv#/") || before.endsWith("/tv")) && System.currentTimeMillis() - leaveAt < 2500) { finish(); return; }
         key(KeyEvent.KEYCODE_ESCAPE);
-        // (the page did not go back: YouTube's other «back» key; on its first page, a second «رجوع» leaves)
+        // (the page did not go back: YouTube's other «back» key; on its first page, a small window: the settings or leave)
         root.postDelayed(() -> {
             if (web == null) return;
             String now = web.getUrl();
             if (now != null && now.equals(before)) {
-                if (now.endsWith("/tv#/") || now.endsWith("/tv")) {
-                    leaveAt = System.currentTimeMillis();
-                    Toast.makeText(this, "اضغط «رجوع» مرة أخرى للخروج", Toast.LENGTH_SHORT).show();
-                } else key(KeyEvent.KEYCODE_DEL);
+                if (now.endsWith("/tv#/") || now.endsWith("/tv")) leaveAsk();
+                else key(KeyEvent.KEYCODE_DEL);
             }
             Log.i(TAG, "back " + before + " -> " + web.getUrl());
         }, 400);
     }
 
-    private long leaveAt;
+    // (2026-12-25: the TV shows one tile for the app, so the settings' own tile is not there; the owner: «لم أجد»)
+    private android.app.AlertDialog asking;
+    private void leaveAsk() {
+        if (isFinishing() || (asking != null && asking.isShowing())) return;
+        asking = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("يوتيوب الهادئ")
+            .setItems(new String[] { "إعدادات يوتيوب الهادئ", "خروج" }, (d, i) -> {
+                if (i == 0) startActivity(new Intent(this, SettingsActivity.class)); else finish();
+            })
+            .create();
+        asking.show();
+        Log.i(TAG, "leave ask");
+    }
 
     private void key(int code) {
         long at = android.os.SystemClock.uptimeMillis();

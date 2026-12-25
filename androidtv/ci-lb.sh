@@ -76,8 +76,16 @@ adb shell input keyevent BACK; sleep 4; echo "back1: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back2: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back3: $(cdp 'location.hash')"
 shot TVSHOT
-adb shell input keyevent BACK; sleep 4
-adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after back x4: still open" || echo "after back x4: closed"
+# on the first page «رجوع» asks: the settings or leave (the window is ours, so read from the screen's parts)
+for i in 1 2 3; do adb logcat -d -s WaiTV:* | grep -q 'leave ask' && break; adb shell input keyevent BACK; sleep 4; done
+echo "leave ask: $(adb logcat -d -s WaiTV:* | grep -c 'leave ask')"
+adb shell uiautomator dump /sdcard/u.xml > /dev/null; adb shell cat /sdcard/u.xml | grep -o 'text="[^"]*"' | grep -v 'text=""' | head -8
+shot TVSHOT
+adb shell input keyevent DPAD_CENTER; sleep 3
+adb shell dumpsys activity activities | grep -m1 -oE 'mResumedActivity[^}]*' ; shot TVSHOT
+adb shell input keyevent DPAD_CENTER; sleep 2; shot TVSHOT
+adb shell input keyevent BACK; sleep 3
+adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after settings: still open" || echo "after settings: closed"
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5
 adb logcat -d -s WaiTV:* | grep 'page ' | tail -4 | cut -c1-800
 exit 0
