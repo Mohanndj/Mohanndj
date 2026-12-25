@@ -142,8 +142,17 @@ public class TvActivity extends Activity {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) startActivity(new Intent(this, SettingsActivity.class));
             return true;
         }
-        if (e.getKeyCode() == KeyEvent.KEYCODE_SEARCH) { if (e.getAction() == KeyEvent.ACTION_DOWN) { pageVoice = false; voice(); } return true; }
+        int c = e.getKeyCode();
+        if (c == KeyEvent.KEYCODE_SEARCH || c == KeyEvent.KEYCODE_VOICE_ASSIST || c == KeyEvent.KEYCODE_ASSIST) { if (e.getAction() == KeyEvent.ACTION_DOWN) { pageVoice = false; voice(); } return true; }
         return super.dispatchKeyEvent(e);
+    }
+
+    // the remote's microphone, when the TV gives it to the app open
+    @Override
+    public boolean onSearchRequested() {
+        pageVoice = false;
+        voice();
+        return true;
     }
 
     // the voice search: the TV's own, its words searched on YouTube

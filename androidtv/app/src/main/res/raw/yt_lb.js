@@ -32,6 +32,14 @@
     var rj = Response.prototype.json;
     Response.prototype.json = function () { return rj.apply(this, arguments).then(function (r) { try { prune(r); } catch (e) {} return r; }); };
   }
+  // (their empty places under the video, too)
+  function css() {
+    if (document.getElementById('wai-lb') || !(document.head || document.documentElement)) return;
+    var c = document.createElement('style'); c.id = 'wai-lb';
+    c.textContent = 'ytlr-watch-page ytlr-pivot,ytlr-watch-default ytlr-pivot{display:none!important}';
+    (document.head || document.documentElement).appendChild(c);
+  }
+  css(); setInterval(css, 2000);
   // YouTube's microphone: the TV listens (no web speech in a web view)
   function Rec() { this.lang = 'ar-SA'; this.continuous = false; this.interimResults = false; st.voice++; }
   Rec.prototype.start = function () { window.__waiRec = this; console.log('wai-voice'); if (this.onstart) try { this.onstart({}); } catch (e) {} if (this.onaudiostart) try { this.onaudiostart({}); } catch (e) {} };

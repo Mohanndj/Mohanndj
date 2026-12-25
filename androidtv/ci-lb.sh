@@ -30,6 +30,7 @@ adb logcat -d -s WaiTV:* | grep 'page ' | tail -3 | cut -c1-800
 shot TVSHOT
 connect
 [ -n "$WS" ] || warn "no page"
+adb logcat -d -s WaiTV:* | grep 'page ' | tail -1 | grep -q 'bridge\\":\\"undefined' || { echo "::error::tv: a bridge in YouTube's page"; exit 1; }
 echo "home: $(cdp "$P")"
 F='(function(){var f=document.activeElement;return (f&&f.textContent||"").replace(/\s+/g," ").slice(0,40)})()'
 T='(document.body.innerText||"").replace(/\s+/g," ").slice(0,200)'
@@ -49,8 +50,9 @@ press_to "Search"
 echo "search: $(cdp "$P")"
 echo "mic: $(cdp '(function(){return [].map.call(document.querySelectorAll("*"),function(e){return e.tagName.toLowerCase()}).filter(function(n){return /search|voice|mic|keyboard/.test(n)}).filter(function(n,i,a){return a.indexOf(n)==i}).join(" ")})()')"
 shot TVSHOT
-for k in DPAD_UP DPAD_UP DPAD_LEFT; do adb shell input keyevent $k; sleep 1.5; done
-echo "search focus: $(cdp "$F")"
+# the search a voice gives (the app opens it so)
+cdp "location.href='https://www.youtube.com/tv#/search?q=quran';1" > /dev/null; sleep 12
+echo "search q: $(cdp "$T")"
 shot TVSHOT
 # a video
 cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; cdp "$T" | grep -q guest && press_to guest; sleep 25
