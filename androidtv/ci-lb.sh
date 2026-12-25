@@ -39,6 +39,9 @@ press_to() { for k in "" DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_UP DPAD_U
     [ -n "$k" ] && { adb shell input keyevent $k; sleep 1.5; }
     cdp "$F" | grep -q "$1" && { adb shell input keyevent DPAD_CENTER; sleep 6; echo "pressed $1: $(cdp "$T")"; return 0; }
   done; echo "no $1: $(cdp "$F") / $(cdp "$T")"; return 1; }
+# YouTube's «who is watching»: the guest's round, right of «add account»
+chooser() { local t; t=$(cdp "$T"); echo "chooser: $t" | cut -c1-80
+  case "$t" in *"Watch as guest"*) press_to guest ;; *Guest*) adb shell input keyevent DPAD_RIGHT; sleep 1.5; adb shell input keyevent DPAD_CENTER; sleep 6 ;; esac; }
 press_to "More options"
 shot TVSHOT
 press_to "guest" || { adb shell input keyevent DPAD_CENTER; sleep 6; echo "ok: $(cdp "$T")"; press_to "guest"; }
@@ -55,7 +58,7 @@ cdp "location.href='https://www.youtube.com/tv#/search?q=quran';1" > /dev/null; 
 echo "search q: $(cdp "$T")"
 shot TVSHOT
 # a video
-cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; cdp "$T" | grep -q guest && press_to guest; sleep 25
+cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 25
 echo "watch: $(cdp "$P")"
 shot TVSHOT
 for k in DPAD_DOWN DPAD_DOWN; do adb shell input keyevent $k; sleep 3; done
@@ -67,7 +70,7 @@ echo "after end: $(cdp "$P")"
 shot TVSHOT
 sleep 15; echo "later: $(cdp "$P")"
 shot TVSHOT
-cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 12; cdp "$T" | grep -q guest && press_to guest; sleep 8
+cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 12; chooser; sleep 8
 echo "watch again: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back1: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back2: $(cdp 'location.hash')"

@@ -10,7 +10,7 @@ def vc = Integer.parseInt((project.findProperty('vc') ?: '1').toString())
 // two never differ
 def shared = "$buildDir/shared/res"
 copy {
-    from('../../android/app/src/main/res/raw') { include 'yt_noads.js', 'yt_calm.js', 'yt_keep.js' }
+    from('../../android/app/src/main/res/raw') { include 'yt_noads.js' }
     into("$shared/raw")
 }
 
