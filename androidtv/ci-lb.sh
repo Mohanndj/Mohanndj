@@ -121,5 +121,8 @@ if [ -n "$WS" ]; then
   echo "long back 2: $(cdp "$M") / $(said)"
   shot TVSHOT # (the line gone by itself)
   adb shell input keyevent BACK; sleep 4; echo "short back: $(cdp 'location.hash') flips $(adb logcat -d -s WaiTV:* | grep -c 'music flip')"
+  # a video opened from YouTube's own page, as the remote does it: the small line at its opening
+  cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 2; shot TVSHOT; sleep 5
+  echo "the line's times:"; adb logcat -d -v time -s WaiTV:* | grep -E 'music flip|line |back ' | sed 's/ I\/WaiTV *([ 0-9]*)//' | cut -c1-150
 fi
 exit 0

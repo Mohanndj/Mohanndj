@@ -181,9 +181,12 @@ public class TvActivity extends Activity {
     }
 
     // a video's page opened: the line once, so that the long press is known; another page: the line away
+    // (the video is known by its id: YouTube may write more after it in the same page's address)
     private void watchLine(String url) {
         int i = url == null ? -1 : url.indexOf("#/watch");
         String v = i < 0 ? "" : url.substring(i);
+        int k = v.indexOf("v=");
+        if (k >= 0) { int e = v.indexOf('&', k); v = e < 0 ? v.substring(k) : v.substring(k, e); }
         if (v.equals(watched)) return;
         watched = v;
         if (v.isEmpty()) hideLine(); else showLine(false);
