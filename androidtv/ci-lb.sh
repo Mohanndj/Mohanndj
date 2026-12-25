@@ -20,6 +20,7 @@ connect() {
   WS=$(curl -s -m 5 localhost:9224/json | python3 -c "import sys,json; print([p for p in json.load(sys.stdin) if 'youtube' in p.get('url','')][0]['webSocketDebuggerUrl'])" 2>/dev/null)
   echo "ws: ${WS:+yes}"
 }
+guest() { cdp '(function(){var b=[].filter.call(document.querySelectorAll("yt-button-container,ytlr-button,button"),function(e){return /Watch as guest|More options/.test(e.textContent)&&e.offsetWidth});var g=b.filter(function(e){return /guest/.test(e.textContent)})[0]||null;if(g){g.click();return "guest"}return "none "+b.length})()'; }
 P='(function(){var t={};[].forEach.call(document.querySelectorAll("*"),function(e){var n=e.tagName.toLowerCase();if(n.indexOf("-")>0)t[n]=(t[n]||0)+1});var f=document.activeElement;return JSON.stringify({url:location.href.slice(0,120),title:document.title,lb:window.__waiLb,ad:window.__waiAd,v:(function(){var v=document.querySelector("video");return v&&{t:v.currentTime,p:v.paused,m:v.muted,rs:v.readyState}})(),focus:f&&(f.tagName+" "+(f.className||"")+" "+(f.textContent||"").slice(0,60)),text:(document.body&&document.body.innerText||"").replace(/\s+/g," ").slice(0,300),tags:Object.keys(t).sort(function(a,b){return t[b]-t[a]}).slice(0,60).join(" ")})})()'
 adb install -r "$APK" > /dev/null || { echo "::error::tv: the app did not install"; exit 1; }
 adb logcat -c
@@ -30,35 +31,38 @@ shot TVSHOT
 connect
 [ -n "$WS" ] || warn "no page"
 echo "home: $(cdp "$P")"
-# the remote: right, down, OK
-for k in DPAD_DOWN DPAD_RIGHT; do adb shell input keyevent $k; sleep 2; done
-echo "after keys: $(cdp "$P")"
+echo "guest: $(guest)"; sleep 6; echo "guest2: $(guest)"; sleep 8
+echo "home2: $(cdp "$P")"
 shot TVSHOT
-# YouTube's search: its page, the microphone's presence
+# the remote's «back» as which key: Escape, then Backspace
 cdp "location.hash='#/search';1" > /dev/null; sleep 8
 echo "search: $(cdp "$P")"
-echo "voice btn: $(cdp '(function(){var b=[].filter.call(document.querySelectorAll("*"),function(e){return /voice|mic/i.test((e.className||"")+" "+(e.getAttribute("aria-label")||""))});return b.slice(0,8).map(function(e){return e.tagName+" "+e.className}).join(" | ")})()')"
+echo "mic: $(cdp '(function(){return [].map.call(document.querySelectorAll("ytlr-search-voice,ytlr-search-voice-mic-button,[class*=voice],[class*=Voice],[aria-label*=oice],[aria-label*=ic]"),function(e){return e.tagName+" "+(e.getAttribute("aria-label")||"")}).slice(0,10).join(" | ")})()')"
 shot TVSHOT
+adb shell input keyevent ESCAPE; sleep 4; echo "after ESC: $(cdp 'location.hash')"
+cdp "location.hash='#/search';1" > /dev/null; sleep 6
+adb shell input keyevent DEL; sleep 4; echo "after DEL: $(cdp 'location.hash')"
+cdp "location.hash='#/search';1" > /dev/null; sleep 6
+adb shell input keyevent BACK; sleep 4; echo "after BACK (app ESC): $(cdp 'location.hash')"
 # a video
-cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 30
+cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; echo "g: $(guest)"; sleep 25
 echo "watch: $(cdp "$P")"
 shot TVSHOT
-adb shell input keyevent DPAD_DOWN; sleep 3
+for k in DPAD_DOWN DPAD_DOWN; do adb shell input keyevent $k; sleep 3; done
 echo "watch down: $(cdp "$P")"
+echo "pivot: $(cdp '(function(){return [].map.call(document.querySelectorAll("ytlr-pivot,ytlr-shelf-renderer,ytlr-horizontal-list-renderer,[class*=pivot],[class*=endscreen],[class*=autoplay],[class*=upnext]"),function(e){var r=e.getBoundingClientRect();return e.tagName+"."+(e.className||"").slice(0,30)+" "+Math.round(r.width)+"x"+Math.round(r.height)+" "+(e.textContent||"").replace(/\s+/g," ").slice(0,80)}).slice(0,12).join(" | ")})()')"
 shot TVSHOT
-# near its end: what comes next
-cdp '(function(){var v=document.querySelector("video");if(v&&v.duration)v.currentTime=v.duration-8;return 1})()' > /dev/null; sleep 25
+cdp '(function(){var v=document.querySelector("video");if(v&&v.duration)v.currentTime=v.duration-6;return 1})()' > /dev/null; sleep 20
 echo "after end: $(cdp "$P")"
 shot TVSHOT
-# back, as the remote's
-adb shell input keyevent BACK; sleep 4
-echo "back1: $(cdp "$P")"
-adb shell input keyevent BACK; sleep 4
-echo "back2: $(cdp "$P")"
+sleep 15; echo "later: $(cdp "$P")"
+shot TVSHOT
+adb shell input keyevent BACK; sleep 4; echo "back1: $(cdp 'location.hash')"
+adb shell input keyevent BACK; sleep 4; echo "back2: $(cdp 'location.hash')"
+adb shell input keyevent BACK; sleep 4; echo "back3: $(cdp 'location.hash')"
 shot TVSHOT
 adb shell input keyevent BACK; sleep 4
-adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after back x3: still open" || echo "after back x3: closed"
-shot TVSHOT
+adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after back x4: still open" || echo "after back x4: closed"
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5
 adb logcat -d -s WaiTV:* | grep 'page ' | tail -4 | cut -c1-800
 exit 0
