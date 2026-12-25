@@ -12,11 +12,21 @@
     var split = ctx.createChannelSplitter(2), mid = ctx.createGain();
     mid.gain.value = 0.5; // (left + right) / 2: what is the same in both sides
     split.connect(mid, 0); split.connect(mid, 1);
-    var low = ctx.createBiquadFilter(); low.type = 'highpass'; low.frequency.value = 140; low.Q.value = 0.7;
-    var high = ctx.createBiquadFilter(); high.type = 'lowpass'; high.frequency.value = 4800; high.Q.value = 0.7;
-    var clear = ctx.createBiquadFilter(); clear.type = 'peaking'; clear.frequency.value = 2200; clear.gain.value = 4; clear.Q.value = 1;
-    var loud = ctx.createGain(); loud.gain.value = 1.6; // (what was taken out made it quieter)
-    mid.connect(low); low.connect(high); high.connect(clear); clear.connect(loud);
+    // Stronger (his choice «ب: جرّب مرشّحاً أقوى»): only the band of a phone call, 300 to 3400, with two steps on each
+    // side so what is outside falls fast; then the speech made clearer and even, and louder for what was taken out.
+    var last = mid;
+    function filt(type, f, q, g) {
+      var b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (g) b.gain.value = g;
+      last.connect(b); last = b;
+    }
+    filt('highpass', 300, 0.707); filt('highpass', 300, 0.707);
+    filt('lowpass', 3400, 0.707); filt('lowpass', 3400, 0.707);
+    filt('peaking', 1800, 1, 3);
+    var even = ctx.createDynamicsCompressor();
+    even.threshold.value = -30; even.knee.value = 10; even.ratio.value = 4; even.attack.value = 0.005; even.release.value = 0.2;
+    last.connect(even);
+    var loud = ctx.createGain(); loud.gain.value = 2.2;
+    even.connect(loud);
     chain = { split: split, out: loud };
     el = v; st.el++;
   }
