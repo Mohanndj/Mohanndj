@@ -79,7 +79,7 @@ public class SettingsActivity extends Activity {
     private void show() {
         boolean on = music(this);
         toggle.setText(on ? "تخفيف الموسيقى: يعمل ✓" : "تخفيف الموسيقى: مطفأ");
-        state.setText(on ? "يعزل الكلام في كل مقطع ويخفّف الموسيقى. قد تبقى موسيقى خافتة تحت الكلام نفسه."
+        state.setText(on ? "يعزل الكلام في كل مقطع ويخفّف الموسيقى. قد يبقى شيء من الموسيقى تحت الكلام نفسه."
                 : "صوت المقاطع كما هو، بلا تخفيف.");
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(18 * getResources().getDisplayMetrics().density);

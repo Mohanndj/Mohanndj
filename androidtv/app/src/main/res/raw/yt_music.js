@@ -12,6 +12,7 @@
   var st = window.__waiMusicSt = { on: false, el: 0, err: '', mode: '', size: '', why: '', load: -1, slow: false, rate: 0 };
   var AC = window.AudioContext || window.webkitAudioContext;
   var ctx, src, el, chain, mod, trying = false, failed = false, small = false;
+  var srcs = window.WeakMap ? new WeakMap() : null; // (a video's sound can be taken only once: kept, for a video that comes back)
 
   // What the model asks of the one who runs it: more memory, and copying inside it (the builds of @jitsi/rnnoise-wasm).
   // host() and core() take nothing from outside themselves: their text is also what the sound's own thread is given.
@@ -47,6 +48,7 @@
       x.j(m, po, pi);
       if (heap.buffer !== x.c.buffer) heap = new Float32Array(x.c.buffer);
       for (i = 0; i < F; i++) { v = heap[b + i] / 32768; ey += v * v; }
+      if (ey !== ey) throw new Error('the model gave no number'); // (caught by the one who runs this: the sound as it is)
       // The big model's own answer pushed further: where it kept little of what it heard (music alone), less still is
       // let through; where it kept nearly all (speech), nearly nothing changes. Its answer is for the sound two pieces
       // back. (The small model is hard enough as it is: PUSH 1 leaves its answer alone.)
@@ -57,7 +59,7 @@
       busy += Date.now() - t0;
       if (++ran < 200) return;
       var load = busy / (ran * 10);
-      busy = ran = 0; hot = load > 0.8 ? hot + 1 : 0;
+      busy = ran = 0; hot = load > 0.6 ? hot + 1 : 0;
       say(hot >= 3 ? { load: load, slow: 1 } : { load: load });
     }
     return function (L, R, oL, oR, n) {
@@ -73,9 +75,21 @@
   var code = 'var host=' + host + ',core=' + core + ';registerProcessor("wai-speech",class extends AudioWorkletProcessor{' +
     'constructor(o){super();var t=this,p=t.port,q=o.processorOptions;p.onmessage=function(){t.run=null;t.dead=1};' +
     'try{var h=host();t.run=core(h.start(new WebAssembly.Instance(new WebAssembly.Module(q.model),h.imp)),function(m){p.postMessage(m)},q.small);p.postMessage({ok:1})}catch(e){p.postMessage({err:String(e)})}}' +
-    'process(i,o){var a=i[0],b=o[0];if(this.run)this.run(a[0],a[1],b[0],b[1],b[0].length);return !this.dead}})';
+    'process(i,o){var a=i[0],b=o[0],k;if(this.run)try{this.run(a[0],a[1],b[0],b[1],b[0].length);return true}catch(e){this.run=null;this.port.postMessage({broke:String(e)})}' +
+    'for(k=0;k<b.length;k++)if(a[k]||a[0])b[k].set(a[k]||a[0]);return !this.dead}})';
 
   function note(e) { st.err = String(e && e.message || e).slice(0, 120); }
+  // the model cannot run here: the sound as it is from here on (the app tells the viewer once)
+  function fail(e) { failed = true; note(e); console.log('wai-fail'); }
+  // the model taken off the sound, and its thread told to end
+  function drop() {
+    var old = chain;
+    chain = null;
+    if (!old) return;
+    try { old.inp.disconnect(); } catch (e) {}
+    try { old.out.disconnect(); } catch (e) {}
+    old.stop();
+  }
   function model() {
     var s = small ? window.__waiRnnS : window.__waiRnn, b, u, i;
     if (!s) return null;
@@ -92,19 +106,17 @@
   function isolate(s) {
     var u = model();
     if (!u) { st.err = 'no model'; return; } // (asked again by the clock below)
-    if (ctx.sampleRate < 44100 || ctx.sampleRate > 48000) { failed = true; st.err = 'rate ' + ctx.sampleRate; return; }
+    if (ctx.sampleRate < 44100 || ctx.sampleRate > 48000) { fail('rate ' + ctx.sampleRate); return; }
     trying = true;
     var me = {}, tiny = small;
     function heard(m) {
       if (!chain || chain.me !== me) return;
+      if (m.broke) { drop(); fail(m.broke); route(); return; } // (the model broke while running)
       if (m.load != null) st.load = Math.round(m.load * 100);
       if (!m.slow) return;
       // The TV cannot keep up with the model: the small one in place of the big; and if not even that, the sound as it
       // is from here on (the app tells the viewer once).
-      var old = chain;
-      chain = null;
-      try { old.out.disconnect(); } catch (e) {}
-      old.stop();
+      drop();
       if (!small && window.__waiRnnS) small = true; else { st.slow = true; console.log('wai-slow'); }
       st.apply();
     }
@@ -126,11 +138,16 @@
       WebAssembly.instantiate(u, h.imp).then(function (r) {
         var node = ctx.createScriptProcessor(2048, 2, 2), run = core(h.start(r.instance), heard, tiny);
         node.onaudioprocess = function (e) {
-          var a = e.inputBuffer, b = e.outputBuffer;
-          run(a.getChannelData(0), a.numberOfChannels > 1 ? a.getChannelData(1) : null, b.getChannelData(0), b.numberOfChannels > 1 ? b.getChannelData(1) : null, b.length);
+          var a = e.inputBuffer, b = e.outputBuffer, k;
+          try {
+            run(a.getChannelData(0), a.numberOfChannels > 1 ? a.getChannelData(1) : null, b.getChannelData(0), b.numberOfChannels > 1 ? b.getChannelData(1) : null, b.length);
+          } catch (x) { // (the model broke: this piece as it came)
+            for (k = 0; k < b.numberOfChannels; k++) b.getChannelData(k).set(a.getChannelData(Math.min(k, a.numberOfChannels - 1)));
+            heard({ broke: x });
+          }
         };
         done(node, 'page', function () { node.onaudioprocess = null; });
-      }).catch(function (e) { trying = false; failed = true; note(e); });
+      }).catch(function (e) { trying = false; fail(e); });
     }
     if (!ctx.audioWorklet || !window.AudioWorkletNode) { inPage('no worklet'); return; }
     try {
@@ -142,6 +159,7 @@
           var m = e.data;
           if (m.ok) done(node, 'thread', function () { node.port.postMessage(0); }); else if (m.err) inPage(m.err); else heard(m);
         };
+        node.onprocessorerror = function () { heard({ broke: 'the sound thread stopped' }); };
       }).catch(inPage);
     } catch (e) { inPage(e); }
   }
@@ -162,8 +180,12 @@
       if (v !== el) {
         if (window.__waiMusic === false && !el) return; // (off, and never touched: the video as it is)
         ctx = ctx || context();
-        src = ctx.createMediaElementSource(v);
-        el = v; chain = null; st.el++; st.rate = ctx.sampleRate;
+        var s = srcs && srcs.get(v);
+        if (!s) { s = ctx.createMediaElementSource(v); if (srcs) srcs.set(v, s); }
+        // another video in the page: the model off the one before it, whose sound, if it still plays, passes as it is
+        drop();
+        if (src) try { src.disconnect(); src.connect(ctx.destination); } catch (e) {}
+        src = s; el = v; st.el++; st.rate = ctx.sampleRate;
       }
       route();
       if (wanted()) isolate(src);

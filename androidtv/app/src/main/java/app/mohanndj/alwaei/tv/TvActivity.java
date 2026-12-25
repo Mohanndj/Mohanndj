@@ -308,9 +308,11 @@ public class TvActivity extends Activity {
         public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
             String t = m.message();
             if ("wai-voice".equals(t)) { pageVoice = true; voice(); return true; }
-            if ("wai-slow".equals(t)) { // (yt_music.js: neither build of the model keeps up on this TV, the sound is left as it is)
-                Toast.makeText(TvActivity.this, "تلفزيونك لا يلحق بعزل الكلام عن الموسيقى، فتُرك الصوت كما هو.", Toast.LENGTH_LONG).show();
-                Log.i(TAG, "music slow");
+            // (yt_music.js: neither build of the model keeps up on this TV, or it cannot run in this page: the sound is left as it is)
+            if ("wai-slow".equals(t) || "wai-fail".equals(t)) {
+                Toast.makeText(TvActivity.this, "wai-slow".equals(t) ? "تلفزيونك أضعف من أن يشغّل «تخفيف الموسيقى»، فبقي الصوت كما هو."
+                        : "تعذّر تشغيل «تخفيف الموسيقى»، فبقي الصوت كما هو.", Toast.LENGTH_LONG).show();
+                Log.i(TAG, "wai-slow".equals(t) ? "music slow" : "music fail");
                 return true;
             }
             if (t == null || !t.startsWith("wai-tap:") || web == null) return false;
