@@ -3352,6 +3352,7 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 #backBub .bub-btn { pointer-events: auto; width: 52px; height: 52px; border-radius: 50%; border: 0; padding: 0; background: var(--accent); color: #fff; font-size: 24px; box-shadow: 0 3px 10px rgba(0,0,0,.3); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
 #backBub .bub-tip { position: absolute; top: 50%; left: 60px; transform: translateY(-50%); pointer-events: none; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 3px 10px; font-size: .82rem; box-shadow: 0 2px 6px rgba(0,0,0,.15); max-width: 58vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #backBub.bub-r .bub-tip { left: auto; right: 60px; }
+#backBub .bub-it:not([data-k="yt"]):not(.bub-on) .bub-tip { display: none; } /* (v301) shown after a first tap */
 @media print { #backBub { display: none !important; } }
 /* v298, «اجعل المربع يتحمل النص كله ويمتد معه»: a reminder's field grows with its text, with its tools (bold, colour, size,
    lists); a formatted reminder shown as formatted, in the text's own font and size */

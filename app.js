@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 300;
+const APP_VERSION = 301;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1184,7 +1184,7 @@ function bubList() {
   if (o.rd && now !== 'rd') {
     const b = typeof getBook === 'function' ? getBook(o.rd.id) : null;
     if (!b) bubDrop('rd');
-    else out.push({ k: 'rd', ico: '📖', t: b.title, pg: b.rdAt ? ` ص ${b.rdAt}` : '' });
+    else out.push({ k: 'rd', ico: '📖', t: b.title, pg: b.rdAt ? ` ${typeof rdPageLabel === 'function' ? rdPageLabel(b, b.rdAt) : `ص ${b.rdAt}`}` : '' }); // (v301) its page as the reader shows it
   }
   if (o.wr && now !== 'wr') out.push({ k: 'wr', ico: '✍️', t: o.wr.t || '', pg: '' });
   const y = bubYt();
@@ -1212,9 +1212,10 @@ function backBub() {
       const it = document.createElement('div');
       it.className = 'bub-it';
       it.dataset.k = x.k;
+      if (x.k !== 'yt' && el.dataset.tip === x.k) it.classList.add('bub-on'); // (v301) its title shown after a first tap
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'bub-btn'; btn.textContent = x.ico;
-      btn.setAttribute('aria-label', x.k === 'yt' ? `«${x.t}» يعمل: اضغط لتفتحه، واضغط مطوّلاً لتوقفه` : `انتقل إلى «${x.t}»، واضغط مطوّلاً لتخفيها`);
+      btn.setAttribute('aria-label', x.k === 'yt' ? `«${x.t}» يعمل: اضغط لتفتحه، واضغط مطوّلاً لتوقفه` : `اضغط لترى «${x.t}»، ثم اضغط ثانية لتنتقل إليه، واضغط مطوّلاً لتخفيها`);
       const tip = document.createElement('span');
       tip.className = 'bub-tip'; tip.textContent = x.k === 'yt' ? `▶ ${x.t}` : `«${x.t}»${x.pg}`;
       it.append(btn, tip);
@@ -1263,11 +1264,25 @@ function bubWire(el, btn, k) {
     const s0 = st; st = null;
     if (s0.held) return;
     if (s0.moved) { try { localStorage.setItem(BUB_POS, JSON.stringify({ x: el.offsetLeft / innerWidth, y: el.offsetTop / innerHeight })); } catch {} return; }
+    // (v301) the book and the writing: a first tap shows its title, a second one opens it
+    if (k !== 'yt' && el.dataset.tip !== k) { bubTip(el, k); return; }
+    bubTip(el, '');
     bubGo(k);
   });
   btn.addEventListener('pointercancel', () => { if (st) clearTimeout(st.timer); st = null; delete el.dataset.drag; });
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
 }
+function bubTip(el, k) {
+  if (k) el.dataset.tip = k; else delete el.dataset.tip;
+  clearTimeout(bubTip.t); // (v301) his words «اجعل يختفي العنوان بصفحته بعد ٥ ثوان»
+  if (k) bubTip.t = setTimeout(() => { if (el.dataset.tip === k) bubTip(el, ''); }, 5000);
+  for (const it of el.querySelectorAll('.bub-it')) it.classList.toggle('bub-on', !!k && it.dataset.k === k);
+}
+// (v301) a touch anywhere else hides the title again
+document.addEventListener('pointerdown', (e) => {
+  const el = $('backBub');
+  if (el && el.dataset.tip && !el.contains(e.target)) bubTip(el, '');
+}, true);
 async function bubGo(k) {
   if (k === 'yt') { const N = window.WaiNative; if (N && typeof N.ytResume === 'function') N.ytResume(); return; }
   const x = bubAll()[k];
