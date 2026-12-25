@@ -1927,7 +1927,58 @@ function rdBxAdd() {
     <div class="btn-row"><button type="button" class="primary" data-bx="go">عدّله</button><button type="button" class="ghost" data-bx="undo" hidden>↩ أرجعه كما كان</button></div>
     <p class="rd-bx-msg" id="rdBxMsg" hidden></p></div>`);
   ldraft.bxUndo = [];
+  // (v304, his words «إذا ضغطته يحدث أو يغير العنوان، عنوان الفائدة، وبشكل أدق، فكأني أقول له ائتني بأدق»): under
+  // «عنوان الفائدة», each press asks for a title more precise than the ones already given; «↩» brings the last one back.
+  const ti = $('lTitle');
+  if (ti && !$('rdTt')) ti.closest('.field').insertAdjacentHTML('afterend', `<div class="rd-tt" id="rdTt"><button type="button" class="ghost" data-tt="go">✨ عنوان أدق</button><button type="button" class="ghost" data-tt="undo" hidden>↩ العنوان السابق</button><span class="rd-bx-msg" id="rdTtMsg" hidden></span></div>`);
+  ldraft.ttPast = [];
 }
+function rdTtSay(text, err, busy) {
+  const m = $('rdTtMsg');
+  if (!m) return;
+  m.hidden = !text;
+  m.className = `rd-bx-msg${err ? ' rd-err' : ''}`;
+  m.innerHTML = text ? `${busy ? '<span class="spin"></span>' : ''}${esc(text)}` : '';
+}
+async function rdTtGo(el) {
+  const ti = $('lTitle'), t = $('lText'), d = ldraft;
+  if (!ti || !t) return;
+  const text = t.value.trim(), cur = ti.value.trim();
+  if (!text) { rdTtSay('نص الفائدة فارغ.', true); return; }
+  const tried = [...new Set([...(d.ttPast || []), cur].filter(Boolean))];
+  el.disabled = true;
+  rdTtSay('يكتب الذكاء عنواناً أدق…', false, true);
+  try {
+    const res = await AI.ask({
+      system: 'You title notes of benefits a reader takes from Arabic books.',
+      effort: 'low', maxTokens: 300,
+      schema: { type: 'object', additionalProperties: false, required: ['title'], properties: { title: { type: 'string' } } },
+      prompt: `Give a short Arabic title (2 to 9 words) for this benefit, as a reader would title a note he took from the text.${tried.length ? ` It must be more precise than the titles below: name the exact point the text makes, not its general topic, and do not repeat any of them.\n\nTitles already given:\n${tried.map((x) => `- ${x}`).join('\n')}` : ''}\n\nNo quotation marks, no ending punctuation.\n\nThe text:\n${text.slice(0, 6000)}`,
+    });
+    const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim().slice(0, 120);
+    if (ldraft !== d || !$('lTitle')) return;
+    if (!tt) { rdTtSay('لم يرجع الذكاء الاصطناعي عنواناً. جرّب مرة أخرى.', true); return; }
+    d.ttPast.push(ti.value);
+    ti.value = tt;
+    ti.dispatchEvent(new Event('input', { bubbles: true }));
+    const u = document.querySelector('[data-tt="undo"]');
+    if (u) u.hidden = false;
+    rdTtSay('');
+  } catch (e) {
+    if (ldraft === d) rdTtSay(AI.friendly(e), true);
+  } finally { if (el.isConnected) el.disabled = false; }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-tt]');
+  if (!el || !ldraft || !$('rdTt')) return;
+  if (el.dataset.tt === 'go') { rdTtGo(el); return; }
+  const ti = $('lTitle'), st = ldraft.ttPast || [];
+  if (!ti || !st.length) return;
+  ti.value = st.pop();
+  ti.dispatchEvent(new Event('input', { bubbles: true }));
+  el.hidden = !st.length;
+  rdTtSay('');
+});
 function rdBxSay(text, err, busy) {
   const m = $('rdBxMsg');
   if (!m) return;

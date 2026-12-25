@@ -3343,6 +3343,8 @@ dialog.wf-dlg { z-index: 20; }
 .rd-bx-msg { margin: 0; font-size: .85rem; color: var(--muted); display: flex; gap: 6px; align-items: center; }
 .rd-bx-msg[hidden] { display: none; }
 .rd-bx-msg.rd-err { color: #b91c1c; }
+.rd-tt { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 10px; }
+.rd-tt button { padding: 6px 12px; font-size: .9rem; }
 
 /* v292: the bubble that opens the book or the writing he left (app.js backBub); v293: one for each, stacked */
 #backBub { position: fixed; z-index: 60; width: 52px; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
