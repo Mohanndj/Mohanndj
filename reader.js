@@ -100,13 +100,6 @@ const rdBook = () => (rdState ? getBook(rdState.id) : null);
 // the printed page number of a page of the file (he sets it once: «رقم هذه الصفحة في الكتاب»)
 const rdBookPage = (b, p) => { const n = p - ((b && b.rdOff) || 0); return n > 0 ? n : ''; };
 const rdKeep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
-// each book's zoom, on this device (mahami-rdzoom: {book id: zoom}): it opens at the size he left it
-const rdZoomOf = (id, z) => {
-  let m = {}; try { m = JSON.parse(rdKeep('mahami-rdzoom') || '{}') || {}; } catch {}
-  if (z === undefined) { const v = Number(m[id]); return v >= 0.5 && v <= 3 ? v : 1; }
-  if (z === 1) delete m[id]; else m[id] = Math.round(z * 1000) / 1000;
-  rdKeep('mahami-rdzoom', JSON.stringify(m)); return z;
-};
 
 // ---------- in the book's page («الكتب»): add the file, read it ----------
 async function rdFillRow(id) {
@@ -541,7 +534,7 @@ async function rdOpen(id, at) {
   if (!f) { toast('أضف ملف الكتاب من صفحته أولاً.'); return; }
   b.rdSeen = Date.now(); save(); // (v290) «آخر ما فتحت» in «المكتبة»
   const d = rdDialog();
-  rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: 'hl', color: rdKeep('mahami-rdcolor') || 'y', cur: Number(at) || b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, z: rdZoomOf(id), panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
+  rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: 'hl', color: rdKeep('mahami-rdcolor') || 'y', cur: Number(at) || b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
   if (!RD_COLORS.some(([k]) => k === rdState.color)) rdState.color = 'y';
   $('rdTitle').textContent = b.title;
   $('rdPages').innerHTML = '<p class="rd-wait"><span class="spin"></span> يُفتح الكتاب…</p>';
@@ -707,7 +700,6 @@ function rdPinchEnd(e) {
   nz = Math.max(RD_ZMIN, Math.min(RD_ZMAX, nz));
   if (Math.abs(nz - z.z0) < 0.01) return;
   st.z = nz;
-  rdZoomOf(st.id, nz);
   rdSizes();
   const pg = rdPg(z.p);
   if (pg) {
@@ -732,9 +724,7 @@ function rdReZoom() {
 function rdGo(p) {
   const pg = rdPg(p);
   if (!pg) return;
-  const sc = $('rdScroll');
-  sc.scrollTop = pg.offsetTop - 8;
-  if (!rdState.goX && (rdState.z || 1) > 1) { rdState.goX = 1; sc.scrollLeft = sc.scrollWidth; } // a book opened zoomed: from the line's start, on the right
+  $('rdScroll').scrollTop = pg.offsetTop - 8;
   rdState.cur = p;
   rdHeadShow(); rdPanelShow();
 }
