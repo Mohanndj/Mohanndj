@@ -31,7 +31,17 @@ shot TVSHOT
 connect
 [ -n "$WS" ] || warn "no page"
 echo "home: $(cdp "$P")"
-echo "guest: $(guest)"; sleep 6; echo "guest2: $(guest)"; sleep 8
+F='(function(){var f=document.activeElement;return (f&&f.textContent||"").replace(/\s+/g," ").slice(0,40)})()'
+T='(document.body.innerText||"").replace(/\s+/g," ").slice(0,200)'
+# press the remote until the focus is on the words, then «OK»
+press_to() { for k in "" DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_RIGHT DPAD_UP DPAD_UP DPAD_LEFT DPAD_DOWN; do
+    [ -n "$k" ] && { adb shell input keyevent $k; sleep 1.5; }
+    cdp "$F" | grep -q "$1" && { adb shell input keyevent DPAD_CENTER; sleep 6; echo "pressed $1: $(cdp "$T")"; return 0; }
+  done; echo "no $1: $(cdp "$F") / $(cdp "$T")"; return 1; }
+press_to "More options"
+shot TVSHOT
+press_to "guest" || { adb shell input keyevent DPAD_CENTER; sleep 6; echo "ok: $(cdp "$T")"; press_to "guest"; }
+sleep 10
 echo "home2: $(cdp "$P")"
 shot TVSHOT
 # the remote's «back» as which key: Escape, then Backspace
@@ -45,7 +55,7 @@ adb shell input keyevent DEL; sleep 4; echo "after DEL: $(cdp 'location.hash')"
 cdp "location.hash='#/search';1" > /dev/null; sleep 6
 adb shell input keyevent BACK; sleep 4; echo "after BACK (app ESC): $(cdp 'location.hash')"
 # a video
-cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; echo "g: $(guest)"; sleep 25
+cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; cdp "$T" | grep -q guest && press_to guest; sleep 25
 echo "watch: $(cdp "$P")"
 shot TVSHOT
 for k in DPAD_DOWN DPAD_DOWN; do adb shell input keyevent $k; sleep 3; done

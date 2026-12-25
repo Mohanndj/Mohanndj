@@ -56,7 +56,7 @@ public class TvActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
-        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb);
+        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + raw(R.raw.yt_music);
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (debug) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
@@ -122,6 +122,10 @@ public class TvActivity extends Activity {
     // the remote's own search key: the TV listens, and YouTube searches its words
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_MENU) { // (the remote's «menu»: the app's settings)
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
         if (e.getKeyCode() == KeyEvent.KEYCODE_SEARCH) { if (e.getAction() == KeyEvent.ACTION_DOWN) { pageVoice = false; voice(); } return true; }
         return super.dispatchKeyEvent(e);
     }
@@ -170,7 +174,14 @@ public class TvActivity extends Activity {
     }
 
     private void inject(WebView v) {
-        if (!script.isEmpty()) v.evaluateJavascript(script, null);
+        if (!script.isEmpty()) v.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";\n" + script, null);
+    }
+
+    // back from the settings: the filter as they now say
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";window.__waiMusicSt&&window.__waiMusicSt.apply()", null);
     }
 
     // YouTube, its videos and Google's sign-in stay here; nothing else is opened
@@ -231,7 +242,7 @@ public class TvActivity extends Activity {
     private void logSoon() {
         root.postDelayed(() -> {
             if (web != null) web.evaluateJavascript(
-                    "(function(){try{return JSON.stringify({u:location.host,p:location.pathname,bridge:typeof WaiNative,ad:window.__waiAd||null,calm:window.__waiCalm||null,keep:window.__waiKeep||null,lb:window.__waiLb||null,v:(function(){var v=document.querySelector('video');return v&&{t:v.currentTime,p:v.paused,m:v.muted}})(),h:location.hash.slice(0,60)})}catch(e){return 'error '+e}})()",
+                    "(function(){try{return JSON.stringify({u:location.host,p:location.pathname,bridge:typeof WaiNative,ad:window.__waiAd||null,calm:window.__waiCalm||null,keep:window.__waiKeep||null,lb:window.__waiLb||null,music:window.__waiMusicSt||null,v:(function(){var v=document.querySelector('video');return v&&{t:v.currentTime,p:v.paused,m:v.muted}})(),h:location.hash.slice(0,60)})}catch(e){return 'error '+e}})()",
                     r -> Log.i(TAG, "page " + r + " blocked " + blocked));
         }, 12000);
     }
