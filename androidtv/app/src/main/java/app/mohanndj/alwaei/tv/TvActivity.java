@@ -35,11 +35,14 @@ import java.util.ArrayList;
  * بدون إعلانات؟ … أقصد نفس ما سوينا في الوعي الشخصي؟», and «أ: نعم، ابنه بهذا الشكل» on the pictures shown to him.
  * YouTube's site in a web view on the whole screen, as in the phone app's YtPanel: no bridge to anything, the requests
  * for ads refused, and the phone app's scripts (yt_noads, yt_calm, yt_keep) with the TV's own (yt_tv: our first page,
- * the video alone with big buttons, the remote's arrows). The remote's «رجوع» and its keys for playing reach the page.
+ * the video alone with big buttons, the remote's arrows). Since 2026-12-25 («أريده كاليوتيوب العادي تمامًا إلا مقاطع ذات
+ * الصلة»): YouTube's own TV page (youtube.com/tv) instead, with yt_noads and yt_lb (the related videos out, its microphone).
  */
 public class TvActivity extends Activity {
     static final String TAG = "WaiTV";
-    static final String HOME = "https://m.youtube.com/";
+    static final String HOME = "https://www.youtube.com/tv";
+    // YouTube's own TV page answers a TV's browser only (else it sends its site for computers): a TV's name
+    static final String TV_UA = "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) 76.0.3809.146/6.0 TV Safari/537.36";
     private static final int VOICE = 7;
     private WebView web;
     private FrameLayout root;
@@ -47,13 +50,15 @@ public class TvActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullCb;
     private String script = "";
     private int blocked;
+    private boolean pageVoice; // (the voice search asked by YouTube's own microphone, its words given back to it)
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
-        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_calm) + "\n" + raw(R.raw.yt_keep) + "\n" + raw(R.raw.yt_tv);
-        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb);
+        boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (debug) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         web = new WebView(this);
@@ -66,10 +71,9 @@ public class TvActivity extends Activity {
         s.setGeolocationEnabled(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        // (a TV's web view says it is not a phone, and YouTube's site for phones, which the scripts know, would send its
-        // site for computers instead: the same browser's name, with «Mobile» as a phone's has it)
-        String ua = s.getUserAgentString();
-        if (ua != null && !ua.contains("Mobile")) s.setUserAgentString(ua.replace(" Safari/", " Mobile Safari/"));
+        // (the test build may be given another name and page, for trying them on the emulator)
+        String ua = debug ? getIntent().getStringExtra("ua") : null, home = debug ? getIntent().getStringExtra("url") : null;
+        s.setUserAgentString(ua != null ? ua : TV_UA);
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new Client());
@@ -77,7 +81,7 @@ public class TvActivity extends Activity {
         web.setFocusable(true);
         web.requestFocus();
         if (b != null) web.restoreState(b);
-        if (web.getUrl() == null) web.loadUrl(HOME);
+        if (web.getUrl() == null) web.loadUrl(home != null ? home : HOME);
     }
 
     @Override
@@ -90,7 +94,7 @@ public class TvActivity extends Activity {
     protected void onPause() {
         super.onPause();
         // (the TV turned to another app or off: the place kept, the video stopped)
-        if (web != null) web.evaluateJavascript("window.__waiKeepSave&&window.__waiKeepSave();(function(){var v=document.querySelector('video');if(v)v.pause()})()", null);
+        if (web != null) web.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause()})()", null);
         CookieManager.getInstance().flush();
     }
 
@@ -100,35 +104,26 @@ public class TvActivity extends Activity {
         super.onDestroy();
     }
 
-    // «رجوع»: the video's whole screen first, then the page's own (its buttons hidden), then YouTube's pages, then out
+    // «رجوع»: the video's whole screen first, then YouTube's own page (its «back» is the key Escape; on its first page it
+    // asks to leave, and closes its window)
     @Override
     public void onBackPressed() {
         if (full != null) { hideFull(); return; }
         if (web == null) { super.onBackPressed(); return; }
-        web.evaluateJavascript("window.__waiTvBack?window.__waiTvBack():'no'", r -> {
-            if (r != null && r.contains("done")) return;
-            if (web != null && web.canGoBack()) web.goBack();
-            else finish();
-        });
+        key(KeyEvent.KEYCODE_ESCAPE);
     }
 
-    // the remote's keys for playing, to the page's video
+    private void key(int code) {
+        long at = android.os.SystemClock.uptimeMillis();
+        web.dispatchKeyEvent(new KeyEvent(at, at, KeyEvent.ACTION_DOWN, code, 0));
+        web.dispatchKeyEvent(new KeyEvent(at, at + 30, KeyEvent.ACTION_UP, code, 0));
+    }
+
+    // the remote's own search key: the TV listens, and YouTube searches its words
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        String k = null;
-        switch (e.getKeyCode()) {
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: case KeyEvent.KEYCODE_HEADSETHOOK: k = "pp"; break;
-            case KeyEvent.KEYCODE_MEDIA_PLAY: k = "play"; break;
-            case KeyEvent.KEYCODE_MEDIA_PAUSE: k = "pause"; break;
-            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: k = "ff"; break;
-            case KeyEvent.KEYCODE_MEDIA_REWIND: k = "rw"; break;
-            case KeyEvent.KEYCODE_SEARCH: if (e.getAction() == KeyEvent.ACTION_DOWN) voice(); return true;
-            default: break;
-        }
-        if (k == null) return super.dispatchKeyEvent(e);
-        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && web != null)
-            web.evaluateJavascript("window.__waiTvMedia&&window.__waiTvMedia('" + k + "')", null);
-        return true;
+        if (e.getKeyCode() == KeyEvent.KEYCODE_SEARCH) { if (e.getAction() == KeyEvent.ACTION_DOWN) { pageVoice = false; voice(); } return true; }
+        return super.dispatchKeyEvent(e);
     }
 
     // the voice search: the TV's own, its words searched on YouTube
@@ -147,11 +142,17 @@ public class TvActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != VOICE || res != RESULT_OK || data == null || web == null) return;
-        ArrayList<String> words = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-        if (words == null || words.isEmpty() || words.get(0).trim().isEmpty()) return;
+        if (req != VOICE || web == null) return;
+        ArrayList<String> words = res == RESULT_OK && data != null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+        String w = words == null || words.isEmpty() ? "" : words.get(0).trim();
+        Log.i(TAG, "voice " + (pageVoice ? "page " : "key ") + w.length());
+        if (pageVoice) { // (to YouTube's microphone, which searches it as if heard)
+            web.evaluateJavascript("window.__waiVoice&&window.__waiVoice(" + org.json.JSONObject.quote(w) + ")", null);
+            return;
+        }
+        if (w.isEmpty()) return;
         try {
-            web.loadUrl("https://m.youtube.com/results?search_query=" + URLEncoder.encode(words.get(0).trim(), "UTF-8"));
+            web.loadUrl(HOME + "#/search?q=" + URLEncoder.encode(w, "UTF-8"));
         } catch (Exception ignored) {
         }
     }
@@ -230,7 +231,7 @@ public class TvActivity extends Activity {
     private void logSoon() {
         root.postDelayed(() -> {
             if (web != null) web.evaluateJavascript(
-                    "(function(){try{return JSON.stringify({u:location.host,p:location.pathname,bridge:typeof WaiNative,ad:window.__waiAd||null,calm:window.__waiCalm||null,keep:window.__waiKeep||null,tv:window.__waiTv||null})}catch(e){return 'error '+e}})()",
+                    "(function(){try{return JSON.stringify({u:location.host,p:location.pathname,bridge:typeof WaiNative,ad:window.__waiAd||null,calm:window.__waiCalm||null,keep:window.__waiKeep||null,lb:window.__waiLb||null,v:(function(){var v=document.querySelector('video');return v&&{t:v.currentTime,p:v.paused,m:v.muted}})(),h:location.hash.slice(0,60)})}catch(e){return 'error '+e}})()",
                     r -> Log.i(TAG, "page " + r + " blocked " + blocked));
         }, 12000);
     }
@@ -250,6 +251,7 @@ public class TvActivity extends Activity {
         @Override
         public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
             String t = m.message();
+            if ("wai-voice".equals(t)) { pageVoice = true; voice(); return true; }
             if (t == null || !t.startsWith("wai-tap:") || web == null) return false;
             try {
                 String[] xy = t.substring(8).split(",");
@@ -288,6 +290,11 @@ public class TvActivity extends Activity {
         }
 
         // no microphone, camera, place or files for YouTube's page
+        @Override
+        public void onCloseWindow(WebView w) {
+            finish(); // (YouTube's «leave» on its first page)
+        }
+
         @Override
         public void onPermissionRequest(PermissionRequest req) {
             req.deny();
