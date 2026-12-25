@@ -48,7 +48,8 @@ public class TvActivity extends Activity {
     private FrameLayout root;
     private View full;
     private WebChromeClient.CustomViewCallback fullCb;
-    private String script = "";
+    private String script = "", models = "";
+    private byte[] speech = new byte[0]; // (yt_music.js as a file, for the sound's own thread)
     private int blocked;
     private boolean pageVoice; // (the voice search asked by YouTube's own microphone, its words given back to it)
 
@@ -56,7 +57,11 @@ public class TvActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // (a TV left playing a long lecture)
-        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + raw(R.raw.yt_music);
+        speech = bytes(R.raw.yt_music);
+        script = raw(R.raw.yt_noads) + "\n" + raw(R.raw.yt_lb) + "\n" + new String(speech, java.nio.charset.StandardCharsets.UTF_8);
+        // the two builds of the model that keeps the speech (yt_music.js), handed to the page as text
+        models = "window.__waiRnn='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise), android.util.Base64.NO_WRAP)
+                + "';window.__waiRnnS='" + android.util.Base64.encodeToString(bytes(R.raw.rnnoise_small), android.util.Base64.NO_WRAP) + "'";
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (debug) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
@@ -77,6 +82,16 @@ public class TvActivity extends Activity {
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new Client());
+        // (what a page's own worker asks for goes past the web view's client: the same two answers there)
+        try {
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebResourceRequest req) {
+                    return answer(req);
+                }
+            });
+        } catch (Throwable ignored) {
+        }
         web.setWebChromeClient(new Chrome());
         web.setFocusable(true);
         web.requestFocus();
@@ -195,20 +210,28 @@ public class TvActivity extends Activity {
         }
     }
 
-    private String raw(int id) {
+    private byte[] bytes(int id) {
         try (InputStream in = getResources().openRawResource(id)) {
             java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
-            return o.toString("UTF-8");
+            return o.toByteArray();
         } catch (Exception e) {
-            return "";
+            return new byte[0];
         }
     }
 
+    private String raw(int id) {
+        return new String(bytes(id), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     private void inject(WebView v) {
-        if (!script.isEmpty()) v.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";\n" + script, null);
+        if (script.isEmpty()) return;
+        // (the models are two million letters: given once a page, to a page of YouTube that does not have them yet)
+        v.evaluateJavascript("(window.__waiRnn||!/(^|\\.)youtube\\.com$/.test(location.hostname))?1:0",
+                r -> { if (web != null && !"1".equals(r)) v.evaluateJavascript(models, null); });
+        v.evaluateJavascript("window.__waiMusic=" + SettingsActivity.music(this) + ";\n" + script, null);
     }
 
     // back from the settings: the filter as they now say
@@ -236,6 +259,20 @@ public class TvActivity extends Activity {
                 || p.startsWith("/youtubei/v1/player/ad_break") || p.startsWith("/api/stats/atr");
     }
 
+    // What the app answers itself, in place of YouTube. yt_music.js for the sound's own thread: YouTube's page refuses a
+    // script made in the page, so the thread asks for it at the page's own address, and the app answers with the file
+    // (the request does not go out). And the requests for ads: an empty answer.
+    private WebResourceResponse answer(WebResourceRequest req) {
+        Uri u = req.getUrl();
+        if ("/wai-speech.js".equals(u.getPath()) && u.getHost() != null && (u.getHost().equals("youtube.com") || u.getHost().endsWith(".youtube.com")))
+            return new WebResourceResponse("application/javascript", "utf-8", new ByteArrayInputStream(speech));
+        if (ad(u)) {
+            blocked++;
+            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+        }
+        return null;
+    }
+
     private final class Client extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -247,11 +284,7 @@ public class TvActivity extends Activity {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-            if (ad(req.getUrl())) {
-                blocked++;
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-            }
-            return null;
+            return answer(req);
         }
 
         @Override
@@ -297,6 +330,13 @@ public class TvActivity extends Activity {
         public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
             String t = m.message();
             if ("wai-voice".equals(t)) { pageVoice = true; voice(); return true; }
+            // (yt_music.js: neither build of the model keeps up on this TV, or it cannot run in this page: the sound is left as it is)
+            if ("wai-slow".equals(t) || "wai-fail".equals(t)) {
+                Toast.makeText(TvActivity.this, "wai-slow".equals(t) ? "تلفزيونك أضعف من أن يشغّل «تخفيف الموسيقى»، فبقي الصوت كما هو."
+                        : "تعذّر تشغيل «تخفيف الموسيقى»، فبقي الصوت كما هو.", Toast.LENGTH_LONG).show();
+                Log.i(TAG, "wai-slow".equals(t) ? "music slow" : "music fail");
+                return true;
+            }
             if (t == null || !t.startsWith("wai-tap:") || web == null) return false;
             try {
                 String[] xy = t.substring(8).split(",");

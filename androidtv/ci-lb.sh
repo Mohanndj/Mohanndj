@@ -24,11 +24,17 @@ guest() { cdp '(function(){var b=[].filter.call(document.querySelectorAll("yt-bu
 P='(function(){var t={};[].forEach.call(document.querySelectorAll("*"),function(e){var n=e.tagName.toLowerCase();if(n.indexOf("-")>0)t[n]=(t[n]||0)+1});var f=document.activeElement;return JSON.stringify({url:location.href.slice(0,120),title:document.title,lb:window.__waiLb,ad:window.__waiAd,v:(function(){var v=document.querySelector("video");return v&&{t:v.currentTime,p:v.paused,m:v.muted,rs:v.readyState}})(),focus:f&&(f.tagName+" "+(f.className||"")+" "+(f.textContent||"").slice(0,60)),text:(document.body&&document.body.innerText||"").replace(/\s+/g," ").slice(0,300),tags:Object.keys(t).sort(function(a,b){return t[b]-t[a]}).slice(0,60).join(" ")})})()'
 adb install -r "$APK" > /dev/null || { echo "::error::tv: the app did not install"; exit 1; }
 adb logcat -c
-adb shell am start -W -n app.mohanndj.alwaei.tv/.TvActivity > /dev/null
-sleep 45
-adb logcat -d -s WaiTV:* | grep 'page ' | tail -3 | cut -c1-800
-shot TVSHOT
-connect
+# (a TV just started may have no network yet: the app is opened once YouTube answers, and once more if its page did not come)
+for i in $(seq 1 30); do adb shell ping -c 1 -W 2 www.youtube.com > /dev/null 2>&1 && break; sleep 2; done
+for try in 1 2; do
+  adb shell am start -W -n app.mohanndj.alwaei.tv/.TvActivity > /dev/null
+  sleep 45
+  adb logcat -d -s WaiTV:* | grep 'page ' | tail -3 | cut -c1-800
+  shot TVSHOT
+  connect
+  [ -n "$WS" ] && break
+  echo "no page at try $try"; adb shell am force-stop app.mohanndj.alwaei.tv; sleep 5
+done
 [ -n "$WS" ] || warn "no page"
 adb logcat -d -s WaiTV:* | grep 'page ' | tail -1 | grep -q 'bridge\\":\\"undefined' || { echo "::error::tv: a bridge in YouTube's page"; exit 1; }
 echo "home: $(cdp "$P")"
@@ -60,6 +66,10 @@ shot TVSHOT
 # a video
 cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 25
 echo "watch: $(cdp "$P")"
+# the speech kept and the music lowered (yt_music.js): which way it runs here, and how much of the time it takes
+echo "music: $(cdp 'JSON.stringify(window.__waiMusicSt)')"
+# how many videos the page holds (the model is put on the first), and whether the page is served by a worker of its own
+echo "page: $(cdp '(function(){var s=navigator.serviceWorker;return (s?s.getRegistrations():Promise.resolve([])).then(function(r){return JSON.stringify({videos:document.querySelectorAll("video").length,sw:!!(s&&s.controller),regs:r.length})})})()')"
 shot TVSHOT
 for k in DPAD_DOWN DPAD_DOWN; do adb shell input keyevent $k; sleep 3; done
 echo "watch down: $(cdp "$P")"
@@ -72,6 +82,7 @@ sleep 15; echo "later: $(cdp "$P")"
 shot TVSHOT
 cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 12; chooser; sleep 8
 echo "watch again: $(cdp 'location.hash')"
+echo "music again: $(cdp 'JSON.stringify(window.__waiMusicSt)')"
 adb shell input keyevent BACK; sleep 4; echo "back1: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back2: $(cdp 'location.hash')"
 adb shell input keyevent BACK; sleep 4; echo "back3: $(cdp 'location.hash')"
@@ -88,4 +99,14 @@ adb shell input keyevent BACK; sleep 3
 adb shell pidof app.mohanndj.alwaei.tv > /dev/null && echo "after settings: still open" || echo "after settings: closed"
 adb logcat -d | grep -E 'AndroidRuntime' | tail -5
 adb logcat -d -s WaiTV:* | grep 'page ' | tail -4 | cut -c1-800
+adb logcat -d -s WaiTV:* | grep -cE 'music (slow|fail)' | sed 's/^/music slow or fail told: /'
+# the app opened a second time (YouTube's page may by then be served by its own worker): is the sound's thread still
+# given the app's copy of its script
+adb shell am force-stop app.mohanndj.alwaei.tv; sleep 3
+adb shell am start -W -n app.mohanndj.alwaei.tv/.TvActivity > /dev/null; sleep 40; connect
+if [ -n "$WS" ]; then
+  cdp "location.hash='#/watch?v=dQw4w9WgXcQ';1" > /dev/null; sleep 10; chooser; sleep 22
+  echo "second open: $(cdp '(function(){var s=navigator.serviceWorker,v=document.querySelector("video");return JSON.stringify({sw:!!(s&&s.controller),t:v&&v.currentTime,music:window.__waiMusicSt})})()')"
+  shot TVSHOT
+fi
 exit 0
