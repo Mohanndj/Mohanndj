@@ -482,6 +482,7 @@ function rdDialog() {
       <button type="button" data-rd="rem"><i>🔔</i>تذكير</button>
       <button type="button" data-rd="idea"><i>✍️</i>فكرة كتابية</button>
       <button type="button" data-rd="xpop"><i>📄</i>صدّر التظليلات</button>
+      <button type="button" data-rd="pimg"><i>🖼</i>الصفحة صورة</button>
     </div>
     <div class="rd-penbar" id="rdPenBar" hidden></div>
     <button type="button" class="rd-erfab" id="rdErFab" hidden aria-pressed="false" aria-label="امسح مرة بالقلم">🧽</button>
@@ -499,6 +500,7 @@ function rdDialog() {
     </div>
     <section class="rd-ask" id="rdAsk" hidden aria-label="اسأل"></section>
     <div class="rd-pop" id="rdPop" hidden></div>
+    <div class="rd-pim" id="rdPim" hidden></div>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="rdGrain" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.35"/><feComposite in="SourceGraphic" operator="in"/></filter></svg>
     <div class="rd-msg" id="rdMsg" role="status" hidden></div>
   </div>`;
@@ -592,6 +594,7 @@ function rdClose(fromDialog) {
   rdLoupeOff();
   rdBubbleHide();
   rdPopHide(true);
+  rdPimClose();
   const d = $('rdView');
   if (!fromDialog && d && d.open) d.close();
   if (typeof applyTheme === 'function') applyTheme();
@@ -599,6 +602,7 @@ function rdClose(fromDialog) {
   render();
 }
 function rdPopsClose() {
+  if ($('rdPim') && !$('rdPim').hidden) { rdPimClose(); return true; }
   if (rdState && rdState.txSel) { rdTxDone(); return true; }
   if ($('rdTools') && !$('rdTools').hidden) { rdMenu(false); return true; }
   if ($('rdFPanel') && !$('rdFPanel').hidden) { rdFPanel(false); return true; }
@@ -834,6 +838,11 @@ function rdAction(a, el, e) {
   if (a === 'bmgo') { const x = rdBook().bm.find((y) => y.id === el.dataset.v); if (x) { rdPopHide(); rdGo(x.p); rdPanelShow(); rdSaveAt(); } return; }
   if (a === 'bmed') { st.bmEd = st.bmEd === el.dataset.v ? '' : el.dataset.v; rdBmPop(); setTimeout(() => { const i = $('rdBmIn'); if (i) { i.focus(); i.select(); } }, 30); return; }
   if (a === 'bmdel') { rdBmDel(el); return; }
+  if (a === 'pimg') { rdPimOpen(); return; }
+  if (a === 'pimx') { rdPimClose(); return; }
+  if (a === 'pimpart') { if (st.pim) { st.pim.part = el.dataset.v === '1'; rdPimShow(); } return; }
+  if (a === 'pimt') { if (st.pim) { st.pim[el.dataset.v] = !st.pim[el.dataset.v]; rdPimShow(); rdPimCompose(); } return; }
+  if (a === 'pimout') { rdPimOut(el.dataset.v === 'share'); return; }
   if (a === 'xpop') { rdBubbleHide(); st.xc = st.xc || ''; rdXPop(); return; }
   if (a === 'xc') { st.xc = el.dataset.v; rdXPop(); return; }
   if (a === 'xgo') { rdXGo(el); return; }
@@ -3507,3 +3516,222 @@ document.addEventListener('click', (e) => {
     save(); render(); toast(`حُذف الموضوع «${name}»، وبقيت تظليلاته`);
   }
 });
+
+// ---------- «🖼 الصفحة صورة» (v305, his words «أضف القدرة على تحويل صفحة من الكتاب كاملة أو جزئية صورة تنشر أعني الورقة
+// نفسها» and his choice after the pictures): the page as it is in the file, on white paper whatever the reader's colours,
+// with his highlights, pen and text boxes if he keeps them, whole or the part he frames; saved or shared as a picture ----------
+const RD_PIM_W = 1600; // the picture's width in pixels (sharp enough to post, light enough for a phone)
+function rdPimOpen() {
+  const st = rdState, b = rdBook();
+  if (!st || !b || !st.doc) return;
+  rdBubbleHide(); rdTxDone(); rdPopHide();
+  const p = st.cur;
+  st.pim = { p, part: false, box: [0.06, 0.2, 0.88, 0.3], hl: true, ink: true, tx: true, base: null, cv: null, blob: null, gen: 0 };
+  $('rdPim').hidden = false;
+  rdPimShow();
+  rdPimBase(st.pim);
+}
+function rdPimClose() {
+  const el = $('rdPim');
+  if (el) { el.hidden = true; el.innerHTML = ''; }
+  if (rdState) rdState.pim = null;
+}
+function rdPimShow() {
+  const st = rdState, P = st && st.pim, b = rdBook(), el = $('rdPim');
+  if (!P || !b || !el) return;
+  const has = { hl: b.hl.some((h) => h.p === P.p), ink: (b.ink || []).some((k) => k.p === P.p), tx: (b.tx || []).some((x) => x.p === P.p && x.t.trim()) };
+  const chip = (k, name) => (has[k] ? `<button type="button" class="chip" data-rd="pimt" data-v="${k}" aria-pressed="${P[k]}">${P[k] ? '✓ ' : ''}${name}</button>` : '');
+  const chips = chip('hl', 'بتظليلاتي') + chip('ink', 'بكتابة القلم') + chip('tx', 'بمربعات النص');
+  if (!el.firstElementChild) {
+    el.innerHTML = `<div class="rd-pim-in" role="dialog" aria-label="الصفحة صورة">
+      <div class="rd-pim-h"><b>🖼 الصفحة صورة | ${esc(rdPgName(b, P.p))}</b><button type="button" class="icon-btn" data-rd="pimx" aria-label="أغلق">✕</button></div>
+      <div class="seg" id="rdPimSeg"></div>
+      <div class="rd-pim-pv" id="rdPimPv"><p class="rd-wait"><span class="spin"></span> تُرسم الصفحة…</p></div>
+      <p class="note-text rd-pim-tip" id="rdPimTip"></p>
+      <div class="rd-pim-cs" id="rdPimCs"></div>
+      <div class="rd-pim-bar"><button type="button" class="primary" data-rd="pimout" data-v="save">⬇ احفظ الصورة</button><button type="button" data-rd="pimout" data-v="share">↗ شارك</button></div>
+    </div>`;
+    rdPimDragOn($('rdPimPv'));
+  }
+  $('rdPimSeg').innerHTML = `<button type="button" data-rd="pimpart" data-v="0" aria-pressed="${!P.part}">الصفحة كاملة</button><button type="button" data-rd="pimpart" data-v="1" aria-pressed="${P.part}">جزء منها</button>`;
+  $('rdPimTip').textContent = P.part ? 'اسحب الإطار أو أطرافه على ما تريد نشره.' : '';
+  $('rdPimTip').hidden = !P.part;
+  $('rdPimCs').innerHTML = chips;
+  $('rdPimCs').hidden = !chips;
+  rdPimFrame();
+}
+// the frame of «جزء منها» over the preview, with a round handle at each corner
+function rdPimFrame() {
+  const P = rdState && rdState.pim, pv = $('rdPimPv');
+  if (!P || !pv) return;
+  let f = pv.querySelector('.rd-pim-fr');
+  if (!P.part || !P.cv) { if (f) f.remove(); return; }
+  if (!f) {
+    f = document.createElement('div');
+    f.className = 'rd-pim-fr';
+    f.innerHTML = ['tr', 'tl', 'br', 'bl'].map((k) => `<span class="rd-pim-hd" data-h="${k}"></span>`).join('');
+    pv.append(f);
+  }
+  const [x, y, w, h] = P.box, pct = (n) => `${n * 100}%`;
+  Object.assign(f.style, { left: pct(x), top: pct(y), width: pct(w), height: pct(h) });
+}
+function rdPimDragOn(pv) {
+  let d = null;
+  pv.addEventListener('pointerdown', (e) => {
+    const P = rdState && rdState.pim, cv = pv.querySelector('canvas');
+    if (!P || !P.part || !cv) return;
+    const hd = e.target.closest('.rd-pim-hd'), r = cv.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    const [x, y, w, h] = P.box;
+    const inside = fx >= x && fx <= x + w && fy >= y && fy <= y + h;
+    if (!hd && !inside) return;
+    e.preventDefault();
+    try { pv.setPointerCapture(e.pointerId); } catch {}
+    d = { id: e.pointerId, h: hd ? hd.dataset.h : '', fx, fy, box: P.box.slice(), r };
+  });
+  pv.addEventListener('pointermove', (e) => {
+    const P = rdState && rdState.pim;
+    if (!d || !P || e.pointerId !== d.id) return;
+    const dx = (e.clientX - d.r.left) / d.r.width - d.fx, dy = (e.clientY - d.r.top) / d.r.height - d.fy;
+    let [x, y, w, h] = d.box;
+    const MIN = 0.06, cl = (v, a, z) => Math.min(z, Math.max(a, v));
+    if (!d.h) { x = cl(x + dx, 0, 1 - w); y = cl(y + dy, 0, 1 - h); }
+    else {
+      let x1 = x, y1 = y, x2 = x + w, y2 = y + h;
+      if (d.h[1] === 'l') x1 = cl(x1 + dx, 0, x2 - MIN); else x2 = cl(x2 + dx, x1 + MIN, 1);
+      if (d.h[0] === 't') y1 = cl(y1 + dy, 0, y2 - MIN); else y2 = cl(y2 + dy, y1 + MIN, 1);
+      x = x1; y = y1; w = x2 - x1; h = y2 - y1;
+    }
+    P.box = [x, y, w, h];
+    rdPimFrame();
+  });
+  const up = (e) => { if (d && e.pointerId === d.id) d = null; };
+  pv.addEventListener('pointerup', up);
+  pv.addEventListener('pointercancel', up);
+}
+// the page alone, drawn once from the file on white
+async function rdPimBase(P) {
+  const st = rdState;
+  try {
+    const page = await st.doc.getPage(P.p);
+    const vp1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: RD_PIM_W / vp1.width });
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    if (!rdState || rdState.pim !== P) return;
+    P.base = cv;
+    await rdPimCompose();
+  } catch {
+    if (rdState && rdState.pim === P) $('rdPimPv').innerHTML = '<p class="note-text">تعذّر رسم الصفحة.</p>';
+  }
+}
+// the page and what he keeps of his own on it, as the reader shows them on white paper
+async function rdPimCompose() {
+  const st = rdState, P = st && st.pim, b = rdBook();
+  if (!P || !P.base || !b) return;
+  const my = ++P.gen;
+  P.blob = null;
+  const W = P.base.width, H = P.base.height;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(P.base, 0, 0);
+  if (P.hl) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.72;
+    for (const h of b.hl) {
+      if (h.p !== P.p) continue;
+      ctx.fillStyle = rdColor(h.c);
+      for (const r of rdRowsMeet(h.r)) {
+        const x = r[0] * W, y = r[1] * H, w = r[2] * W, hh = r[3] * H, k = Math.min(4 * W / 400, hh / 3);
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, y, w, hh, k); else ctx.rect(x, y, w, hh);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  const ks = (b.ink || []).filter((k) => k.p === P.p);
+  if (P.ink && ks.length) {
+    const vh = Math.round(10000 * H / W);
+    const svg = (list) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10000 ${vh}" width="${W}" height="${H}"><defs><filter id="rdGrain" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="3"/><feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.6 1.35"/><feComposite in="SourceGraphic" operator="in"/></filter></defs><style>path{fill:none;stroke-linecap:round;stroke-linejoin:round}.ik-h{stroke-linecap:butt;opacity:.38}.ik-c{opacity:.9;filter:url(#rdGrain)}.ik-f{stroke:none}</style>${list.map(rdInkSvg).join('')}</svg>`;
+    const lay = async (list, mode) => {
+      if (!list.length) return;
+      const url = URL.createObjectURL(new Blob([svg(list)], { type: 'image/svg+xml' }));
+      try { const im = new Image(); im.src = url; await im.decode(); ctx.save(); ctx.globalCompositeOperation = mode; ctx.drawImage(im, 0, 0, W, H); ctx.restore(); } catch {} finally { URL.revokeObjectURL(url); }
+    };
+    await lay(ks.filter((k) => k.t === 'h'), 'multiply'); // the highlighter under the rest, as on paper
+    await lay(ks.filter((k) => k.t !== 'h'), 'source-over');
+  }
+  if (P.tx) for (const x of (b.tx || [])) if (x.p === P.p && x.t.trim()) await rdPimTx(ctx, x, W);
+  if (!rdState || rdState.pim !== P || my !== P.gen) return;
+  P.cv = cv;
+  const pv = $('rdPimPv');
+  pv.querySelector('canvas')?.remove(); pv.querySelector('.rd-wait')?.remove();
+  cv.setAttribute('aria-label', 'الصفحة');
+  pv.prepend(cv);
+  rdPimFrame();
+}
+// a text box: its lines as the browser breaks them in its width, written on the canvas, in its frame
+async function rdPimTx(ctx, x, W) {
+  const fs = W * x.s / 1000, ff = x.f ? `'${x.f}', ` : '';
+  const app = getComputedStyle(document.body).fontFamily;
+  rdTxFont(x.f);
+  try { if (x.f) await document.fonts.load(`${fs}px '${x.f}'`, x.t); await document.fonts.ready; } catch {}
+  const div = document.createElement('div');
+  div.dir = 'rtl';
+  Object.assign(div.style, { position: 'fixed', left: '-99999px', top: '0', visibility: 'hidden', boxSizing: 'border-box', width: `${x.w * W}px`, padding: `${0.25 * fs}px ${0.45 * fs}px`, fontSize: `${fs}px`, fontFamily: `${ff}${app}`, lineHeight: '1.55', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textAlign: 'start', direction: 'rtl' });
+  div.textContent = x.t;
+  document.body.append(div);
+  const box = div.getBoundingClientRect(), node = div.firstChild, lines = [];
+  const rg = document.createRange(), re = /\S+/g;
+  let m;
+  while ((m = re.exec(x.t))) {
+    rg.setStart(node, m.index); rg.setEnd(node, m.index + m[0].length);
+    const rs = rg.getClientRects();
+    for (const r of rs) { // a word the browser broke across two lines gives two boxes
+      const top = Math.round(r.top - box.top), L = lines.find((l) => Math.abs(l.top - top) < fs * 0.5);
+      if (L) { L.a = Math.min(L.a, m.index); L.z = Math.max(L.z, m.index + m[0].length); L.cy = (r.top + r.bottom) / 2 - box.top; }
+      else lines.push({ top, a: m.index, z: m.index + m[0].length, cy: (r.top + r.bottom) / 2 - box.top });
+      if (rs.length > 1) break; // (the second part is rare; its words are kept whole on the first line's string)
+    }
+  }
+  const hgt = Math.max(box.height, fs * 1.55 + 0.5 * fs);
+  div.remove();
+  const col = rdTxColor(x.c), X = x.x * W, Y = x.y * ctx.canvas.height, w = x.w * W;
+  const pw = (rdPg(rdState.pim.p) || {}).offsetWidth || 400; // his frame is one screen pixel at the page's width there
+  ctx.save();
+  ctx.fillStyle = '#fff'; ctx.fillRect(X, Y, w, hgt);
+  ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, W / pw); ctx.strokeRect(X, Y, w, hgt);
+  ctx.fillStyle = col; ctx.font = `${fs}px ${ff}${app}`; ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (const l of lines.sort((p, q) => p.top - q.top)) ctx.fillText(x.t.slice(l.a, l.z), X + w - 0.45 * fs, Y + l.cy);
+  ctx.restore();
+}
+async function rdPimOut(share) {
+  const st = rdState, P = st && st.pim, b = rdBook();
+  if (!P || !P.cv || !b) { rdMsg('انتظر حتى تُرسم الصفحة.'); return; }
+  let cv = P.cv;
+  if (P.part) {
+    const [x, y, w, h] = P.box, W = cv.width, H = cv.height;
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * W); c.height = Math.round(h * H);
+    c.getContext('2d').drawImage(cv, Math.round(x * W), Math.round(y * H), c.width, c.height, 0, 0, c.width, c.height);
+    cv = c;
+  }
+  const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+  if (!blob) { rdMsg('تعذّر رسم الصورة.'); return; }
+  const name = `mahami-page-${P.p}-${today()}.png`;
+  if (share) {
+    const file = new File([blob], name, { type: 'image/png' });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    rdMsg('المشاركة غير متاحة هنا: احفظ الصورة ثم شاركها.');
+    return;
+  }
+  downloadBlob(blob, name);
+  rdMsg('حُفظت الصورة في التنزيلات.');
+}
