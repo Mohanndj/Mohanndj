@@ -518,7 +518,7 @@ function rdDialog() {
   </div>`;
   document.body.append(d);
   const sc = d.querySelector('#rdScroll');
-  sc.addEventListener('scroll', () => { rdBubbleHide(); if (rdState && rdState.hand && !rdState.stroke) rdHandOff(); if (rdState && !rdState.scT) rdState.scT = setTimeout(() => { if (rdState) { rdState.scT = 0; rdCurrent(); } }, 150); }, { passive: true });
+  sc.addEventListener('scroll', () => { rdBubbleHide(); if (rdState && !rdState.scT) rdState.scT = setTimeout(() => { if (rdState) { rdState.scT = 0; rdCurrent(); } }, 150); }, { passive: true });
   sc.addEventListener('pointerdown', rdDown);
   sc.addEventListener('pointermove', rdMove);
   sc.addEventListener('pointerup', rdUp);
@@ -1099,6 +1099,7 @@ const rdHl = (id) => { const b = rdBook(); return b ? b.hl.find((h) => h.id === 
 function rdPaintHl(p) {
   const pg = rdPg(p), b = rdBook();
   if (!pg || !b) return;
+  if (rdState && rdState.hand && rdState.hand.ps.includes(p) && rdHandStale(rdState.hand)) rdHandOff();
   const box = pg.querySelector('.rd-hls');
   const pct = (n) => `${rdNum(n * 100, 3)}%`;
   const st = rdState, sel = st && st.sel ? rdHl(st.sel) : null;
@@ -1158,7 +1159,6 @@ function rdDown(e) {
   // (v245) a handle at an end of the last stroke: dragging it moves that end, letter by letter
   const hd = e.target.closest('.rd-hand');
   if (hd && st.hand) { rdGrab(e); rdHandDrag(hd, e); return; }
-  rdHandOff();
   if (e.target.closest('.rd-mark')) return;
   st.tap = { x: e.clientX, y: e.clientY, t: Date.now(), pg };
   if (!pg) return;
@@ -1277,13 +1277,21 @@ function rdLoupe(s, rs) {
 }
 function rdLoupeOff() { const lp = $('rdLoupe'); if (lp) lp.hidden = true; }
 // (v245) after a stroke, a handle at each of its ends (its right end on its first line, its left end on its last): a
-// handle dragged moves its end to the letter under it, the other end staying where it is, until the page is touched
-// elsewhere or scrolled
+// handle dragged moves its end to the letter under it, the other end staying where it is. (v310, his words «أريد هذا
+// التحديد الأزرق لا يزول إلا إذا ضغط على الشاشة ضغطتين عشان يمكنني تحريك الشاشة») they stay as the page scrolls or is
+// touched, and go on a double tap, on a new stroke, or once the highlights of their pages change (rdHandStale)
 function rdHandShow(s, rects, hl, ps) {
   const b = rdBook();
   if (!rects.length || !hl || !b) { rdHandOff(); return; }
   const t = rects[0], z = rects[rects.length - 1];
-  rdHandPut({ pg: s.pg, id: hl.id, ps, r: [t[0] + t[2], t[1], t[3]], l: [z[0], z[1], z[3]], after: JSON.parse(JSON.stringify(b.hl.filter((h) => ps.includes(h.p)))) });
+  const u = rdState.undo;
+  if (!u || u.id !== hl.id) { rdHandOff(); return; }
+  rdHandPut({ pg: s.pg, id: hl.id, ps, r: [t[0] + t[2], t[1], t[3]], l: [z[0], z[1], z[3]], before: u.before, after: JSON.parse(JSON.stringify(b.hl.filter((h) => ps.includes(h.p)))) });
+}
+// the highlights of the handles' pages are no longer as the stroke left them (erased, recoloured, made a benefit, synced)
+function rdHandStale(h) {
+  const b = rdBook();
+  return !b || JSON.stringify(b.hl.filter((x) => h.ps.includes(x.p))) !== JSON.stringify(h.after);
 }
 function rdHandPut(h) {
   rdHandOff();
@@ -1304,12 +1312,12 @@ function rdHandOff() {
 // a handle pressed: the page goes back to what it was before the stroke, and the stroke is drawn again from its other
 // end (on its letter) to the finger, as the finger moves
 function rdHandDrag(hd, e) {
-  const st = rdState, h = st.hand, b = rdBook(), u = st.undo;
+  const st = rdState, h = st.hand, b = rdBook();
   rdHandOff();
-  if (!h || !b || !u || u.id !== h.id) return;
+  if (!h || !b || rdHandStale(h)) return;
   const right = hd.dataset.e === 'r', [ax, ay, ah] = right ? h.l : h.r, [fx, fy, fh] = right ? h.r : h.l;
-  b.hl = b.hl.filter((x) => !u.ps.includes(x.p)).concat(u.before.map(normalizeHl));
-  for (const q of u.ps) rdPaintHl(q);
+  b.hl = b.hl.filter((x) => !h.ps.includes(x.p)).concat(h.before.map(normalizeHl));
+  for (const q of h.ps) rdPaintHl(q);
   const pr = h.pg.getBoundingClientRect();
   rdStrokeAt(h.pg, pr.left + ax * pr.width, pr.top + (ay + ah / 2) * pr.height, e.pointerType !== 'mouse');
   const s = st.stroke;
@@ -1435,6 +1443,9 @@ function rdUp(e) {
   // a tap (in any mode): on a highlight, its bubble; elsewhere, the bubble goes. «احذف» then takes the line tapped, or
   // the last stroke when the line tapped is of it
   if (tap) {
+    const lt = st.lastTap, now = Date.now();
+    st.lastTap = { x: e.clientX, y: e.clientY, t: now };
+    if (st.hand && !st.gather && lt && now - lt.t < 400 && Math.hypot(e.clientX - lt.x, e.clientY - lt.y) < 40) { st.lastTap = null; rdHandOff(); rdBubbleHide(); return; }
     const hit = rdHitAt(e.clientX, e.clientY);
     if (st.gather) { if (hit) rdGatherTap(hit.dataset.h); return; } // (v253) «اجمع»: a tap picks or drops a highlight
     if (!hit) { rdBubbleHide(); return; }
@@ -2096,7 +2107,14 @@ function rdGather(on) {
 const rdGatherOrd = () => {
   const st = rdState;
   if (!st || !st.gather) return [];
-  return st.gather.map(rdHl).filter(Boolean).sort((a, b) => a.p - b.p || Math.min(...a.r.map((r) => r[1])) - Math.min(...b.r.map((r) => r[1]))).map((h) => h.id);
+  // (v310, his words «تتلخبط أرقامي رغم أن التحديد رقم ٢ قبل»): by page, then by first line; two on one line (their
+  // first rows overlapping by half a line) go right to left, as the line is read, not by a pixel of height between them
+  const top = (h) => h.r.reduce((a, r) => (r[1] < a[1] || (r[1] === a[1] && r[0] > a[0]) ? r : a));
+  return st.gather.map(rdHl).filter(Boolean).sort((a, b) => {
+    if (a.p !== b.p) return a.p - b.p;
+    const x = top(a), y = top(b), on = Math.min(x[1] + x[3], y[1] + y[3]) - Math.max(x[1], y[1]) > Math.min(x[3], y[3]) * 0.5;
+    return on ? (y[0] + y[2]) - (x[0] + x[2]) : x[1] - y[1];
+  }).map((h) => h.id);
 };
 function rdGatherTap(id) {
   const st = rdState, h = rdHl(id);
@@ -2727,7 +2745,7 @@ document.addEventListener('wai-synced', function rdOnSynced() {
   const st = rdState;
   clearTimeout(rdSyncedT);
   if (!st || !st.n || !rdBook()) return;
-  if (st.stroke || st.ink || st.pinch || st.hold || st.hand || st.txEd || st.txDrag || (st.ptrs && st.ptrs.size)) { rdSyncedT = setTimeout(rdOnSynced, 600); return; }
+  if (st.stroke || st.ink || st.pinch || st.hold || st.txEd || st.txDrag || (st.ptrs && st.ptrs.size)) { rdSyncedT = setTimeout(rdOnSynced, 600); return; }
   for (let p = 1; p <= st.n; p++) { rdPaintHl(p); rdPaintInk(p); }
   rdBmPaint(); rdTxPaint();
   rdHeadShow(); rdPanelShow();
