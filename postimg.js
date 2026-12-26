@@ -125,7 +125,7 @@ function piOpen(b) {
   if (!b || b.kind !== 'post') return;
   piFontsLink();
   const d = piSheet();
-  piState = { b, o: { look: 'a', bg: PI_LOOKS.a.bg, font: PI_LOOKS.a.font, size: 'v', sig: 'مهند بن جازي', sigOn: true, seed: 3, lh: 'n', mv: {}, sz: {} }, t: 0, blob: null };
+  piState = { b, o: { look: 'a', bg: PI_LOOKS.a.bg, font: PI_LOOKS.a.font, size: 'v', sig: 'مهند بن جازي', sigOn: true, seed: 3, lh: 'n', mv: {}, sz: {} }, t: 0, blob: null, ai: [], mkSel: '' };
   piOpts();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   piDraw();
@@ -137,7 +137,8 @@ function piClose() {
 }
 function piOpts() {
   const o = piState.o, ch = (k, v, txt) => `<button type="button" class="chip" data-pi="${k}" data-v="${v}" aria-pressed="${o[k] === v}">${txt}</button>`;
-  $('piOpts').innerHTML = `
+  $('piOpts').innerHTML = `${AI.on() ? `
+    <div class="pi-row pi-airow"><b>الذكاء</b><button type="button" class="ai-btn" data-pi="ai">${icon('spark')}ضع التحديد واختر العرض بالذكاء</button><small class="pi-hint">يُبقي علاماتك ويضيف ما لا يتداخل معها على الصورة وحدها، ويختار المقاس والتباعد وحجم الفقرات. لا يتغير حرف من منشورك.</small></div>` : ''}
     <div class="pi-row"><b>الشكل</b>${Object.entries(PI_LOOKS).map(([k, l]) => ch('look', k, l.name)).join('')}</div>
     <div class="pi-row"><b>الخلفية</b>${PI_BGS.map((c) => `<button type="button" class="pi-sw" data-pi="bg" data-v="${c}" style="background:${c}" aria-label="خلفية" aria-pressed="${o.bg === c}"></button>`).join('')}</div>
     <div class="pi-row pi-fonts"><b>الخط</b>${PI_FONTS.map(([f, n]) => `<button type="button" class="chip" data-pi="font" data-v="${f}" aria-pressed="${o.font === f}" style="font-family:'${f}'">${n}</button>`).join('')}</div>
@@ -153,13 +154,15 @@ function piClick(e) {
   const a = t.dataset.pi, o = piState.o, v = t.dataset.v;
   if (a === 'close') { piClose(); return; }
   if (a === 'save' || a === 'share') { piOut(a === 'share'); return; }
+  if (a === 'ai') { piAi(t); return; }
+  if (a === 'mkk' || a === 'mkx') { piMkEdit(a === 'mkx' ? '' : v); return; }
   if (a === 'look' && PI_LOOKS[v]) { o.look = v; o.bg = PI_LOOKS[v].bg; o.font = PI_LOOKS[v].font; }
   else if (a === 'bg' && PI_BGS.includes(v)) o.bg = v;
   else if (a === 'font' && PI_FONTS.some((f) => f[0] === v)) o.font = v;
   else if (a === 'size' && PI_SIZES.some((s) => s[0] === v)) o.size = v;
   else if (a === 'lh' && PI_LHS.some((l) => l[0] === v)) o.lh = v;
   else if (a === 'nosig') o.sigOn = !o.sigOn;
-  else if (a === 'mvreset') { if (!Object.keys(o.mv).length && !Object.keys(o.sz).length) { $('piMsg').textContent = 'لم تنقل شيئاً ولم تغيّر حجماً بعد: اسحب فقرة أو التوقيع في الصورة بإصبعك.'; return; } o.mv = {}; o.sz = {}; piState.mvMsg = 'أُرجع كل شيء إلى مكانه وحجمه.'; }
+  else if (a === 'mvreset') { if (!Object.keys(o.mv).length && !Object.keys(o.sz).length && !Object.keys(o.big || {}).length) { $('piMsg').textContent = 'لم تنقل شيئاً ولم تغيّر حجماً بعد: اسحب فقرة أو التوقيع في الصورة بإصبعك.'; return; } o.mv = {}; o.sz = {}; o.big = {}; piState.mvMsg = 'أُرجع كل شيء إلى مكانه وحجمه.'; }
   else if (a === 'szup' || a === 'szdn') { piStep(a === 'szup'); return; }
   else if (a === 'seed') { o.seed = 1 + Math.floor(Math.random() * 9999); piState.reseed = true; }
   else return;
@@ -219,6 +222,9 @@ function piLab(o, ink, k) {
   lab.innerHTML = `<div class="pi-card" style="width:${PI_W}px;box-sizing:border-box;padding:0 ${padX}px;font-family:'${o.font}';font-size:${Math.round(L.base * f[2] * k)}px;line-height:${piLh(o)};--pg:${+(piLh(o) * 0.25).toFixed(3)}em;color:${ink.fg};text-align:${L.align};direction:rtl">
     ${L.frame ? '<div class="pi-orn">❁</div>' : ''}<div class="pi-txt"></div>${o.sigOn && o.sig.trim() ? `<div class="pi-sig"><span>${esc(o.sig.trim())}</span></div>` : ''}</div>`;
   lab.querySelector('.pi-txt').append(...piContent(piState.b.chapters[0]).childNodes);
+  piAiWrap(lab.querySelector('.pi-txt'));
+  const kids = lab.querySelector('.pi-txt').children; // the paragraphs the AI made bigger, in the layout itself (the others make room)
+  for (const [id, f] of Object.entries(o.big || {})) { const el = kids[+id.slice(1)]; if (el) { const own = parseFloat(getComputedStyle(el).fontSize) / parseFloat(getComputedStyle(el.parentNode).fontSize) || 1; el.dataset.big = +(f * own).toFixed(3); el.style.fontSize = `${el.dataset.big}em`; } } // (times its own size: a heading stays bigger)
   return lab.querySelector('.pi-card');
 }
 // two pieces of one word join only between Arabic letters (not before a comma, nor after «ا د ذ ر ز و ة ى ء»)
@@ -300,7 +306,7 @@ function piPaint() {
   cv.width = PI_W; cv.height = Math.ceil(H);
   // each paragraph and the signature at the size he gave it; the others stay where they were
   const mvs = piMovers(card), sz = o.sz || (o.sz = {});
-  for (const [el] of mvs) { el.style.fontSize = ''; el.style.position = 'relative'; el.style.left = el.style.top = '0px'; }
+  for (const [el] of mvs) { el.style.fontSize = el.dataset.big ? `${el.dataset.big}em` : ''; el.style.position = 'relative'; el.style.left = el.style.top = '0px'; }
   const top0 = (H - card.offsetHeight) / 2, box = card.getBoundingClientRect();
   const base = mvs.map(([el]) => el.getBoundingClientRect().top);
   const fs0 = mvs.map(([el]) => parseFloat(getComputedStyle(el).fontSize)); // (its own size: a heading is bigger, the notes smaller)
@@ -457,11 +463,13 @@ const piPct = (id) => Math.round(((piState.o.sz || {})[id] || 1) * 100);
 function piSel() {
   if (!piState || !piState.lay) return;
   const id = piState.sel, el = id && piFind(id);
-  if (!piState.drag || piState.pinch) piOutline(el || null);
+  const mk = !el && piState.mkSel && piMkEl(piState.mkSel), m = mk && piState.ai.find((x) => x.id === piState.mkSel);
+  if (!piState.drag || piState.pinch) piOutline(el || mk || null);
   const d = $('piSize');
   if (!d) return;
   const f = id === 's' ? 'ه' : 'ها';
-  const html = el ? `<b>${id === 's' ? 'التوقيع' : 'الفقرة المحددة'}:</b><button type="button" class="chip" data-pi="szup">أ+ كبّر${f}</button><button type="button" class="chip" data-pi="szdn">أ− صغّر${f}</button><span class="pi-pct">حجم${f}: ${piPct(id)}٪</span>`
+  const html = m ? `<b>علامة الذكاء: «${esc(m.t.length > 40 ? `${m.t.slice(0, 40)}…` : m.t)}»</b><span class="pi-mkrow">${Object.entries(PI_MK).map(([k, n]) => `<button type="button" class="chip" data-pi="mkk" data-v="${k}" aria-pressed="${m.k === k}">${n}</button>`).join('')}<button type="button" class="chip" data-pi="mkx">✕ احذفها</button></span>`
+    : el ? `<b>${id === 's' ? 'التوقيع' : 'الفقرة المحددة'}:</b><button type="button" class="chip" data-pi="szup">أ+ كبّر${f}</button><button type="button" class="chip" data-pi="szdn">أ− صغّر${f}</button><span class="pi-pct">حجم${f}: ${piPct(id)}٪</span>`
     : '<small class="pi-hint">المس فقرة أو التوقيع في الصورة لتكبّره أو تصغّره، أو ضع عليه إصبعين وباعد بينهما أو قرّبهما.</small>';
   if (piState.szHtml !== html) { piState.szHtml = html; d.innerHTML = html; }
 }
@@ -494,8 +502,9 @@ function piDown(e) {
   }
   if (P.size > 2 || piState.pinch) return;
   const hit = piMovers(piState.lay.card).reverse().find(([el]) => { const q = piState.lay.rel(piExt(el)); return pt.x > q.l - 20 && pt.x < q.r + 20 && pt.y > q.t - 14 && pt.y < q.b + 14; });
+  piState.mkHit = piMkAt(pt);
   if (!hit) { piState.tapOff = true; return; }
-  piState.sel = hit[1];
+  piState.sel = hit[1]; piState.mkSel = '';
   piState.drag = { el: hit[0], id: hit[1], x0: pt.x, y0: pt.y, v0: (piState.o.mv[hit[1]] || [0, 0]).slice(), moved: false, raf: 0 };
   piOutline(hit[0]); piSel();
 }
@@ -533,12 +542,15 @@ function piUp(e) {
     piPaint(); $('piMsg').textContent = `صار حجم ${piName(pn.id)} ${piPct(pn.id)}٪. «أرجع الكل إلى مكانه» يعيده.`; piBlob(piGen);
     return;
   }
-  if (piState.tapOff && (!P || !P.size)) { piState.tapOff = false; if (piState.sel) { piState.sel = ''; piSel(); } }
+  if (piState.tapOff && (!P || !P.size)) { piState.tapOff = false; if (piState.sel || piState.mkSel) { piState.sel = ''; piState.mkSel = ''; piSel(); } }
   const g = piState.drag;
   if (!g) { if (!piState.blob && (!P || !P.size)) piBlob(piGen); return; }
   cancelAnimationFrame(g.raf);
   piState.drag = null;
-  if (!g.moved) { piSel(); if (!piState.blob) piBlob(piGen); return; }
+  if (!g.moved) {
+    if (piState.mkHit) { piState.sel = ''; piState.mkSel = piState.mkHit; $('piMsg').textContent = 'اختر لها نوعاً آخر أو احذفها من السطر تحت الصورة.'; } // a tap on the AI's mark: its row, not the paragraph's
+    piSel(); if (!piState.blob) piBlob(piGen); return;
+  }
   piPaint();
   $('piMsg').textContent = `نُقل ${g.id === 's' ? 'التوقيع' : 'الفقرة'}. «أرجع الكل إلى مكانه» يعيده.`;
   piBlob(piGen);
@@ -558,4 +570,126 @@ async function piOut(share) {
   }
   downloadBlob(piState.blob, name);
   toast('حُفظت الصورة في التنزيلات');
+}
+
+// ---- the AI's marks (his ask, 26 Dec 2026: «قدرة الذكاء الاصطناعي على وضع التحديد الأصفر والخط الأزرق السفلي والدائرة الحمراء
+// على ما يجدر التركيز عليه… ويراعي حجم النص وأفضل طريقة مثلى لعرض النص في صورة», and «أقدر أعدل على ما يختار الذكاء»; his
+// choices: in the picture alone (not the post), his own marks stay and the AI adds what does not overlap them, and it chooses
+// the size, the spacing and the paragraphs' sizes). piState.ai = [{id, p (paragraph), k, t (the words)}], not saved.
+const PI_NOMK = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/;
+// the paragraphs the AI reads: their index among the picture's blocks (as «b0»…), the text without footnote numbers
+function piParas() {
+  const box = piContent(piState.b.chapters[0]);
+  return [...box.children].map((el, i) => {
+    if (el.classList.contains('pi-notes') || /^(IMG|TABLE|HR)$/.test(el.nodeName)) return null;
+    const c = el.cloneNode(true); c.querySelectorAll('sup').forEach((x) => x.remove());
+    const t = c.textContent.replace(/\s+/g, ' ').trim();
+    if (!t) return null;
+    const own = [...c.querySelectorAll('[data-mk], span[style*="background"]')].map((x) => [x.dataset.mk || 'hl', x.textContent.replace(/\s+/g, ' ').trim()]).filter((x) => x[1]);
+    return { i, t, own };
+  }).filter(Boolean);
+}
+// each mark around its words, where they are found and touch none of his marks (nor another of the AI's)
+function piAiWrap(txt) {
+  const ai = piState && piState.ai;
+  if (!ai || !ai.length) return;
+  const kids = [...txt.children];
+  for (const m of ai) {
+    m.ok = false;
+    const el = kids[m.p];
+    if (!el || el.classList.contains('pi-notes')) continue;
+    let s = ''; const at = [];
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+      if (t.parentNode.closest('sup')) continue;
+      for (let i = 0; i < t.length; i++) {
+        let c = t.data[i];
+        if (PI_NOMK.test(c)) continue;
+        if (/\s/.test(c)) { if (!s || s.endsWith(' ')) continue; c = ' '; }
+        s += c; at.push([t, i]);
+      }
+    }
+    const want = [...digitsOut(m.t)].filter((c) => !PI_NOMK.test(c)).join('').replace(/\s+/g, ' ').trim();
+    if (!want) continue;
+    for (let from = s.indexOf(want); from >= 0; from = s.indexOf(want, from + 1)) {
+      if (/[\p{L}\p{N}]/u.test(s[from - 1] || '') || /[\p{L}\p{N}]/u.test(s[from + want.length] || '')) continue; // (whole words: «علم» not inside «تعلم»)
+      const span = at.slice(from, from + want.length);
+      if (span.some(([t]) => t.parentNode.closest('[data-mk], span[style*="background"]'))) continue;
+      const seg = new Map(); // node → [first, last+1]
+      for (const [t, i] of span) { const g = seg.get(t); if (g) g[1] = i + 1; else seg.set(t, [i, i + 1]); }
+      { const [t, i] = span[span.length - 1], g = seg.get(t); let e = i + 1; while (e < t.length && PI_NOMK.test(t.data[e])) e++; g[1] = e; } // (its last letter's tashkeel too: «كافياً»)
+      for (const [t, [a, b]] of [...seg].reverse()) {
+        if (!t.data.slice(a, b).trim()) continue;
+        if (b < t.length) t.splitText(b);
+        const mid = a > 0 ? t.splitText(a) : t;
+        const w = document.createElement('span'); w.dataset.mk = m.k; w.dataset.ai = m.id;
+        mid.parentNode.insertBefore(w, mid); w.append(mid);
+      }
+      m.ok = true;
+      break;
+    }
+  }
+}
+const piMkEl = (id) => piState.lay && piState.lay.card.querySelector(`[data-ai="${id}"]`);
+function piMkAt(pt) { // the AI's mark under his finger
+  if (!piState.lay || !piState.ai.length) return '';
+  for (const el of piState.lay.card.querySelectorAll('[data-ai]')) {
+    for (const q0 of el.getClientRects()) { const q = piState.lay.rel(q0); if (pt.x > q.l - 10 && pt.x < q.r + 10 && pt.y > q.t - 6 && pt.y < q.b + 6) return el.dataset.ai; }
+  }
+  return '';
+}
+function piMkEdit(k) {
+  const m = piState.ai.find((x) => x.id === piState.mkSel);
+  if (!m) return;
+  if (k && PI_MK[k]) { if (m.k === k) return; m.k = k; piState.mvMsg = `صارت العلامة ${PI_MK[k]}.`; }
+  else { piState.ai = piState.ai.filter((x) => x !== m); piState.mkSel = ''; piState.mvMsg = 'حُذفت العلامة.'; }
+  piDraw();
+}
+const PI_AI_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['size', 'lh', 'big', 'marks'],
+  properties: {
+    size: { type: 'string', enum: PI_SIZES.map((x) => x[0]) },
+    lh: { type: 'string', enum: PI_LHS.map((x) => x[0]) },
+    big: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['p', 'f'], properties: { p: { type: 'integer' }, f: { type: 'number' } } } },
+    marks: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['p', 'k', 't'], properties: { p: { type: 'integer' }, k: { type: 'string', enum: ['hl', 'ul', 'cr'] }, t: { type: 'string' } } } },
+  },
+};
+async function piAi(btn) {
+  if (!piState || piState.aiBusy) return;
+  const me = piState, b = me.b, paras = piParas();
+  if (!paras.length) { $('piMsg').textContent = 'لا نص في المنشور يضع عليه الذكاء علامات.'; return; }
+  const words = paras.reduce((n, x) => n + x.t.split(' ').length, 0);
+  const prompt = `هذا منشور سيُنشر صورةً (عدد كلماته ${words}). فقراته مرقمة:\n${paras.map((x) => `[${x.i}] ${x.t}`).join('\n')}\n`
+    + (paras.some((x) => x.own.length) ? `\nعلامات وضعها الكاتب بيده (لا تضع علامة على شيء من كلماتها ولا تكررها):\n${paras.flatMap((x) => x.own.map(([k, t]) => `[${x.i}] ${PI_MK[k] || 'تحديد'}: ${t}`)).join('\n')}\n` : '')
+    + `\nالمطلوب:
+١- marks: علامات تشبه علامات القارئ المتأمل بيده على ما يجدر التركيز عليه حقاً، لا عشوائياً:
+- hl تحديد أصفر: الفكرة المحورية، عبارة من كلمتين إلى ثماني كلمات، ولا تحدد فقرة كاملة ولا سطراً طويلاً.
+- ul خط تحته: عبارة داعمة مهمة، من كلمتين إلى سبع كلمات.
+- cr دائرة: كلمة واحدة إلى ثلاث كلمات قصيرة محورية، دائرتان على الأكثر.
+- العدد بقدر طول النص: علامة لكل ثلاثين كلمة تقريباً، وعلامة واحدة على الأقل، وثماني علامات على الأكثر، ولا تتداخل العلامات ولا تتجاور حتى تزدحم.
+- t تُنسخ من نص الفقرة p حرفاً بحرف بلا زيادة ولا نقص ولا تغيير، ولا تتجاوز فقرتها.
+- لا تضع علامة على إحالة مثل «[النور: ١٩]» ولا على الأرقام وحدها.
+٢- size مقاس الصورة: sq مربع للنص القصير، v عمودي للمتوسط، st قصة للطويل؛ اختر ما يُقرأ فيه النص بحجم مريح.
+٣- lh تباعد الأسطر: s ضيق، n عادي، w واسع، x أوسع؛ الأوسع للنص القصير، والأضيق للطويل.
+٤- big: الفقرة القصيرة الأهم التي تستحق أن تكبر (رقمها p ونسبة تكبيرها f بين 1.1 و1.4)، فقرة واحدة أو اثنتان على الأكثر، أو لا شيء.`;
+  me.aiBusy = true;
+  const r = await withAI(btn, 'يقرأ الذكاء المنشور…', () => AI.ask({ system: 'أنت مصمم منشورات عربية يعرف أين تقع العين. أجب بالبيانات المطلوبة وحدها.', prompt, schema: PI_AI_SCHEMA, effort: 'medium', maxTokens: 4000 }));
+  me.aiBusy = false;
+  if (!r || piState !== me || me.b !== b) return; // (closed, or another post since)
+  const ok = new Set(paras.map((x) => x.i)), o = me.o;
+  if (PI_SIZES.some((x) => x[0] === r.size)) o.size = r.size;
+  if (PI_LHS.some((x) => x[0] === r.lh)) o.lh = r.lh;
+  o.big = {};
+  for (const g of (r.big || []).slice(0, 2)) if (ok.has(g.p) && g.f > 1) o.big[`b${g.p}`] = +Math.min(1.4, Math.max(1.1, g.f)).toFixed(2);
+  const seen = new Set();
+  me.ai = (r.marks || []).filter((m) => ok.has(m.p) && PI_MK[m.k] && String(m.t || '').trim() && !seen.has(`${m.p}|${m.t}`) && seen.add(`${m.p}|${m.t}`))
+    .slice(0, 8).map((m, n) => ({ id: `a${Date.now().toString(36)}${n}`, p: m.p, k: m.k, t: String(m.t).trim().slice(0, 200) }));
+  me.mkSel = ''; me.sel = '';
+  piOpts();
+  await piDraw();
+  if (piState !== me) return;
+  if (me.ai.every((m) => m.ok !== undefined)) me.ai = me.ai.filter((m) => m.ok); // (a newer drawing may not have placed them yet)
+  const own = paras.reduce((n, x) => n + x.own.length, 0), n = me.ai.length;
+  const big = Object.keys(o.big).map((id) => `الفقرة ${paras.findIndex((x) => `b${x.i}` === id) + 1}`);
+  $('piMsg').textContent = `اختار الذكاء: ${PI_SIZES.find((x) => x[0] === o.size)[1]} | تباعد ${PI_LHS.find((x) => x[0] === o.lh)[1]} | ${big.length ? `${big.join(' و')} أكبر` : 'الفقرات بأحجامها'} | ${n ? `العلامات: ${n}` : 'لم يضع علامة'}${own ? ` (وأبقى علاماتك: ${own})` : ''}.${n ? ' اضغط أي علامة منها في الصورة لتعدّلها.' : ''}`;
 }
