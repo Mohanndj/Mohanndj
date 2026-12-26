@@ -3419,3 +3419,14 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .bc-del.sure, .bc-close2.sure { background: #b91c1c; color: #fff; }
 .bc-acts { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 6px; }
 .bc-close2 { width: 100%; margin-top: 14px; }
+/* a benefit's copy button, in the corner of its card; and the book box with its list of matching books */
+.ben-cpw { position: relative; display: grid; }
+.ben-cpw > button:first-child { width: 100%; }
+.ben-cpw .ben-head, .ben-cpw .benefit > strong { padding-inline-end: 40px; }
+.ben-cp { position: absolute; top: 6px; inset-inline-end: 6px; width: 36px; height: 36px; padding: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--card); font-size: 1.05rem; line-height: 1; }
+.bk-box { display: grid; gap: 4px; flex: 1 1 200px; min-width: 0; }
+.bk-sug { display: grid; gap: 2px; max-height: 260px; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+.bk-sug[hidden] { display: none; }
+.bk-sug button { text-align: start; background: none; border: 0; border-radius: 8px; padding: 9px 10px; color: var(--fg); font: inherit; overflow-wrap: anywhere; }
+.bk-sug button:active, .bk-sug button:hover { background: var(--accent-soft); }
+.bk-sug small { color: var(--muted); padding: 8px 10px; }

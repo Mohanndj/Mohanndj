@@ -327,8 +327,8 @@ function benBody(f, max = 0) {
 function benReadHTML(f, withBook) {
   // the benefit's own text and what it teaches, each in its own clearly different box
   const body = benBody(f);
-  return `<button type="button" class="ben-read" data-action="lib-open-benefit" data-v="${f.id}">
-    <span class="ben-head"><b>${esc(f.title || 'فائدة')}</b><span class="ben-tags">${[withBook ? esc(benefitBookTitle(f)) : '', f.page !== '' ? `صفحة ${f.page}` : ''].filter(Boolean).map((x) => `<small class="dbox">${x}</small>`).join('')}</span></span>${body}</button>`;
+  return `<div class="ben-cpw"><button type="button" class="ben-read" data-action="lib-open-benefit" data-v="${f.id}">
+    <span class="ben-head"><b>${esc(f.title || 'فائدة')}</b><span class="ben-tags">${[withBook ? esc(benefitBookTitle(f)) : '', f.page !== '' ? `صفحة ${f.page}` : ''].filter(Boolean).map((x) => `<small class="dbox">${x}</small>`).join('')}</span></span>${body}</button>${benCpBtn(f.id)}</div>`;
 }
 // «فوائده»: all the benefits of one book, title and text, in page order
 function openBookBenefits(id) {
@@ -342,14 +342,14 @@ function openBookBenefits(id) {
   showLib();
 }
 function benefitCard(f) {
-  return `<button type="button" class="benefit" data-action="lib-open-benefit" data-v="${f.id}">
+  return `<div class="ben-cpw"><button type="button" class="benefit" data-action="lib-open-benefit" data-v="${f.id}">
     <strong>${esc(f.title || 'فائدة')}</strong>
     <span class="book-line">${icon('book')}${esc(benefitBookTitle(f))}${f.page !== '' ? ` | صفحة ${f.page}` : ''}</span>
     ${benBody(f, 400)}
     ${benCatsLine(f)}
     ${f.voices && f.voices.length ? `<span class="book-line">🎙 تسجيلات صوتية: ${f.voices.length}</span>` : ''}
     ${f.actionId && getTask(f.actionId) ? `<span class="book-line ok">${icon('check')}تحوّلت إلى عمل: ${esc(getTask(f.actionId).title)}</span>` : ''}
-  </button>`;
+  </button>${benCpBtn(f.id)}</div>`;
 }
 
 function viewBenefits() {
@@ -369,7 +369,7 @@ function viewBenefits() {
     <div class="section-head"><h2>الفوائد</h2><div class="btn-row">${S.benefits.length ? `<button type="button" class="xls-btn word-btn" data-action="ben-word">${icon('note')}تصدير</button>${xlsBtn('benefits')}` : ''}${addBtn('lib-new-benefit', 'فائدة')}</div></div>
     ${S.benefits.length ? `<div class="toolbar">
       <input type="search" id="benefitSearch" placeholder="ابحث في الفوائد" aria-label="بحث" value="${esc(libUi.benefitQ)}">
-      <select id="benefitBook" aria-label="الكتاب"><option value="">كل الكتب</option>${titles.map((t) => `<option value="${esc(t)}"${t === fb ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      ${bookBoxHTML('benefitBook', fb, 'كل الكتب: اكتب حروفاً من اسم كتاب', 'الكتاب')}
       ${benCatSelectHTML()}
     </div>` : ''}
     <div class="btn-row">${S.benefits.length ? `<button type="button" class="chip" data-action="lib-ben-read" aria-pressed="${libUi.benRead}">📖 العنوان والفائدة فقط</button>` : ''}${benToolsHTML()}</div>
@@ -433,7 +433,7 @@ function openLib(kind, id, preset = {}) {
       </div>
       ${id ? `<div id="bkBens"${ldraft.tab === 'bens' ? '' : ' hidden'}><div class="row-between"><span class="note-text">${n ? `${n} ${n === 1 ? 'فائدة' : 'فوائد'} من هذا الكتاب` : 'لا فوائد مسجلة من هذا الكتاب'}</span><button type="button" class="ghost" data-action="lib-benefit-from-book">${icon('plus')} أضف فائدة منه</button></div>
       ${n ? `<div class="btn-row bk-bens-x"><span class="note-text">صدّر فوائده:</span><button type="button" class="xls-btn word-btn" data-action="ben-book-x" data-v="word">${icon('note')}وورد</button><button type="button" class="xls-btn" data-action="ben-book-x" data-v="pdf">${icon('note')}PDF</button></div>` : ''}
-      ${n ? `<div class="bk-bens">${benefitsOf(id).sort((a, c) => (a.page || 0) - (c.page || 0)).map((fb) => `<button type="button" class="bk-ben" data-action="lib-open-benefit" data-v="${fb.id}"><span class="ben-head"><b>${esc(fb.title || 'فائدة')}</b>${fb.page !== '' ? `<small>صفحة ${fb.page}</small>` : ''}</span>${benBody(fb)}</button>`).join('')}</div>` : ''}</div>` : ''}
+      ${n ? `<div class="bk-bens">${benefitsOf(id).sort((a, c) => (a.page || 0) - (c.page || 0)).map((fb) => `<div class="ben-cpw"><button type="button" class="bk-ben" data-action="lib-open-benefit" data-v="${fb.id}"><span class="ben-head"><b>${esc(fb.title || 'فائدة')}</b>${fb.page !== '' ? `<small>صفحة ${fb.page}</small>` : ''}</span>${benBody(fb)}</button>${benCpBtn(fb.id)}</div>`).join('')}</div>` : ''}</div>` : ''}
       ${id ? `<div id="bkAfter"${ldraft.tab === 'after' ? '' : ' hidden'}>${afterHTML(b)}</div>` : ''}`;
   } else {
     const fx = id ? getBenefit(id) : normalizeBenefit({ bookId: preset.bookId || '', book: preset.book || '', cats: benNewCats() });
@@ -441,8 +441,7 @@ function openLib(kind, id, preset = {}) {
     ldraft.cats = [...fx.cats];
     const bookTitle = id ? benefitBookTitle(fx) : (preset.bookId ? getBook(preset.bookId).title : preset.book || '');
     body = `
-      <label class="field"><span>اسم الكتاب</span><input type="text" id="lBook" value="${esc(bookTitle === 'بلا كتاب' ? '' : bookTitle)}" list="bookTitles" autocomplete="off" placeholder="اختر من كتبك أو اكتب اسماً"></label>
-      <datalist id="bookTitles">${S.books.map((b) => `<option value="${esc(b.title)}">`).join('')}</datalist>
+      <div class="field"><span>اسم الكتاب</span>${bookBoxHTML('lBook', bookTitle === 'بلا كتاب' ? '' : bookTitle, 'اكتب حروفاً من اسمه، أو اسم كتاب جديد', 'اسم الكتاب')}</div>
       <label class="field"><span>رقم الصفحة</span><input type="number" id="lPage" min="0" inputmode="numeric" value="${fx.page}" placeholder="مثال: 45"></label>
       <label class="field"><span>عنوان الفائدة</span><input type="text" id="lTitle" value="${esc(fx.title)}" autocomplete="off" placeholder="مثال: أثر العادة في النجاح"></label>
       <label class="field"><span>نص الفائدة</span><textarea id="lText" rows="5" placeholder="الفائدة كما قرأتها">${esc(fx.text)}</textarea></label>
@@ -856,6 +855,7 @@ document.addEventListener('click', (e) => {
     case 'lib-open-book': openLib('book', v); break;
     case 'lib-book-bens': openBookBenefits(v); break;
     case 'lib-ben-read': libUi.benRead = !libUi.benRead; render(); break;
+    case 'lib-ben-copy': benCopy(v); break;
     case 'lib-open-benefit': {
       const back = libBackFrom();
       // the book's own changes are kept before its benefit opens, as when adding one
@@ -1015,7 +1015,6 @@ document.addEventListener('change', (e) => {
   const id = e.target.id;
   if (id === 'lRv') { $('lRvPointsW').hidden = !e.target.checked; if ($('lRvDueW')) $('lRvDueW').hidden = !e.target.checked; }
   if (id === 'lRvDue' && $('lRvDueH')) $('lRvDueH').textContent = e.target.value ? fmtHijri(e.target.value) : '';
-  if (id === 'benefitBook') { libUi.benefitBook = e.target.value; render(); }
   if (id === 'benefitCat') { benUi.cat = e.target.value; render(); }
   if (id === 'lStart' && ldraft) ldraft.startTyped = true;
   if (id === 'lStart' && $('lStartH')) $('lStartH').textContent = e.target.value ? fmtHijri(e.target.value) : '';

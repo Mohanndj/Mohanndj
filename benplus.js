@@ -157,6 +157,64 @@ function saveBenApps() {
   return true;
 }
 const benCopyText = (f) => [f.title, [f.book, f.page !== '' && f.page != null ? `صفحة ${f.page}` : ''].filter(Boolean).join(' | '), f.text, f.lesson ? `يُستفاد منها: ${f.lesson}` : ''].filter(Boolean).join('\n');
+// «📋» on a benefit as it is read: its title, its book and page, and its text, ready to paste;
+// written inside the tap itself (a phone refuses it later)
+const benCpBtn = (id) => `<button type="button" class="ben-cp" data-action="lib-ben-copy" data-v="${id}" aria-label="انسخ الفائدة" title="انسخ الفائدة">📋</button>`;
+function benCopyOne(f) {
+  const bk = benefitBookTitle(f);
+  const where = [bk !== 'بلا كتاب' ? `الكتاب: ${bk}` : '', f.page !== '' ? `صفحة ${digitsOut(f.page)}` : ''].filter(Boolean).join(' | ');
+  return [f.title, where, f.text, ...bvTexts(f)].filter(Boolean).join('\n');
+}
+function benCopy(id) {
+  const f = getBenefit(id);
+  if (!f) return;
+  const txt = benCopyOne(f);
+  if (!navigator.clipboard) { toast('تعذّر النسخ في هذا الجهاز.'); return; }
+  navigator.clipboard.writeText(txt).then(() => toast('نُسخت الفائدة'), () => toast('تعذّر النسخ، حاول مرة أخرى.'));
+}
+
+// ---------- the book box: a search box whose list shows every book holding the letters typed ----------
+// (the benefits page's filter, and «اسم الكتاب» in a benefit): each word typed is found anywhere in the name,
+// spaces, tashkeel and hamza forms aside («كل لنا» and «كلنا» both find «كلنا مرضى نفسيون»)
+const bkKey = (s) => benKey(s).replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+const bkHas = (title, typed) => { const t = bkKey(title).replace(/\s+/g, ''); return bkKey(typed).split(/\s+/).filter(Boolean).every((w) => t.includes(w)); };
+const bookBoxHTML = (id, value, ph, label) => `<span class="bk-box"><input type="${id === 'benefitBook' ? 'search' : 'text'}" id="${id}" value="${esc(value)}" placeholder="${esc(ph)}" aria-label="${esc(label)}" autocomplete="off" data-bkbox><span class="bk-sug" id="${id}Sug" hidden></span></span>`;
+const bookBoxTitles = (id) => (id === 'benefitBook' ? benBookTitles() : [...new Set(S.books.map((b) => b.title).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')));
+function bookBoxShow(inp) {
+  const sug = $(inp.id + 'Sug');
+  if (!sug) return;
+  const k = bkKey(inp.value).trim();
+  const list = k ? bookBoxTitles(inp.id).filter((t) => bkHas(t, k)) : [];
+  const filter = inp.id === 'benefitBook';
+  sug.innerHTML = list.slice(0, 30).map((t) => `<button type="button" data-bkpick="${esc(t)}">${esc(t)}</button>`).join('') ||
+    (filter && k ? '<small>لا كتاب له فوائد بهذه الحروف</small>' : '');
+  sug.hidden = !sug.innerHTML;
+}
+function bookBoxPick(inp, t) {
+  inp.value = t;
+  $(inp.id + 'Sug').hidden = true;
+  if (inp.id === 'benefitBook') { libUi.benefitBook = t; render(); }
+}
+document.addEventListener('input', (e) => {
+  const inp = e.target;
+  if (!inp.matches || !inp.matches('[data-bkbox]')) return;
+  bookBoxShow(inp);
+  // the filter changes only when a book is chosen, or when the box is emptied (all books again)
+  if (inp.id === 'benefitBook' && !inp.value.trim() && libUi.benefitBook) { libUi.benefitBook = ''; render(); }
+});
+document.addEventListener('keydown', (e) => {
+  const inp = e.target;
+  if (e.key !== 'Enter' || !inp.matches || !inp.matches('[data-bkbox]')) return;
+  const first = $(inp.id + 'Sug') && $(inp.id + 'Sug').querySelector('[data-bkpick]');
+  if (first) { e.preventDefault(); bookBoxPick(inp, first.dataset.bkpick); }
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-bkpick]');
+  if (b) { const inp = b.closest('.bk-box').querySelector('[data-bkbox]'); bookBoxPick(inp, b.dataset.bkpick); return; }
+  // a tap anywhere else closes the lists
+  document.querySelectorAll('.bk-sug:not([hidden])').forEach((s) => { if (!s.parentNode.contains(e.target)) s.hidden = true; });
+});
+
 // the copy is written inside the tap itself (a phone refuses it later), then the app opens
 function benGoTo(app, f) {
   const txt = benCopyText(f);
