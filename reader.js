@@ -3526,7 +3526,7 @@ function rdPimOpen() {
   if (!st || !b || !st.doc) return;
   rdBubbleHide(); rdTxDone(); rdPopHide();
   const p = st.cur;
-  st.pim = { p, part: false, box: [0.06, 0.2, 0.88, 0.3], hl: true, ink: true, tx: true, base: null, cv: null, blob: null, gen: 0 };
+  st.pim = { p, part: false, box: [0.06, 0.2, 0.88, 0.3], hl: true, ink: true, tx: true, base: null, cv: null, gen: 0 };
   $('rdPim').hidden = false;
   rdPimShow();
   rdPimBase(st.pim);
@@ -3556,6 +3556,7 @@ function rdPimShow() {
   $('rdPimSeg').innerHTML = `<button type="button" data-rd="pimpart" data-v="0" aria-pressed="${!P.part}">الصفحة كاملة</button><button type="button" data-rd="pimpart" data-v="1" aria-pressed="${P.part}">جزء منها</button>`;
   $('rdPimTip').textContent = P.part ? 'اسحب الإطار أو أطرافه على ما تريد نشره.' : '';
   $('rdPimTip').hidden = !P.part;
+  $('rdPimPv').classList.toggle('part', P.part); // (the frame is dragged there; the whole page lets the sheet scroll)
   $('rdPimCs').innerHTML = chips;
   $('rdPimCs').hidden = !chips;
   rdPimFrame();
@@ -3633,7 +3634,7 @@ async function rdPimCompose() {
   const st = rdState, P = st && st.pim, b = rdBook();
   if (!P || !P.base || !b) return;
   const my = ++P.gen;
-  P.blob = null;
+  P.cv = null; // what is saved waits for this drawing (a chip just changed)
   const W = P.base.width, H = P.base.height;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;

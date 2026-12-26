@@ -2957,7 +2957,8 @@ dialog.rd-view::backdrop { background: var(--bg); }
 .rd-pim:not([hidden]) ~ .rd-msg { z-index: 9; }
 .rd-pim-in { width: 100%; max-width: 560px; max-height: 100%; overflow-y: auto; display: grid; gap: 10px; padding: 14px 14px calc(16px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; border-top: 1px solid var(--line); background: var(--card); color: var(--fg); box-shadow: 0 -4px 20px rgba(0,0,0,.2); }
 .rd-pim-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.rd-pim-pv { position: relative; justify-self: center; width: max-content; max-width: 100%; min-height: 120px; line-height: 0; overflow: hidden; touch-action: none; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.rd-pim-pv { position: relative; justify-self: center; width: max-content; max-width: 100%; min-height: 120px; line-height: 0; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.rd-pim-pv.part { touch-action: none; }
 .rd-pim-pv canvas { display: block; max-width: 100%; max-height: 52vh; width: auto; height: auto; background: #fff; }
 .rd-pim-pv .rd-wait, .rd-pim-pv .note-text { line-height: 1.6; padding: 20px; }
 .rd-pim-fr { position: absolute; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); outline: 2px solid #0f766e; cursor: move; }
