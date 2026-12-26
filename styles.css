@@ -3389,3 +3389,33 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .shop-list .rem-rich li { display: list-item; }
 .rem-rich ul, .rem-rich ol { padding-inline-start: 1.3em; }
 .rem-rich ul { list-style: disc; } .rem-rich ol { list-style: arabic-indic; }
+
+/* (v308) «📷 صوّر صفحات كتاب»: a quick camera for paper books */
+.bc-open { width: 100%; margin: 4px 0 10px; }
+.bc-dlg { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: #fff; }
+.bc-dlg::backdrop { background: #000; }
+.bc-cam { position: absolute; inset: 0; overflow: hidden; }
+.bc-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.bc-frame { position: absolute; inset: 70px 18px 150px; border: 2px dashed rgba(255,255,255,.55); border-radius: 10px; pointer-events: none; }
+.bc-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.bc-top { position: absolute; top: 0; inset-inline: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; background: linear-gradient(rgba(0,0,0,.6), transparent); }
+.bc-top button { background: rgba(0,0,0,.5); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 6px 14px; font: inherit; }
+.bc-auto.on { background: #0f766e; border-color: #0f766e; }
+.bc-count { font-weight: 700; }
+.bc-hint { position: absolute; bottom: 118px; inset-inline: 0; margin: 0; text-align: center; font-size: 15px; text-shadow: 0 1px 3px #000; padding: 0 16px; }
+.bc-bar { position: absolute; bottom: 0; inset-inline: 0; display: flex; align-items: center; justify-content: space-between; padding: 18px 22px 26px; background: linear-gradient(transparent, rgba(0,0,0,.7)); }
+.bc-thumb { width: 54px; height: 70px; padding: 0; border: 2px solid #fff; border-radius: 6px; background: #222; overflow: hidden; }
+.bc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bc-shot { width: 74px; height: 74px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 5px; }
+.bc-shot span { --p: 0; display: block; width: 100%; height: 100%; border-radius: 50%; background: conic-gradient(#14b8a6 calc(var(--p) * 360deg), #fff 0); }
+.bc-done { min-width: 64px; background: #0f766e; color: #fff; border: 0; border-radius: 999px; padding: 10px 16px; font: inherit; font-weight: 700; }
+.bc-pages { position: absolute; inset: 0; overflow: auto; background: var(--bg); color: var(--fg); padding: 14px 14px 30px; }
+.bc-phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.bc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; }
+.bc-grid figure { position: relative; margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card); }
+.bc-grid img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.bc-grid figcaption { text-align: center; font-size: 13px; padding: 3px 0; }
+.bc-del { position: absolute; top: 4px; inset-inline-start: 4px; background: rgba(0,0,0,.6); color: #fff; border: 0; border-radius: 999px; min-width: 28px; height: 28px; padding: 0 8px; font: inherit; font-size: 13px; }
+.bc-del.sure, .bc-close2.sure { background: #b91c1c; color: #fff; }
+.bc-acts { display: flex; flex-direction: column; gap: 8px; margin: 16px 0 6px; }
+.bc-close2 { width: 100%; margin-top: 14px; }

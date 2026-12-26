@@ -5,7 +5,7 @@
 // offers «حدّث الآن» (app.js). The manifest still comes from the site first (the phone reads it for the icon).
 importScripts('timer-shared.js');
 
-const VERSION = 307;
+const VERSION = 308;
 const CACHE = `mahami-v${VERSION}`;
 const ASSETS = [
   './',
@@ -18,7 +18,7 @@ const ASSETS = [
   './prayer.js',
   './nlp.js',
   './xlsx.js',
-  './library.js', './reader.js',
+  './library.js', './reader.js', './bookcam.js',
   './notes.js',
   './inspire.js',
   './archive.js',

@@ -68,6 +68,11 @@ public class MainActivity extends Activity {
     private volatile String pageUrl = BASE; // the page shown: the bridge answers it only
     private ValueCallback<Uri[]> fileCb;
     private PermissionRequest micReq;
+    private String[] micRes;
+
+    private static String mediaPerm(String res) {
+        return PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res) ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
+    }
     private GeolocationPermissions.Callback geoCb;
     private String geoOrigin;
     private Object[] pendingSave; // a file waiting for the storage permission (Android 9 and before)
@@ -330,22 +335,30 @@ public class MainActivity extends Activity {
             return chooseFiles(cb, p);
         }
 
-        // the microphone, for this page only
+        // the microphone, and the camera (the books' quick camera), for this page only
         @Override
         public void onPermissionRequest(PermissionRequest req) {
             runOnUiThread(() -> {
-                boolean mic = false;
-                for (String r : req.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) mic = true;
-                if (!mic || !ourHost(req.getOrigin())) {
+                java.util.ArrayList<String> res = new java.util.ArrayList<>();
+                for (String r : req.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) || PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) res.add(r);
+                }
+                if (res.isEmpty() || !ourHost(req.getOrigin())) {
                     req.deny();
                     return;
                 }
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                java.util.ArrayList<String> need = new java.util.ArrayList<>();
+                for (String r : res) {
+                    String perm = mediaPerm(r);
+                    if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) need.add(perm);
+                }
+                if (need.isEmpty()) {
+                    req.grant(res.toArray(new String[0]));
                 } else {
                     if (micReq != null) micReq.deny();
                     micReq = req;
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                    micRes = res.toArray(new String[0]);
+                    requestPermissions(need.toArray(new String[0]), REQ_MIC);
                 }
             });
         }
@@ -417,9 +430,12 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
         if (req == REQ_MIC && micReq != null) {
-            if (ok) micReq.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            java.util.ArrayList<String> got = new java.util.ArrayList<>();
+            for (String r : micRes) if (checkSelfPermission(mediaPerm(r)) == PackageManager.PERMISSION_GRANTED) got.add(r);
+            if (got.size() == micRes.length) micReq.grant(micRes);
             else micReq.deny();
             micReq = null;
+            micRes = null;
         } else if (req == REQ_LOC && geoCb != null) {
             geoCb.invoke(geoOrigin, ok, false);
             geoCb = null;

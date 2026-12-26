@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 307;
+const APP_VERSION = 308;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -3015,6 +3015,7 @@ function closeTopLayer() {
   if ($('wfDlg') && $('wfDlg').open) { $('wfDlg').close(); return true; } // (v263) «✍️ اكتب منه», over the reader or a benefit
   if ($('aiSheet').open) { closeAIPreview(); return true; }
   if ($('affReader') && $('affReader').open) { closeAffReader(); return true; } // (v171) «اقرأها بهدوء»
+  if ($('bcDlg') && $('bcDlg').open) { bcClose(); return true; } // (v308) «📷 صوّر صفحات كتاب»
   if ($('libSheet').open) { const back = ldraft && ldraft.back; closeLib(); libBack(back); return true; }
   if (psheet.open) { closeProjectSheet(); return true; }
   if (sheet.open) { closeSheet(); return true; }

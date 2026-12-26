@@ -255,6 +255,7 @@ function openBenImport() {
   benImpDraft = ldraft;
   $('libForm').innerHTML = `${sheetHead('📥 عدة فوائد مرة واحدة')}
     <p class="note-text">الصق النص كما هو: كلما جاء اسم كتاب أو رقم صفحة بدأت فائدة جديدة، وتُعرض عليك قبل الحفظ.</p>
+    <button type="button" class="ghost bc-open" data-action="bc-open">📷 صوّر صفحات كتاب</button>
     <details class="bv-fold"><summary>أشكال يفهمها</summary><div class="bi-help">
       <pre>الموافقات
 ص ٢٣
