@@ -100,6 +100,18 @@ const rdBook = () => (rdState ? getBook(rdState.id) : null);
 // the printed page number of a page of the file (he sets it once: «رقم هذه الصفحة في الكتاب»)
 const rdBookPage = (b, p) => { const n = p - ((b && b.rdOff) || 0); return n > 0 ? n : ''; };
 const rdKeep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch {} return null; };
+// (v307) each book as he left it, on this device (mahami-rdview: {book id: {z, x, y, p}}): the size, the page's place
+// left and right (x: scrollLeft in page widths) and his place within the page (y: in page heights), on page p
+const rdViewOf = (id) => { let m = {}; try { m = JSON.parse(rdKeep('mahami-rdview') || '{}') || {}; } catch {} return id === undefined ? m : m[id] || null; };
+function rdViewKeep() {
+  const st = rdState, pg = st && st.n && rdPg(st.cur);
+  if (!pg || st.pinch || !st.W) return;
+  const sc = $('rdScroll'), m = rdViewOf(), z = st.z || 1;
+  const v = { z: Math.round(z * 1000) / 1000, x: Math.round(sc.scrollLeft / st.W * 1e4) / 1e4, y: Math.round((sc.scrollTop - pg.offsetTop) / Math.max(1, pg.offsetHeight) * 1e4) / 1e4, p: st.cur };
+  const o = m[st.id];
+  if (o && o.z === v.z && o.x === v.x && o.y === v.y && o.p === v.p) return;
+  m[st.id] = v; rdKeep('mahami-rdview', JSON.stringify(m));
+}
 
 // ---------- in the book's page («الكتب»): add the file, read it ----------
 async function rdFillRow(id) {
@@ -536,8 +548,9 @@ async function rdOpen(id, at) {
   if (!f) { toast('أضف ملف الكتاب من صفحته أولاً.'); return; }
   b.rdSeen = Date.now(); save(); // (v290) «آخر ما فتحت» in «المكتبة»
   const d = rdDialog();
-  rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: 'hl', color: rdKeep('mahami-rdcolor') || 'y', cur: Number(at) || b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
+  rdState = { id, doc: null, n: 0, ratio: 1.414, sizes: {}, mode: 'hl', color: rdKeep('mahami-rdcolor') || 'y', cur: Number(at) || b.rdAt || 1, done: new Map(), stroke: null, ptrs: new Map(), sel: '', W: 0, view: rdViewOf(id), z: 1, panel: innerWidth >= 700 && rdKeep('mahami-rdpanel') !== '0' };
   if (!RD_COLORS.some(([k]) => k === rdState.color)) rdState.color = 'y';
+  { const v = rdState.view; if (v && v.z >= RD_ZMIN && v.z <= RD_ZMAX) rdState.z = v.z; if (v && Number(at) && Number(at) !== v.p) v.p = 0; } // opened at another page: the size and the left-right place only
   $('rdTitle').textContent = b.title;
   $('rdPages').innerHTML = '<p class="rd-wait"><span class="spin"></span> يُفتح الكتاب…</p>';
   $('rdPanel').innerHTML = '';
@@ -578,7 +591,7 @@ function rdClose(fromDialog) {
   if (!rdState) return;
   const st = rdState;
   rdTxDone();
-  rdSaveAt(true);
+  rdViewKeep(); rdSaveAt(true);
   rdProgress();
   rdMenu(false); rdPenBar(false); rdErFab(true);
   if ($('rdDuring')) $('rdDuring').hidden = true;
@@ -631,6 +644,12 @@ function rdBuild() {
   rdBmPaint(); rdTxPaint();
   rdPanelShow();
   rdGo(st.cur);
+  const v = st.view; st.view = null;
+  if (v) { // (v307) as he left it: the page's place left and right, and his place within the page
+    const sc = $('rdScroll'), pg = rdPg(st.cur);
+    if (Number.isFinite(v.x)) sc.scrollLeft = v.x * st.W;
+    if (pg && v.p === st.cur && Number.isFinite(v.y)) sc.scrollTop = pg.offsetTop + v.y * pg.offsetHeight;
+  }
 }
 function rdSizes() {
   const st = rdState;
@@ -781,6 +800,7 @@ function rdCurrent() {
   for (const pg of $('rdPages').children) { if (pg.offsetTop <= mid) p = Number(pg.dataset.p); else break; }
   if (p !== st.cur) { st.cur = p; rdHeadShow(); rdPanelShow(); rdBoxPage(); }
   rdSaveAt();
+  rdViewKeep();
 }
 function rdSaveAt(now) {
   const st = rdState;
