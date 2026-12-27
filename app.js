@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 311;
+const APP_VERSION = 312;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1212,10 +1212,10 @@ function backBub() {
       const it = document.createElement('div');
       it.className = 'bub-it';
       it.dataset.k = x.k;
-      if (x.k !== 'yt' && el.dataset.tip === x.k) it.classList.add('bub-on'); // (v301) its title shown after a first tap
+      if (el.dataset.tip === x.k) it.classList.add('bub-on'); // (v301, ▶ too since v312) its title shown after a first tap
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'bub-btn'; btn.textContent = x.ico;
-      btn.setAttribute('aria-label', x.k === 'yt' ? `«${x.t}» يعمل: اضغط لتفتحه، واضغط مطوّلاً لتوقفه` : `اضغط لترى «${x.t}»، ثم اضغط ثانية لتنتقل إليه، واضغط مطوّلاً لتخفيها`);
+      btn.setAttribute('aria-label', x.k === 'yt' ? `«${x.t}» يعمل: اضغط لترى عنوانه، ثم اضغط ثانية لتفتحه، واضغط مطوّلاً لتوقفه` : `اضغط لترى «${x.t}»، ثم اضغط ثانية لتنتقل إليه، واضغط مطوّلاً لتخفيها`);
       const tip = document.createElement('span');
       tip.className = 'bub-tip'; tip.textContent = x.k === 'yt' ? `▶ ${x.t}` : `«${x.t}»${x.pg}`;
       it.append(btn, tip);
@@ -1264,8 +1264,8 @@ function bubWire(el, btn, k) {
     const s0 = st; st = null;
     if (s0.held) return;
     if (s0.moved) { try { localStorage.setItem(BUB_POS, JSON.stringify({ x: el.offsetLeft / innerWidth, y: el.offsetTop / innerHeight })); } catch {} return; }
-    // (v301) the book and the writing: a first tap shows its title, a second one opens it
-    if (k !== 'yt' && el.dataset.tip !== k) { bubTip(el, k); return; }
+    // (v301) the book and the writing, and ▶ since v312: a first tap shows its title, a second one opens it
+    if (el.dataset.tip !== k) { bubTip(el, k); return; }
     bubTip(el, '');
     bubGo(k);
   });
