@@ -528,7 +528,11 @@ function rdDialog() {
   sc.addEventListener('touchmove', rdPinchMove, { passive: true }); // (passive: one finger scrolls without waiting for the page)
   sc.addEventListener('touchend', rdPinchEnd);
   // once a held finger highlights, its moves no longer scroll the page; and a long press opens no menu of the phone's
-  sc.addEventListener('touchmove', (e) => { if (rdState && (rdState.stroke || rdState.ink || rdInkRecent()) && e.cancelable) e.preventDefault(); }, { passive: false });
+  // (v311) and two fingers zooming do not scroll it either, until both leave: the browser scrolling under them took the gesture,
+  // sent their moves late (the pages jumped), and the finger left last carried the page away after the zoom
+  sc.addEventListener('touchmove', (e) => { if (rdState && (rdState.stroke || rdState.ink || rdInkRecent() || rdState.pinch || rdState.pinchTail) && e.cancelable) e.preventDefault(); }, { passive: false });
+  const tailOff = (e) => { if (rdState && e.touches.length < (e.type === 'touchstart' ? 2 : 1)) rdState.pinchTail = false; }; // (a lost end: a new single touch frees it)
+  sc.addEventListener('touchstart', tailOff, { passive: true }); sc.addEventListener('touchend', tailOff); sc.addEventListener('touchcancel', tailOff);
   // the pen touches: the page does not move under it (its touch is a stylus; the finger still scrolls)
   sc.addEventListener('touchstart', (e) => { if (rdState && rdPenOn() && [...e.changedTouches].some((t) => t.touchType === 'stylus') && e.cancelable) e.preventDefault(); }, { passive: false });
   sc.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -687,6 +691,7 @@ function rdPinchStart(e) {
   pg = pg || box.lastElementChild;
   const r = pg.getBoundingClientRect();
   const br = box.getBoundingClientRect();
+  st.pinchTail = true;
   st.pinch = {
     d0: rdTouchGap(e.touches), z0: st.z || 1, k: 1,
     p: Number(pg.dataset.p), fx: (mx - r.left) / r.width, fy: (my - r.top) / r.height,
