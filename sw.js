@@ -5,7 +5,7 @@
 // offers «حدّث الآن» (app.js). The manifest still comes from the site first (the phone reads it for the icon).
 importScripts('timer-shared.js');
 
-const VERSION = 314;
+const VERSION = 315;
 const CACHE = `mahami-v${VERSION}`;
 const ASSETS = [
   './',
@@ -101,6 +101,8 @@ self.addEventListener('fetch', (e) => {
 
   // the Android app's file: always the one on the site, never kept (it changes apart from the web app)
   if (url.origin === self.location.origin && url.pathname.endsWith('.apk')) return;
+  // «awshal/»: a short link that only sends to «Awshal»'s own site, never kept (its destination may change)
+  if (url.origin === self.location.origin && /\/awshal\/(index\.html)?$/.test(url.pathname)) return;
   if (url.origin === self.location.origin) {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE);
