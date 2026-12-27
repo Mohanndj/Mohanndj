@@ -49,7 +49,23 @@ const WaiBridge = (() => {
 
   window.print = () => N.print(document.title || 'الوعي الشخصي');
   // a link opened apart (an app of «تطبيقاتي», a site): in its own app, never inside this window
-  window.open = (url) => { if (url) N.openExternal(new URL(String(url), location.href).href); return null; };
+  // A page of this site other than the app (a short link such as «awshal/», v314): the app's window opens only the app, so the
+  // page's own destination (its refresh line) is read and opened in its own app.
+  const site = new URL('./', location.href);
+  const shortLink = (href) => {
+    fetch(href, { cache: 'no-cache' }).then((r) => r.text()).then((t) => {
+      const m = new DOMParser().parseFromString(t, 'text/html').querySelector('meta[http-equiv="refresh" i]');
+      const to = m && /url=\s*(https:\/\/\S+)/i.exec(m.getAttribute('content') || '');
+      if (to) N.openExternal(to[1]); else N.toast('تعذّر فتح الرابط');
+    }).catch(() => N.toast('تعذّر فتح الرابط'));
+  };
+  window.open = (url) => {
+    if (!url) return null;
+    const u = new URL(String(url), location.href);
+    if (u.origin === site.origin && u.pathname.startsWith(site.pathname) && !/^(index\.html)?$/.test(u.pathname.slice(site.pathname.length))) shortLink(u.href);
+    else N.openExternal(u.href);
+    return null;
+  };
   // «خروج»: the app goes to the background, as Android's back does
   window.close = () => N.exit();
 
