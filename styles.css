@@ -1417,6 +1417,11 @@ input.has-mic, textarea.has-mic { padding-left: 50px; }
 .rem-add { flex-wrap: wrap; }
 .rem-time { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; font-size: .85rem; color: var(--muted); }
 .rem-time input { flex: 1 1 120px; min-width: 0; }
+/* v313: a link the reminder opens, and its button in the row */
+.rem-url { display: flex; align-items: center; gap: 6px; flex-basis: 100%; margin-top: 6px; }
+.rem-url input { flex: 1; min-width: 0; }
+#libForm .rem-url { margin: 8px 0 2px; }
+.rem-go { flex: none; align-self: center; padding: 6px 12px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .9rem; font-weight: 700; white-space: nowrap; margin-inline-start: 6px; }
 #libForm .rem-time { margin: 4px 0 10px; }
 /* its repetition (v120): folded under its hour, each choice a row; the weekdays as chips that can be ticked */
 .rem-more { display: contents; }

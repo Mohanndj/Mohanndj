@@ -79,7 +79,7 @@ const WaiBridge = (() => {
     const m = timeOn(t, d), ev = m == null ? at : parse(d).getTime() + m * 60000, left = Math.round((ev - at) / 60000), when = timeLabel(t, d);
     const r = remOf(t.id);
     // a reminder's (v287): «بلا صوت», and behind the secret number its window shows «🔒 تذكير» until it is written
-    if (r) { const lock = !!remPinHash(); return { key, id: t.id, at, title: digitsOut(remNoteTitle(r, t.time)), body: digitsOut(lock ? REM_LOCKED : r.text), ...(lock ? { lock: true, full: digitsOut(r.text) } : {}), ...(r.silent ? { silent: true } : {}) }; }
+    if (r) { const lock = !!remPinHash(); return { key, id: t.id, at, title: digitsOut(remNoteTitle(r, t.time)), body: digitsOut(lock ? REM_LOCKED : r.text), ...(lock ? { lock: true, full: digitsOut(r.text) } : {}), ...(r.silent ? { silent: true } : {}), ...(r.url ? { url: r.url } : {}) }; }
     return { key, id: t.id, at, title: digitsOut(t.title), body: digitsOut(left > 0 ? `بعد ${minsWord(left)} | ${when}` : `الآن | ${when}`) };
   };
   function alarmList() {

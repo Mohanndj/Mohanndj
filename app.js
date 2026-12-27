@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 312;
+const APP_VERSION = 313;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2039,7 +2039,7 @@ async function systemNotify(title, body, key, id) {
   const opts = {
     body, tag: key, renotify: true, requireInteraction: true, lang: 'ar', dir: 'rtl',
     icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', ...(rm && rm.silent ? { silent: true } : { vibrate: [200, 100, 200, 100, 400] }),
-    data: { id, key, ...(lock ? { lock: true, full } : {}) },
+    data: { id, key, ...(lock ? { lock: true, full } : {}), ...(rm && rm.url ? { url: rm.url } : {}) },
     actions: remOf(id) ? [{ action: 'done', title: 'قرأت النص' }, { action: 'snooze', title: 'غفوة' }] : [{ action: 'done', title: 'تمت' }, { action: 'snooze', title: `غفوة ${SNOOZE_MIN} دقائق` }],
   };
   try {

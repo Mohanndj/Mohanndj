@@ -175,6 +175,8 @@ final class Notifs {
             // behind the secret number (v287): the notification shows «🔒 تذكير», its window keeps the text for the number
             extra.put("id", data.optString("id", "")).put("key", data.optString("key", "")).put("title", title)
                     .put("body", data.optString("full", body)).put("lock", data.optBoolean("lock")).put("silent", remSilent);
+            // v313: the link its window opens (a reminder's, if it has one)
+            if (!data.optString("url").isEmpty()) extra.put("url", data.optString("url"));
         } catch (Exception ignored) {
         }
         JSONArray acts = n.optJSONArray("actions");
@@ -204,6 +206,7 @@ final class Notifs {
         JSONObject extra = new JSONObject();
         try {
             extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock")).put("silent", silent);
+            if (!a.optString("url").isEmpty()) extra.put("url", a.optString("url"));
         } catch (Exception ignored) {
         }
         Notification.Builder b = base(c, channel, title, body).setCategory(Notification.CATEGORY_ALARM)

@@ -1,6 +1,8 @@
 package app.mohanndj.alwaei;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
+import android.net.Uri;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -42,6 +44,7 @@ public class AlarmActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private String tag = "";
     private JSONObject extra = new JSONObject();
+    private Button go;
 
     // answered elsewhere (on the notification, the watch, or in the page): this screen goes too
     private final Runnable watch = new Runnable() {
@@ -138,6 +141,8 @@ public class AlarmActivity extends Activity {
         String pinHash = Store.alarms(this).optString("pin", "");
         boolean locked = extra.optBoolean("lock") && !pinHash.isEmpty();
         final String full = extra.optString("body", "");
+        final String url = extra.optString("url", "");
+        go = url.startsWith("https://") || url.startsWith("http://") ? button("↗ افتح", true, v -> openLink(url)) : null;
         text.setText(locked ? "🔒 تذكير" : full);
         text.setTextColor(0xFF1F2937);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
@@ -178,6 +183,7 @@ public class AlarmActivity extends Activity {
                     if (e.length() < 4 || !pinHash.equals(hash(e.toString()))) return;
                     text.setText(full);
                     pin.setVisibility(View.GONE);
+                    if (go != null) go.setVisibility(View.VISIBLE);
                     text.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
                     svp.height = Math.min(most, text.getMeasuredHeight());
                     sv.setLayoutParams(svp);
@@ -189,12 +195,19 @@ public class AlarmActivity extends Activity {
             root.addView(pin, pp);
         }
 
-        // v123, the owner's request: «قرأت النص» and «غفوة» only
+        // v123, the owner's request: «قرأت النص» and «غفوة» only; v313, his choice after the picture: a reminder with a
+        // link has «↗ افتح» first (shown behind the secret number once it is written), which opens it and is «قرأت النص»
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        row.addView(button("قرأت النص", true, v -> answer("done")), buttonParams(true));
+        if (go != null) {
+            row.addView(go, buttonParams(true));
+            if (locked) go.setVisibility(View.GONE);
+        }
+        row.addView(button("قرأت النص", go == null, v -> answer("done")), buttonParams(go == null));
         row.addView(button(snooze, false, v -> answer("snooze")), buttonParams(false));
+        // three in a row: a little smaller, so «قرأت النص» stays on one line
+        if (go != null) for (int i = 0; i < row.getChildCount(); i++) ((Button) row.getChildAt(i)).setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rp.topMargin = (int) dp(16);
         root.addView(row, rp);
@@ -241,6 +254,29 @@ public class AlarmActivity extends Activity {
         bt.setContentDescription(label);
         bt.setOnClickListener(on);
         return bt;
+    }
+
+    // its link in its app or the browser; over the lock screen the phone asks to be unlocked first
+    private void openLink(String url) {
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (km != null && km.isKeyguardLocked()) {
+            km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                @Override
+                public void onDismissSucceeded() {
+                    launch(url);
+                }
+            });
+            return;
+        }
+        launch(url);
+    }
+
+    private void launch(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) {
+        }
+        answer("done");
     }
 
     // as its button on the notification: to AlarmReceiver (the page now if it is open, else when it opens)

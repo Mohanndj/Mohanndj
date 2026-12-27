@@ -9,7 +9,21 @@ const remUi = { armed: '' };
 function normalizeReminder(x) {
   const times = [...new Set((Array.isArray(x.times) && x.times.length ? x.times : x.time ? [x.time] : []).filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
   return { id: x.id || uid(), text: String(x.text || ''), html: String(x.html || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep),
-    silent: !!x.silent, nobox: !!x.nobox, pr: remPrNorm(x.pr) };
+    silent: !!x.silent, nobox: !!x.nobox, pr: remPrNorm(x.pr), url: remUrlOk(x.url) };
+}
+// v313, his choice «أ: نعم، نفذه وانشره» after the picture: a link a reminder opens when tapped (he pastes it himself,
+// so it is in his data alone, never in the code); web links only
+function remUrlOk(u) {
+  try { const x = new URL(String(u || '').trim()); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch (e) { return ''; }
+}
+// its field; written without «https://», it is added; anything else not a link is refused (null)
+function remUrlRead(root) {
+  const el = root && root.querySelector('[name="rurl"]');
+  const v = el ? el.value.trim() : '';
+  if (!v) return '';
+  const ok = remUrlOk(v) || (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(v) ? remUrlOk('https://' + v) : '');
+  if (!ok) { toast('الرابط لا يصح. الصقه كاملاً، يبدأ بـ https://'); return null; }
+  return ok;
 }
 // v299, his request «أضف القدرة على إضافة بعض الصلوات أو كلها»: one reminder by several prayers (`names`, in the day's
 // order; `name` the first of them, as older versions read it), the same before/after for each
@@ -144,7 +158,8 @@ function remWhenLine(x) {
   return `<small class="rem-when">منبه${x.silent ? ' بلا صوت' : ''}: ${esc(when)}${rt ? ` | ${esc(rt)}` : ''}</small>`;
 }
 // the fields of its alarm: a day, an hour (and more hours), and its repetition (folded)
-const remTimeHTML = () => `<div class="rem-time"><span>منبه (اختياري)</span>
+const remTimeHTML = () => `<label class="rem-url"><span aria-hidden="true">🔗</span><input type="text" name="rurl" data-novoice inputmode="url" dir="auto" autocomplete="off" placeholder="رابط يُفتح بالضغط (اختياري): الصقه هنا" aria-label="رابط يُفتح بالضغط"></label>
+  <div class="rem-time"><span>منبه (اختياري)</span>
     <div class="rem-mode" role="group" aria-label="وقته"><label class="chip"><input type="radio" name="rmode" value="c" checked><span>ساعة محددة</span></label><label class="chip"><input type="radio" name="rmode" value="p"><span>بالصلاة</span></label></div>
     <input type="date" name="day" aria-label="يوم المنبه">
     <span class="rem-clock"><input type="time" name="at" aria-label="ساعة المنبه"></span>
@@ -275,7 +290,8 @@ function remRow(x, withDelete) {
     : `<button type="button" class="shop-item" data-action="rem-toggle" data-v="${x.id}" aria-pressed="${x.done}">
       <span class="shop-box" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="shop-name">${remTextHTML(x)}${remWhenLine(x)}</span>
     </button>`;
-  return `<li class="${x.done ? 'got' : ''}">${head}${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
+  const go = x.url ? `<button type="button" class="rem-go" data-action="rem-go" data-v="${x.id}" aria-label="افتح الرابط">↗ افتح</button>` : '';
+  return `<li class="${x.done ? 'got' : ''}">${head}${go}${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
 }
 const remForm = () => `<form class="idea-quick shop-add rem-add" data-rem-form autocomplete="off">
     ${remEdHTML(null, 'تذكير جديد، مثل: أعد الكتاب لصاحبه')}
@@ -353,6 +369,7 @@ function remFill(root, x) {
   const f = (n) => root.querySelector(`[name="${n}"]`);
   const set = (n, v, touch) => { const el = f(n); if (el && v !== undefined && v !== null) { el.value = String(v); if (touch) el.dataset.touched = '1'; } };
   const bx = f('rbox'); if (bx) bx.checked = !x.nobox;
+  set('rurl', x.url || '');
   if (!remTimed(x)) { remRepShow(root); return; }
   set('day', x.due);
   if (x.pr) {
@@ -386,11 +403,13 @@ function remEditSave() {
   const rd = remEdRead(root.querySelector('.rem-ed'));
   const text = rd.html ? rd.texts[0] || '' : rd.texts.join(' ');
   if (!text) { toast('اكتب التذكير أولاً.'); return false; }
+  const url = remUrlRead(root);
+  if (url === null) return false;
   const same = remFormSig(root) === ldraft.was;
   // its alarm left as it was: kept as it is, even if its hour has passed
   const when = same ? null : remRead(root);
   if (!same && !when) return false;
-  x.text = text; x.html = rd.html; x.updated = Date.now();
+  x.text = text; x.html = rd.html; x.url = url; x.updated = Date.now();
   x.nobox = !(root.querySelector('[name="rbox"]') || { checked: true }).checked;
   if (when) {
     Object.assign(x, normalizeReminder({ ...x, time: '', pr: null, silent: false, ...when, nobox: x.nobox, id: x.id }));
@@ -407,9 +426,11 @@ function remEditSave() {
 function remAddFrom(input, root) {
   const { texts, html } = remEdRead(input);
   if (!texts.length) { toast('اكتب التذكير أولاً.'); return false; }
+  const url = remUrlRead(root);
+  if (url === null) return false;
   const when = remRead(root);
   if (!when) return false;
-  for (const text of texts) S.reminders.push(normalizeReminder({ text, html, ...when }));
+  for (const text of texts) S.reminders.push(normalizeReminder({ text, html, ...when, url }));
   // just written, so just seen: the next reminder comes four hours from now
   S.settings.remShown = Date.now();
   save();
@@ -473,6 +494,8 @@ document.addEventListener('click', (e) => {
   const x = S.reminders.find((r) => r.id === v);
   if (!x) return;
   if (action === 'rem-edit') { openRemEdit(x); return; }
+  // its link, in its own app or the browser (the Android app: openExternal, native.js)
+  if (action === 'rem-go') { if (x.url) window.open(x.url, '_blank', 'noopener'); return; }
   if (action === 'rem-toggle') {
     x.done = !x.done; x.doneAt = x.done ? today() : ''; x.updated = Date.now();
     save(); render();
@@ -494,9 +517,11 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const { texts, html } = remEdRead(e.target.querySelector('.rem-ed'));
   if (!texts.length) return;
+  const url = remUrlRead(e.target);
+  if (url === null) return;
   const when = remRead(e.target);
   if (!when) return;
-  for (const text of texts) S.reminders.push(normalizeReminder({ text, html, ...when }));
+  for (const text of texts) S.reminders.push(normalizeReminder({ text, html, ...when, url }));
   // just written, so just seen: the next reminder comes four hours from now
   S.settings.remShown = Date.now();
   save(); render();
