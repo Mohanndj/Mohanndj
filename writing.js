@@ -946,6 +946,7 @@ function wrDialog() {
   $('wrScroll').addEventListener('scroll', () => { if (pgT) return; pgT = setTimeout(() => { pgT = 0; if (wrState && wrState.lay) wrStatusPg(); }, 250); }, { passive: true });
   d.addEventListener('close', () => { if (wrState) wrClose(true); });
   d.addEventListener('cancel', (e) => { if (wrPopsClose() || (typeof wrIdeasClose === 'function' && wrIdeasClose())) e.preventDefault(); }); // (Escape closes a palette first)
+  if (typeof Tm !== 'undefined') Tm.setup(); // (v316) «التعديلات»: first in the selection bubble and in the tools bar
   return d;
 }
 
