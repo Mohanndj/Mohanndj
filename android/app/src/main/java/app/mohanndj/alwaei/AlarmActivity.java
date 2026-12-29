@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -65,7 +66,7 @@ public class AlarmActivity extends Activity {
     private TextView ccState;
     private Button ccSend, ccAgain, ccHold;
     // his ask «أريد التسجيل بالضغط المستمر فقط»: it listens only while the 🎙 button is held
-    private boolean holding;
+    private boolean holding, muted;
 
     // answered elsewhere (on the notification, the watch, or in the page): this screen goes too
     private final Runnable watch = new Runnable() {
@@ -342,6 +343,7 @@ public class AlarmActivity extends Activity {
             return;
         }
         holding = true;
+        mute(true);
         ccHold.setText("🎙 أسمعك… ارفع إصبعك حين تنتهي");
         listen();
     }
@@ -351,7 +353,8 @@ public class AlarmActivity extends Activity {
         if (!holding) return;
         holding = false;
         ccHold.setText("🎙 اضغط مطوّلاً وتكلّم");
-        if (speech == null) return;
+        h.postDelayed(() -> { if (!holding) mute(false); }, 1500); // whatever the recognizer answers, or not
+        if (speech == null) { mute(false); return; }
         try {
             speech.stopListening();
         } catch (Exception e) {
@@ -381,6 +384,7 @@ public class AlarmActivity extends Activity {
     private void listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             ccState.setText("الإملاء لا يعمل في هذا الجوال: اكتب تعليقك ثم «أرسله».");
+            mute(false);
             return;
         }
         said = ccWords.getText().toString().trim();
@@ -408,7 +412,7 @@ public class AlarmActivity extends Activity {
                 @Override public void onError(int code) {
                     hearing = "";
                     showWords();
-                    if (code == SpeechRecognizer.ERROR_NETWORK || code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) ccState.setText("الإملاء يحتاج الإنترنت: اكتب تعليقك ثم «أرسله».");
+                    if (code == SpeechRecognizer.ERROR_NETWORK || code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) { ccState.setText("الإملاء يحتاج الإنترنت: اكتب تعليقك ثم «أرسله»."); unmuteSoon(); }
                     else if (holding && (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) h.postDelayed(() -> { if (holding) listen(); }, 150);
                     else stopped();
                 }
@@ -431,11 +435,32 @@ public class AlarmActivity extends Activity {
         }
     }
 
+    // his complaint «لا يزال يظهر صوت بداية كلامي وانتهائي»: the phone's own listening beeps are muted while he records,
+    // and the sound comes back a moment after the last one
+    private void mute(boolean on) {
+        if (on == muted) return;
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am == null) return;
+        // the media stream only (the system one is tied to the ringer on many phones), and only if he had not muted it
+        try {
+            if (on && am.isStreamMute(AudioManager.STREAM_MUSIC)) return;
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, on ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE, 0);
+        } catch (Exception ignored) {
+        }
+        muted = on;
+    }
+
+    private void unmuteSoon() {
+        h.postDelayed(() -> { if (!holding) mute(false); }, 900);
+    }
+
     private void stopped() {
+        unmuteSoon();
         ccState.setText(ccWords.getText().toString().trim().isEmpty() ? "لم أسمع شيئاً: اضغط «أعد» وتكلّم." : "هذا ما سمعته: «أرسله»، أو «أعد».");
     }
 
     private void quiet() {
+        mute(false);
         if (speech == null) return;
         try {
             speech.destroy();
@@ -505,6 +530,15 @@ public class AlarmActivity extends Activity {
                 }
             });
         }).start();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (muted) {
+            holding = false;
+            mute(false);
+        }
     }
 
     @Override
