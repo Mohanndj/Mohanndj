@@ -594,7 +594,7 @@ function openCcComment(x) {
   ldraft = { kind: 'cccomment', id: x.id, isNew: false };
   $('libForm').innerHTML = `${sheetHead('🎙 علّق لـClaude')}
     <p class="note-text">على: ${esc(x.text.length > 90 ? `${x.text.slice(0, 90)}…` : x.text)}</p>
-    <label class="field"><span>تعليقك (اضغط الميكروفون وتكلم)</span><textarea id="ccText" rows="4" dir="rtl"></textarea></label>
+    <label class="field"><span>تعليقك (اضغط الميكروفون وتكلم)</span><textarea id="ccText" rows="4" dir="rtl" data-raw></textarea></label>
     <div class="sheet-actions"><button type="button" class="primary" data-action="cc-send" data-v="${x.id}">أرسله إلى Claude</button></div>`;
   showLib();
   setTimeout(() => { const t = $('ccText'); if (t) t.focus(); }, 80);

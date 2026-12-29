@@ -144,7 +144,8 @@ const Voice = (() => {
     unlockAudio();
     const c = cfg();
     // (offline: the dictation is written as heard at once, not after the AI's tries time out)
-    useAI = !!(c.ai && typeof AI !== 'undefined' && AI.on() && navigator.onLine);
+    // a field marked data-raw keeps the words exactly as heard: no AI at all (Claude's comment box, v319)
+    useAI = !!(target.dataset.raw === undefined && c.ai && typeof AI !== 'undefined' && AI.on() && navigator.onLine);
     buffer = ''; interim = ''; restarts = 0;
     rec = new SR();
     rec.lang = c.lang;
@@ -292,7 +293,7 @@ const Voice = (() => {
   function offerRefine(el) {
     const text = said.join(' ').trim();
     said = [];
-    if (!el || !el.isConnected || !text || typeof AI === 'undefined' || !AI.on() || !navigator.onLine) return;
+    if (!el || !el.isConnected || !text || el.dataset.raw !== undefined || typeof AI === 'undefined' || !AI.on() || !navigator.onLine) return;
     offer = { el, text };
     showRefine('✨ نقّح ما أمليته', refine);
   }
