@@ -24,6 +24,9 @@ print("CLAUDESHOT " + n + " " + base64.b64encode(b.getvalue()).decode())
 PY
 }
 top() { adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -1; }
+# the test build (its page can be reached, and it takes a message as from Claude)
+adb uninstall app.mohanndj.alwaei > /dev/null 2>&1 || true
+adb install -r app-debug.apk || fail "the test build did not install"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
 adb logcat -c
