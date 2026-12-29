@@ -229,7 +229,10 @@ public class SayActivity extends Activity {
             JSONArray al = got.optJSONArray("alarms");
             int added = ClaudeMsg.addAlarms(this, al == null ? new JSONArray() : al, false);
             android.util.Log.i("WaiSay", "set " + r.optString("id") + " alarms " + added);
-            MainActivity.deliver(this, new JSONObject().put("type", "say-rem").put("r", r).put("ts", System.currentTimeMillis()));
+            // kept first, then the page (if open) told to take it, as the widget does: a page paused or frozen by Android
+            // loses nothing, nor gets it twice
+            Store.addPending(this, new JSONObject().put("type", "say-rem").put("r", r).put("ts", System.currentTimeMillis()));
+            MainActivity.pull();
             state.setText(added > 0 ? "ضُبط ✓" : "أُضيف إلى «التذكيرات» ✓");
             state.setTextColor(TEAL);
             set.setEnabled(false);

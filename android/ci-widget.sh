@@ -258,6 +258,9 @@ grep -q 'بلا منبه' s3.xml || fail "say: the page did not read the words"
 tapdesc s3 'اضبطه'
 sleep 5
 adb logcat -d -s WaiSay:* | tail -2
+# the app opened again (Android freezes an app out of sight, its page too), as he would open it
+adb shell am start -n app.mohanndj.alwaei/.MainActivity > /dev/null
+sleep 6
 O=""
 for i in 1 2 3 4 5; do
   O=$(page "S.reminders.filter((r) => r.text === 'Test-say').length + '|' + (S.reminders.find((r) => r.text === 'Test-say') || {}).by")
