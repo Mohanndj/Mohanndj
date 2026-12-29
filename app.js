@@ -3138,10 +3138,12 @@ $('hzStudy').addEventListener('close', () => { if (hzs) { hzs = null; render(); 
   else if (nw === 'journal') { ui.tab = 'journal'; render(); openJournal(null, (suggestedTpl() || {}).id); }
   else if (nw) openSheet(null, nw === 'goal' ? { kind: 'goal', repeat: true } : { kind: 'task' });
   // the widget «فوائد الكتب» on the home screen: this benefit's own window (v178)
-  const benLink = params.get('ben');
+  const benLink = params.get('ben'), ccLink = params.get('cc');
   if (benLink) { ui.tab = 'benefits'; render(); if (getBenefit(benLink)) openLib('benefit', benLink); }
   if (params.toString()) history.replaceState(null, '', location.pathname + location.hash);
   if (WaiBridge) WaiBridge.boot(); // the Android app: what happened while the page was closed, and its alarms
+  // v318: «🎙 علّق لـClaude» in the alarm's window: the box for his comment on that reminder (taken from the app above)
+  if (ccLink) { ui.tab = 'reminders'; render(); const r = S.reminders.find((x) => x.id === ccLink); if (r) openCcComment(r); }
   checkAlarms();
   setInterval(checkAlarms, 15000);
   applyPendingTimerActions();

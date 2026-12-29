@@ -232,6 +232,15 @@ public class AlarmActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rp.topMargin = (int) dp(16);
         root.addView(row, rp);
+        // v318, his choice «أ: نعم، في النافذة أيضاً»: a reminder from Claude has «🎙 علّق لـClaude» under its buttons,
+        // which opens the app on the box for his comment on it (and is «قرأت النص»)
+        if (extra.optBoolean("cc") && !extra.optString("id").isEmpty()) {
+            final String cid = extra.optString("id");
+            Button cc = button("🎙 علّق لـClaude", false, v -> openApp(MainActivity.BASE + "?cc=" + Uri.encode(cid)));
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cp.topMargin = (int) dp(10);
+            root.addView(cc, cp);
+        }
         setContentView(root);
         getWindow().setLayout(cardW, WindowManager.LayoutParams.WRAP_CONTENT);
     }
@@ -290,6 +299,29 @@ public class AlarmActivity extends Activity {
             return;
         }
         launch(url);
+    }
+
+    // the app itself on that page; over the lock screen the phone asks to be unlocked first
+    private void openApp(String url) {
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        Runnable go = () -> {
+            try {
+                startActivity(new Intent(this, MainActivity.class).setData(Uri.parse(url))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            } catch (Exception ignored) {
+            }
+            answer("done");
+        };
+        if (km != null && km.isKeyguardLocked()) {
+            km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
+                @Override
+                public void onDismissSucceeded() {
+                    go.run();
+                }
+            });
+            return;
+        }
+        go.run();
     }
 
     private void launch(String url) {

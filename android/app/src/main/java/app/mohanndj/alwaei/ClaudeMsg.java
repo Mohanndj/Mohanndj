@@ -61,6 +61,7 @@ public final class ClaudeMsg extends FirebaseMessagingService {
             for (int i = 0; i < al.length(); i++) {
                 JSONObject a = al.optJSONObject(i);
                 if (a == null || a.optString("key").isEmpty() || a.optLong("at") < now - 60_000 || Alarms.find(list, a.optString("key")) != null) continue;
+                a.put("cc", true);
                 // Claude's reminders show their text at once, not behind the secret number (his choice, v318)
                 list.put(a);
                 added++;

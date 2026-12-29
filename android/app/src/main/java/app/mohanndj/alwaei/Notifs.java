@@ -179,6 +179,7 @@ final class Notifs {
             if (!data.optString("url").isEmpty()) extra.put("url", data.optString("url"));
             // «Claude مديرك»: the word that inspires him, under its text in its window
             if (!data.optString("insp").isEmpty()) extra.put("insp", data.optString("insp"));
+            if (data.optBoolean("cc")) extra.put("cc", true);
         } catch (Exception ignored) {
         }
         JSONArray acts = n.optJSONArray("actions");
@@ -210,6 +211,7 @@ final class Notifs {
             extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock")).put("silent", silent);
             if (!a.optString("url").isEmpty()) extra.put("url", a.optString("url"));
             if (!a.optString("insp").isEmpty()) extra.put("insp", a.optString("insp"));
+            if (a.optBoolean("cc")) extra.put("cc", true);
         } catch (Exception ignored) {
         }
         Notification.Builder b = base(c, channel, title, body).setCategory(Notification.CATEGORY_ALARM)
