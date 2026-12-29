@@ -4,7 +4,7 @@ set -u
 why() {
   echo "--- the screen's activity"; adb shell dumpsys activity activities | grep -iE 'mResumedActivity|topResumedActivity' | head -3
   echo "--- the app's stops"; adb logcat -d -b crash | tail -40
-  echo "--- the phone's log about it"; adb logcat -d | grep -iE 'alwaei|AndroidRuntime|WaiApp|NotificationService|FullScreen' | tail -60
+  echo "--- the phone's log about it"; adb logcat -d | grep -iE 'WaiClaude|Firebase|alwaei|AndroidRuntime|WaiApp|NotificationService|FullScreen' | tail -60
 }
 fail() { echo "::error::claude: $*"; why; exit 1; }
 look() {
@@ -85,9 +85,12 @@ if [ "$NEW" = "true" ]; then
   look c0
   grep -q 'من Claude' c0.xml || fail "the reminder is not marked «من Claude»"
 fi
-echo "the app's alarms: $(page "WaiNative.claudeCodeNow()")"
+echo "the phone's alarms of the app: $(adb shell dumpsys alarm | grep -c 'app.mohanndj.alwaei')"
+echo "--- $(adb logcat -d | grep -E 'WaiClaude' | tail -5)"
 adb shell input keyevent KEYCODE_HOME
-sleep $(( SEC + 8 ))
+sleep 20
+echo "the phone's alarms of the app after leaving it: $(adb shell dumpsys alarm | grep -c 'app.mohanndj.alwaei')"
+sleep $(( SEC - 12 ))
 T=$(top)
 echo "on top: $T"
 echo "$T" | grep -q 'AlarmActivity' || { look c1x; fail "the reminder's window did not come up"; }

@@ -75,6 +75,7 @@ public final class ClaudeMsg extends FirebaseMessagingService {
                 // no hour: it shows now, as a notification (and in «التذكيرات»)
                 Notifs.post(c, new JSONObject().put("title", "من Claude").put("body", r.optString("text")).put("tag", "claude-" + r.optString("id")));
             }
+            android.util.Log.i("WaiClaude", "took " + r.optString("id") + " alarms " + added);
             MainActivity.deliver(c, new JSONObject().put("type", "claude-rem").put("r", r).put("ts", now));
         } catch (Exception ignored) {
         }
