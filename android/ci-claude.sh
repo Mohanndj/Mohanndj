@@ -61,7 +61,10 @@ page() { python3 android/ci-cdp.py "$WS" "$1"; }
 # rings in its window with the word that inspires him in its amber box, and «قرأت النص» there ticks it in the page
 adb shell pm grant app.mohanndj.alwaei android.permission.POST_NOTIFICATIONS
 adb shell appops set app.mohanndj.alwaei SYSTEM_ALERT_WINDOW allow
-CODE=$(page "(() => { localStorage.setItem('mahami-claude', 'ciTestCode_1234567890'); ccListen(); return WaiNative.claudeCodeNow(); })()")
+# the site may not be published yet (this check runs before the others): then the app's part alone
+NEW=$(page "typeof ccTake === 'function'")
+echo "the site has «Claude مديرك»: $NEW"
+CODE=$(page "(() => { localStorage.setItem('mahami-claude', 'ciTestCode_1234567890'); WaiNative.claudeCode('ciTestCode_1234567890'); return WaiNative.claudeCodeNow(); })()")
 echo "the app listens to: $CODE"
 [ "$CODE" = '"ciTestCode_1234567890"' ] || fail "the code was not given to the app"
 # a message with another code is not taken
@@ -74,12 +77,15 @@ echo "Claude's reminder rings in $SEC s"
 sleep 3
 GOT=$(page "JSON.stringify(S.reminders.map((x) => [x.id, x.by, x.insp]))")
 echo "page reminders: $GOT"
-echo "$GOT" | grep -q 'cc1' || fail "the reminder from Claude did not reach the page"
-echo "$GOT" | grep -q 'ccx' && fail "a message with another code was taken"
-page "(() => { ui.tab = 'reminders'; render(); return 1; })()" > /dev/null
-sleep 2
-look c0
-grep -q 'من Claude' c0.xml || fail "the reminder is not marked «من Claude»"
+if [ "$NEW" = "true" ]; then
+  echo "$GOT" | grep -q 'cc1' || fail "the reminder from Claude did not reach the page"
+  echo "$GOT" | grep -q 'ccx' && fail "a message with another code was taken"
+  page "(() => { ui.tab = 'reminders'; render(); return 1; })()" > /dev/null
+  sleep 2
+  look c0
+  grep -q 'من Claude' c0.xml || fail "the reminder is not marked «من Claude»"
+fi
+echo "the app's alarms: $(page "WaiNative.claudeCodeNow()")"
 adb shell input keyevent KEYCODE_HOME
 sleep $(( SEC + 8 ))
 T=$(top)
@@ -96,9 +102,13 @@ print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.g
 [ -n "$B" ] || fail "no «قرأت النص» on the window"
 adb shell input tap $B
 sleep 5
-DONE=$(page "S.reminders.find((x) => x.id === 'cc1').done")
-echo "page: Claude's reminder done: $DONE"
-[ "$DONE" = "true" ] || fail "«قرأت النص» did not tick it"
+sleep 1
+top | grep -q 'AlarmActivity' && fail "the window stayed after «قرأت النص»"
+if [ "$NEW" = "true" ]; then
+  DONE=$(page "S.reminders.find((x) => x.id === 'cc1').done")
+  echo "page: Claude's reminder done: $DONE"
+  [ "$DONE" = "true" ] || fail "«قرأت النص» did not tick it"
+fi
 echo "--- Firebase: $(adb logcat -d | grep -E 'WaiClaude|FirebaseApp|FirebaseMessaging' | tail -5)"
 if adb logcat -d -b crash | grep -q 'app.mohanndj.alwaei'; then adb logcat -d -b crash | tail -30; fail "the app crashed"; fi
 echo "claude check passed"
