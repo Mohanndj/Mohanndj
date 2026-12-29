@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 317;
+const APP_VERSION = 318;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2035,7 +2035,7 @@ async function systemNotify(title, body, key, id) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   title = digitsOut(title); body = digitsOut(body);
   // a reminder's (v287): silent if so chosen, and behind the secret number when one is set (its text kept for its window)
-  const rm = remOf(id), lock = !!(rm && remPinHash()), full = body;
+  const rm = remOf(id), lock = !!(rm && rm.by !== 'claude' && remPinHash()), full = body;
   if (lock) body = REM_LOCKED;
   const opts = {
     body, tag: key, renotify: true, requireInteraction: true, lang: 'ar', dir: 'rtl',
@@ -2122,7 +2122,7 @@ function showAlarm() {
   const left = minutesLeft(t, cur.d);
   $('alarmKicker').textContent = cur.off && left > 0 ? `تذكير مسبق | بعد ${minsWord(left)}` : 'منبه';
   // behind the secret number (v287): «🔒 تذكير» until it is written in the box under it
-  const locked = !!(r && remPinHash() && !alarmOpen.has(cur.key));
+  const locked = !!(r && r.by !== 'claude' && remPinHash() && !alarmOpen.has(cur.key));
   $('alarmTitle').textContent = `${locked ? REM_LOCKED : t.title} | ${timeLabel(t, cur.d)}`;
   const pin = $('alarmPin');
   if (pin) { if (pin.hidden !== !locked) pin.value = ''; pin.hidden = !locked; }

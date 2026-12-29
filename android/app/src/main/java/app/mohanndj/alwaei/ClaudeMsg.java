@@ -56,14 +56,12 @@ public final class ClaudeMsg extends FirebaseMessagingService {
             JSONObject cfg = Store.alarms(c);
             JSONArray list = cfg.optJSONArray("list");
             if (list == null) list = new JSONArray();
-            String pin = cfg.optString("pin", "");
             long now = System.currentTimeMillis();
             int added = 0;
             for (int i = 0; i < al.length(); i++) {
                 JSONObject a = al.optJSONObject(i);
                 if (a == null || a.optString("key").isEmpty() || a.optLong("at") < now - 60_000 || Alarms.find(list, a.optString("key")) != null) continue;
-                // behind the secret number (v287) as the page sends it: «🔒 تذكير», its text kept for its window
-                if (!pin.isEmpty()) a.put("lock", true).put("full", a.optString("body")).put("body", "🔒 تذكير");
+                // Claude's reminders show their text at once, not behind the secret number (his choice, v318)
                 list.put(a);
                 added++;
             }
