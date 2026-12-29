@@ -666,6 +666,19 @@ public class MainActivity extends Activity {
             ClaudeMsg.listen(MainActivity.this, c);
         }
 
+        // a test build only (GitHub's check, android/ci-claude.sh): a message from Claude as it comes
+        @JavascriptInterface
+        public void claudeTest(String json) {
+            if (!allowed() || (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return;
+            try {
+                JSONObject o = new JSONObject(json);
+                java.util.Map<String, String> m = new java.util.HashMap<>();
+                for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) { String k = it.next(); m.put(k, o.optString(k)); }
+                ClaudeMsg.take(MainActivity.this, m);
+            } catch (Exception ignored) {
+            }
+        }
+
         @JavascriptInterface
         public String claudeCodeNow() {
             return allowed() ? Store.claudeCode(MainActivity.this) : "";

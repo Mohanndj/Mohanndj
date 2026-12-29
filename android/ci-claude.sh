@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Run by GitHub on the emulator after ci-alarm.sh (the same helpers as there).
+set -u
+why() {
+  echo "--- the screen's activity"; adb shell dumpsys activity activities | grep -iE 'mResumedActivity|topResumedActivity' | head -3
+  echo "--- the app's stops"; adb logcat -d -b crash | tail -40
+  echo "--- the phone's log about it"; adb logcat -d | grep -iE 'alwaei|AndroidRuntime|WaiApp|NotificationService|FullScreen' | tail -60
+}
+fail() { echo "::error::claude: $*"; why; exit 1; }
+look() {
+  adb shell uiautomator dump /sdcard/a.xml > /dev/null 2>&1
+  adb pull /sdcard/a.xml "$1.xml" > /dev/null 2>&1 || : > "$1.xml"
+  adb exec-out screencap -p > "$1.png"
+  python3 - "$1" <<'PY'
+import sys, re, base64, io
+from PIL import Image
+n = sys.argv[1]
+x = open(n + ".xml", encoding="utf-8").read()
+print(n + " text: " + " ¦ ".join(t for t in re.findall(r'(?:text|content-desc)="([^"]+)"', x) if t.strip()))
+im = Image.open(n + ".png").convert("RGB")
+im.thumbnail((360, 720))
+b = io.BytesIO(); im.save(b, "JPEG", quality=60)
+print("CLAUDESHOT " + n + " " + base64.b64encode(b.getvalue()).decode())
+PY
+}
+top() { adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -1; }
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
+adb logcat -c
+# the app opened and its page reached (tried three times, as in ci-widget.sh)
+attach() {
+  adb shell am start -W -n app.mohanndj.alwaei/.MainActivity > /dev/null
+  PID=""
+  for i in $(seq 1 30); do
+    sleep 2
+    PID=$(adb shell pidof app.mohanndj.alwaei | tr -d '\r')
+    [ -n "$PID" ] && break
+  done
+  echo "app pid: $PID"
+  [ -n "$PID" ] || return 1
+  sleep 8
+  adb forward tcp:9223 "localabstract:webview_devtools_remote_$PID" > /dev/null || return 1
+  WS=""
+  for i in $(seq 1 10); do
+    WS=$(curl -s -m 5 localhost:9223/json | python3 -c "import sys,json; print([p for p in json.load(sys.stdin) if 'mohanndj' in p.get('url','')][0]['webSocketDebuggerUrl'])" 2>/dev/null)
+    [ -n "$WS" ] && return 0
+    sleep 3
+  done
+  return 1
+}
+WS=""
+for t in 1 2 3; do
+  attach && break
+  echo "::warning::the app or its page was not reached (try $t): started again"
+  adb forward --remove tcp:9223 > /dev/null 2>&1
+  sleep 5
+done
+[ -n "$WS" ] || fail "the page's debugging is not open"
+page() { python3 android/ci-cdp.py "$WS" "$1"; }
+# «Claude مديرك» (29 Dec 2026): a reminder Claude sends (as ClaudeMsg takes it) joins «التذكيرات» marked «من Claude»,
+# rings in its window with the word that inspires him in its amber box, and «قرأت النص» there ticks it in the page
+adb shell pm grant app.mohanndj.alwaei android.permission.POST_NOTIFICATIONS
+adb shell appops set app.mohanndj.alwaei SYSTEM_ALERT_WINDOW allow
+CODE=$(page "(() => { localStorage.setItem('mahami-claude', 'ciTestCode_1234567890'); ccListen(); return WaiNative.claudeCodeNow(); })()")
+echo "the app listens to: $CODE"
+[ "$CODE" = '"ciTestCode_1234567890"' ] || fail "the code was not given to the app"
+# a message with another code is not taken
+page "(() => { WaiNative.claudeTest(JSON.stringify({ code: 'someoneElse_123456789', r: JSON.stringify({ id: 'ccx', text: 'ليس لك' }), alarms: '[]' })); return 1; })()" > /dev/null
+SEC=$(page "(() => { let at = Math.ceil((Date.now() + 45000) / 60000) * 60000; const t = new Date(at), d = iso(t), tm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+  const r = { id: 'cc1', text: 'اتصل بأبي وسلّم عليه', insp: 'البرّ باب من أبواب الجنة', due: d, time: tm, times: [tm], by: 'claude' };
+  WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:cc1|' + d + '|0', id: 'rem:cc1', at, title: 'منبه', body: r.text, insp: r.insp }]) }));
+  return Math.round((at - Date.now()) / 1000); })()")
+echo "Claude's reminder rings in $SEC s"
+sleep 3
+GOT=$(page "JSON.stringify(S.reminders.map((x) => [x.id, x.by, x.insp]))")
+echo "page reminders: $GOT"
+echo "$GOT" | grep -q 'cc1' || fail "the reminder from Claude did not reach the page"
+echo "$GOT" | grep -q 'ccx' && fail "a message with another code was taken"
+page "(() => { ui.tab = 'reminders'; render(); return 1; })()" > /dev/null
+sleep 2
+look c0
+grep -q 'من Claude' c0.xml || fail "the reminder is not marked «من Claude»"
+adb shell input keyevent KEYCODE_HOME
+sleep $(( SEC + 8 ))
+T=$(top)
+echo "on top: $T"
+echo "$T" | grep -q 'AlarmActivity' || { look c1x; fail "the reminder's window did not come up"; }
+look c1
+grep -q 'اتصل بأبي وسلّم عليه' c1.xml || fail "the window does not show its text"
+grep -q 'البرّ باب من أبواب الجنة' c1.xml || fail "the window does not show the inspiring word"
+B=$(python3 -c "
+import re
+x=open('c1.xml',encoding='utf-8').read()
+m=re.search(r'text=\"قرأت النص\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
+print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2))")
+[ -n "$B" ] || fail "no «قرأت النص» on the window"
+adb shell input tap $B
+sleep 5
+DONE=$(page "S.reminders.find((x) => x.id === 'cc1').done")
+echo "page: Claude's reminder done: $DONE"
+[ "$DONE" = "true" ] || fail "«قرأت النص» did not tick it"
+echo "--- Firebase: $(adb logcat -d | grep -E 'WaiClaude|FirebaseApp|FirebaseMessaging' | tail -5)"
+if adb logcat -d -b crash | grep -q 'app.mohanndj.alwaei'; then adb logcat -d -b crash | tail -30; fail "the app crashed"; fi
+echo "claude check passed"

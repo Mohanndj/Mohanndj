@@ -25,7 +25,7 @@ public final class ClaudeMsg extends FirebaseMessagingService {
         try {
             FirebaseMessaging fm = FirebaseMessaging.getInstance();
             if (!old.isEmpty() && !old.equals(code)) fm.unsubscribeFromTopic(TOPIC + old);
-            if (!code.isEmpty()) fm.subscribeToTopic(TOPIC + code);
+            if (!code.isEmpty()) fm.subscribeToTopic(TOPIC + code).addOnCompleteListener(t -> android.util.Log.i("WaiClaude", "listen " + (t.isSuccessful() ? "ok" : "failed " + t.getException())));
         } catch (Exception ignored) {
         }
         Store.setClaudeCode(c, code);
