@@ -612,6 +612,7 @@ function ccHTML() {
     <h2>🤝 Claude مديرك</h2>
     ${c && !remUi.ccEdit ? `<p class="note-text">مربوط ✓ ما يضعه لك Claude من تذكيرات يصل إلى «التذكيرات» ويرنّ في وقته.</p>
       ${app ? '' : '<p class="note-text">تصلك التذكيرات في تطبيق أندرويد وحده.</p>'}
+      ${ccdHTML()}
       <div class="btn-row"><button type="button" class="ghost" data-action="cc-edit">غيّر الرمز</button><button type="button" class="ghost${remUi.ccDel ? ' danger' : ''}" data-action="cc-del">${remUi.ccDel ? 'متأكد؟' : 'افصله'}</button></div>`
     : `<p class="note-text">الصق هنا الرمز الذي أعطاك إياه Claude، مرة واحدة.</p>
       <div class="btn-row" style="flex-wrap:nowrap"><input type="text" id="ccIn" data-novoice dir="ltr" autocomplete="off" aria-label="الرمز" style="flex:1;min-width:0"><button type="button" class="primary" data-action="cc-save">احفظه</button></div>`}
@@ -651,6 +652,7 @@ document.addEventListener('click', (e) => {
   if (action === 'cc-del') {
     if (!remUi.ccDel) { remUi.ccDel = true; render(); setTimeout(() => { if (remUi.ccDel) { remUi.ccDel = false; render(); } }, 4000); return; }
     remUi.ccDel = false;
+    if (ccdOn()) ccdOff(); // (v321) what was sent under this code goes with it
     try { localStorage.removeItem(CC_KEY); } catch {}
     ccListen(); render(); toast('فُصل: لا يصلك شيء من Claude.');
     return;
@@ -658,9 +660,168 @@ document.addEventListener('click', (e) => {
   if (action === 'cc-save') {
     const c = (($('ccIn') || {}).value || '').replace(/\s+/g, '');
     if (!ccOk(c)) { toast('الرمز لا يصح. الصقه كما أعطاك إياه Claude.'); return; }
+    if (ccdOn() && c !== ccCode()) ccdOff(); // (v321) what was sent under the old code goes; he turns it on again
     try { localStorage.setItem(CC_KEY, c); } catch {}
     remUi.ccEdit = false;
     ccListen(); render(); toast('رُبط ✓ ما يضعه لك Claude يصلك الآن.');
   }
 });
 setTimeout(() => { if (typeof S !== 'undefined') ccListen(); }, 2500);
+
+// ——— «أطلِع Claude على بياناتي» (v321; his request, 29 Dec 2026, by voice: «أنا أقول لك مثلا أنجزت اليوم كذا كذا،
+// وتسجل أنت… في التطبيق» «إلا الكتب طبعا والمقالات» «لكن لا أريد بخطوات طويلة», and his «يلا ابنه وانشر» after the
+// picture). With the switch on, this phone sends Claude what the sync file holds (never «مؤلفاتي», never its lock's key),
+// locked here with the code of «Claude مديرك» before it leaves (AES-GCM, key from the code by PBKDF2), into Claude's box;
+// Claude reads it with the service key. What Claude records comes back as locked requests that the app applies itself
+// (the same `toggle` as a tap; an item through its collection's normalizer), then deletes, and tells him in a line.
+// The switch is this phone's alone (not synced). Turning it off stops sending and deletes what was sent.
+const CCD_KEY = 'mahami-ccdata';
+const ccdOn = () => { try { return localStorage.getItem(CCD_KEY) === '1' && ccOk(ccCode()); } catch { return false; } };
+const ccdMeta = () => { try { return JSON.parse(localStorage.getItem(`${CCD_KEY}-m`)) || {}; } catch { return {}; } };
+const ccdMetaSet = (m) => { try { localStorage.setItem(`${CCD_KEY}-m`, JSON.stringify(m)); } catch {} };
+const CCD_CHUNK = 700000; // bytes in one Firestore document (its cap is 1 MiB)
+let ccdKeyMemo = null, ccdTimer = 0, ccdBusy = false;
+async function ccdKey() {
+  const c = ccCode();
+  if (ccdKeyMemo && ccdKeyMemo.c === c) return ccdKeyMemo.k;
+  const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(c), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: new TextEncoder().encode('alwaei-claude-data'), iterations: 150000, hash: 'SHA-256' },
+    raw, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  ccdKeyMemo = { c, k };
+  return k;
+}
+const ccdPipe = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+async function ccdLock(obj) {
+  const zip = await ccdPipe(new TextEncoder().encode(JSON.stringify(obj)), new CompressionStream('gzip'));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await ccdKey(), zip));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12);
+  return out;
+}
+async function ccdOpen(bytes) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, await ccdKey(), bytes.slice(12));
+  return JSON.parse(new TextDecoder().decode(await ccdPipe(pt, new DecompressionStream('gzip'))));
+}
+const ccdB64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const ccdUn64 = (b) => Uint8Array.from(atob(b), (ch) => ch.charCodeAt(0));
+const ccdUrl = (p) => `${CC_BOX}${ccCode()}/${p}`;
+// what Claude sees: the sync file's content without «مؤلفاتي»'s lock key
+function ccdData() {
+  const d = Sync.snapshot();
+  if (d.settings) delete d.settings.wrKey;
+  delete d.at;
+  return d;
+}
+async function ccdHash(s) {
+  return ccdB64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
+}
+async function ccdSend(force) {
+  if (!ccdOn() || ccdBusy || SAY || !navigator.onLine) return;
+  ccdBusy = true;
+  try {
+    const d = ccdData(), json = JSON.stringify(d), h = await ccdHash(json), m = ccdMeta();
+    if (!force && m.h === h && m.code === ccCode()) return;
+    const bytes = await ccdLock({ ...d, at: Date.now() });
+    const n = Math.max(1, Math.ceil(bytes.length / CCD_CHUNK)), at = Date.now();
+    for (let i = 0; i < n; i++) {
+      const res = await fetch(ccdUrl(`d/${i}`), { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { b: { bytesValue: ccdB64(bytes.subarray(i * CCD_CHUNK, (i + 1) * CCD_CHUNK)) } } }) });
+      if (!res.ok) throw new Error(res.status);
+    }
+    const res = await fetch(ccdUrl('d/m'), { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { n: { integerValue: String(n) }, at: { integerValue: String(at) } } }) });
+    if (!res.ok) throw new Error(res.status);
+    for (let i = n; i < (m.n || 0); i++) fetch(ccdUrl(`d/${i}`), { method: 'DELETE' }).catch(() => {});
+    ccdMetaSet({ h, n, at, code: ccCode() });
+    const el = document.getElementById('ccdWhen');
+    if (el) el.textContent = ccdWhenText();
+  } catch { /* tried again at the next change or opening */ } finally { ccdBusy = false; }
+}
+function ccdSoon() {
+  if (!ccdOn()) return;
+  clearTimeout(ccdTimer);
+  ccdTimer = setTimeout(() => ccdSend(), 15000);
+}
+function ccdWhenText() {
+  const at = ccdMeta().at;
+  if (!at) return 'لم يُرسل بعد.';
+  const min = Math.floor((Date.now() - at) / 60000);
+  return `آخر إرسال: ${min < 1 ? 'الآن' : min < 60 ? `قبل ${min} د` : `${dueLabel(iso(new Date(at)))} ${new Date(at).toTimeString().slice(0, 5)}`} ✓`;
+}
+// what Claude recorded: requests in order, each applied once then deleted
+function ccdApplyOp(o) {
+  if (!o || typeof o !== 'object') return false;
+  if (o.op === 'done') {
+    const t = getTask(o.id), d = o.day || today();
+    if (!t || t.bookId || doneOn(t, d)) return false;
+    toggle(o.id, d, true);
+    return true;
+  }
+  const list = typeof o.c === 'string' && Sync.collections.includes(o.c) ? S[o.c] : null;
+  if (!list) return false;
+  if (o.op === 'put' && o.item && typeof o.item === 'object') {
+    const norm = Sync.normOf(o.c), item = norm ? norm({ ...o.item }) : { ...o.item };
+    if (!item.id) item.id = uid();
+    const i = list.findIndex((x) => x.id === item.id);
+    if (i >= 0) list[i] = item; else list.push(item);
+    return true;
+  }
+  if (o.op === 'del' && o.id) {
+    const i = list.findIndex((x) => x.id === o.id);
+    if (i < 0) return false;
+    list.splice(i, 1);
+    return true;
+  }
+  return false;
+}
+let ccdPulling = false;
+async function ccdPull() {
+  if (!ccdOn() || ccdPulling || SAY || !navigator.onLine || typeof S === 'undefined') return;
+  ccdPulling = true;
+  try {
+    const res = await fetch(`${ccdUrl('q')}?pageSize=100`);
+    if (!res.ok) return;
+    const docs = ((await res.json()).documents || []).sort((a, b) => (a.name < b.name ? -1 : 1));
+    const said = [];
+    let changed = false;
+    for (const doc of docs) {
+      let req = null;
+      try { req = await ccdOpen(ccdUn64(((doc.fields || {}).b || {}).bytesValue || '')); } catch { req = null; }
+      if (req) {
+        for (const o of req.ops || []) if (ccdApplyOp(o)) changed = true;
+        if (req.say) said.push(String(req.say));
+      }
+      await fetch(`https://firestore.googleapis.com/v1/${doc.name}`, { method: 'DELETE' }).catch(() => {});
+    }
+    if (changed) { save(); render(); }
+    if (said.length) toast(`سجّل Claude: ${said.join(' | ')}`);
+  } catch { /* again at the next opening */ } finally { ccdPulling = false; }
+}
+async function ccdOff() {
+  const m = ccdMeta();
+  try { localStorage.removeItem(CCD_KEY); } catch {}
+  ccdMetaSet({});
+  const del = (p) => fetch(ccdUrl(p), { method: 'DELETE' }).catch(() => {});
+  for (let i = 0; i < Math.max(m.n || 0, 1); i++) await del(`d/${i}`);
+  await del('d/m');
+}
+function ccdHTML() {
+  const on = ccdOn();
+  return `<label class="switch"><input type="checkbox" id="ccdOn"${on ? ' checked' : ''}><span><b>أطلِع Claude على بياناتي</b><br><small class="muted">مقفلة برمزك، عدا «مؤلفاتي». يقرؤها Claude ويسجّل فيها ما تطلبه منه.</small></span></label>
+    ${on ? `<p class="note-text" id="ccdWhen">${ccdWhenText()}</p>` : ''}`;
+}
+document.addEventListener('change', async (e) => {
+  if (!e.target || e.target.id !== 'ccdOn') return;
+  if (e.target.checked) {
+    try { localStorage.setItem(CCD_KEY, '1'); } catch {}
+    render();
+    toast('شُغّل: يصل Claude ما في تطبيقك، عدا «مؤلفاتي».');
+    await ccdSend(true); ccdPull();
+  } else {
+    await ccdOff(); render();
+    toast('أُطفئ: لا يُرسل شيء، ومُحي ما أُرسل.');
+  }
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(ccdPull, 800); });
+window.addEventListener('online', () => { ccdSoon(); ccdPull(); });
+setTimeout(() => { if (typeof S !== 'undefined') { ccdPull(); ccdSend(); } }, 4000);

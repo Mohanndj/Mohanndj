@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 320;
+const APP_VERSION = 321;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -272,6 +272,7 @@ function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch { toast('تعذّر الحفظ. قد تكون مساحة التخزين ممتلئة.'); }
   if (typeof Sync !== 'undefined') Sync.schedule();
+  if (typeof ccdSoon === 'function') ccdSoon(); // (v321) «أطلِع Claude على بياناتي»
   if (typeof pinSoon === 'function') pinSoon();
   if (WaiBridge) WaiBridge.alarmsSoon(); // the Android app's alarms (native.js)
 }

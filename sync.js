@@ -179,10 +179,13 @@ const Sync = (() => {
     return out;
   }
 
+  // each collection's normalizer (also for Claude's changes, «أطلِع Claude على بياناتي», reminders.js)
+  const normMap = () => ({ tasks: normalize, projects: normalizeProject, memos: normalizeMemo, books: normalizeBook, benefits: normalizeBenefit, inspire: normalizeInspire, archive: normalizeArchive, ideas: normalizeIdea, journal: normalizeJournal, jtemplates: normalizeJTemplate, hifz: normalizeHifz, hplans: normalizeHPlan, finPlans: normalizeFinPlan, finDebts: normalizeDebt, finRights: normalizeRight, finProjects: normalizeFinProject, finTx: normalizeTx, cvs: normalizeCV, meals: normalizeMeal, mealDone: normalizeMealDone, shop: normalizeShop, lists: normalizeList, fines: normalizeFine, reports: normalizeReport, subs: normalizeSub, later: normalizeLater, weeks: normalizeWeek, people: normalizePerson, decisions: normalizeDecision, quits: normalizeQuit, reminders: normalizeReminder, study: normalizeScience, kunnasha: normalizeKun, wrIdeas: normalizeWrIdea, roles: normalizeRole, kgoals: normalizeKGoal });
+
   function apply(data) {
     applying = true;
     try {
-      const norm = { tasks: normalize, projects: normalizeProject, memos: normalizeMemo, books: normalizeBook, benefits: normalizeBenefit, inspire: normalizeInspire, archive: normalizeArchive, ideas: normalizeIdea, journal: normalizeJournal, jtemplates: normalizeJTemplate, hifz: normalizeHifz, hplans: normalizeHPlan, finPlans: normalizeFinPlan, finDebts: normalizeDebt, finRights: normalizeRight, finProjects: normalizeFinProject, finTx: normalizeTx, cvs: normalizeCV, meals: normalizeMeal, mealDone: normalizeMealDone, shop: normalizeShop, lists: normalizeList, fines: normalizeFine, reports: normalizeReport, subs: normalizeSub, later: normalizeLater, weeks: normalizeWeek, people: normalizePerson, decisions: normalizeDecision, quits: normalizeQuit, reminders: normalizeReminder, study: normalizeScience, kunnasha: normalizeKun, wrIdeas: normalizeWrIdea, roles: normalizeRole, kgoals: normalizeKGoal };
+      const norm = normMap();
       for (const c of COLLECTIONS) {
         const list = (data[c] || []).map((x) => (norm[c] ? norm[c](x) : x));
         if (c === 'inspire') S.inspire = [...S.inspire.filter((x) => x.type === 'image'), ...list];
@@ -396,6 +399,8 @@ const Sync = (() => {
     api: (path, opts) => gh(path, opts), gist: () => cfg.gistId, file: FILE, linked: () => !!(cfg.token && cfg.gistId), synced: () => !!cfg.lastSync,
     inCloud: (k) => !!(cfg.base && cfg.base.settings && k in S.settings && same(cfg.base.settings[k], S.settings[k])), // (a setting as last written to the cloud)
     start: () => { if (cfg.token) setTimeout(syncNow, 1200); },
+    // (v321) what the sync file holds, and each collection's normalizer: for «أطلِع Claude على بياناتي» (reminders.js)
+    snapshot: () => snapshot(), normOf: (c) => normMap()[c], collections: COLLECTIONS,
     _merge: merge, // exposed for tests
   };
 })();
