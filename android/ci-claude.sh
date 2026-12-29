@@ -106,9 +106,9 @@ grep -q 'البرّ باب من أبواب الجنة' c1.xml || fail "the windo
 tapOn() { python3 -c "
 import re,sys
 x=open(sys.argv[1]+'.xml',encoding='utf-8').read()
-m=re.search(r'text=\"'+re.escape(sys.argv[2])+r'\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
+m=re.search(r'text=\"[^\"]*'+re.escape(sys.argv[2])+r'\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
 print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2))" "$1" "$2"; }
-M=$(tapOn c1 '🎙 علّق لـClaude')
+M=$(tapOn c1 'علّق لـClaude')
 [ -n "$M" ] || fail "no «🎙 علّق لـClaude» on the window"
 adb shell input tap $M
 sleep 4
