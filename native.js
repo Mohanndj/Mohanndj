@@ -199,6 +199,7 @@ const WaiBridge = (() => {
     } else if (m.type === 'timer') applyTimerAction(m.action, m.ts || Date.now());
     else if (m.type === 'widget') widgetDone(m.id, m.day);
     else if (m.type === 'claude-rem') { if (ccTake(m.r) && live) { save(); render(); } }
+    else if (m.type === 'say-rem') { if (sayTake(m.r) && live) { save(); render(); } }
   }
 
   // dictation with the phone's own speech recognition, in the browser's shape (voice.js is unchanged)

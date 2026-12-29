@@ -2301,7 +2301,7 @@ function wrTmShow() {
   clearInterval(wrTmI);
   if (wrTmS && wrTmS.end) wrTmI = setInterval(wrTmShow, 1000);
 }
-setTimeout(() => { if (typeof S !== 'undefined') wrTmShow(); }, 1500); // (one that ended while the app was closed is counted)
+setTimeout(() => { if (typeof S !== 'undefined' && !(typeof SAY !== 'undefined' && SAY)) wrTmShow(); }, 1500); // (one that ended while the app was closed is counted)
 
 // ---------- a Word file: the book's title, each chapter from a new page, its headings, and footnotes at the foot ----------
 function wrDocx(b, pages) {
@@ -3583,6 +3583,7 @@ const WrCloud = (() => {
     if (more) soon(1000);
   }
   function soon(ms) {
+    if (typeof SAY !== 'undefined' && SAY) return;
     clearTimeout(timer);
     if (!linked()) return;
     timer = setTimeout(push, ms);

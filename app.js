@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 319;
+const APP_VERSION = 320;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -259,12 +259,15 @@ function load() {
 }
 
 const S = load();
+// «قل لـClaude» (v320): the app's hidden page that reads what he said; the page itself is not drawn
+const SAY = new URLSearchParams(location.search).get('say') === '1';
 const ui = {
   tab: 'today', project: '', filter: 'active', projFilter: 'active', q: '', sort: 'smart', cat: '',
   calMonth: today().slice(0, 7), calSel: today(), calH: '', smart: '', timerEnded: null,
 };
 
 function save() {
+  if (SAY) return; // the hidden page of «قل لـClaude» (v320) reads the data, never writes it
   khMemo.clear(); // the plan's sums are on the data (plan.js)
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch { toast('تعذّر الحفظ. قد تكون مساحة التخزين ممتلئة.'); }
@@ -3113,6 +3116,7 @@ $('hzStudy').addEventListener('close', () => { if (hzs) { hzs = null; render(); 
 
 // ---------- boot ----------
 (function boot() {
+  if (SAY) { window.waiSay = (t) => JSON.stringify(sayParse(t)); return; }
   const params = new URLSearchParams(location.search);
   const hash = location.hash.slice(1);
   // opened from a shortcut or a notification: that page; otherwise where the user left off

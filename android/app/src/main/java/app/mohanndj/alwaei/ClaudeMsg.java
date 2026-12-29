@@ -53,30 +53,37 @@ public final class ClaudeMsg extends FirebaseMessagingService {
             JSONObject r = new JSONObject(d.get("r") == null ? "{}" : d.get("r"));
             if (r.optString("id").isEmpty() || r.optString("text").isEmpty()) return;
             JSONArray al = new JSONArray(d.get("alarms") == null ? "[]" : d.get("alarms"));
-            JSONObject cfg = Store.alarms(c);
-            JSONArray list = cfg.optJSONArray("list");
-            if (list == null) list = new JSONArray();
-            long now = System.currentTimeMillis();
-            int added = 0;
-            for (int i = 0; i < al.length(); i++) {
-                JSONObject a = al.optJSONObject(i);
-                if (a == null || a.optString("key").isEmpty() || a.optLong("at") < now - 60_000 || Alarms.find(list, a.optString("key")) != null) continue;
-                a.put("cc", true);
-                // Claude's reminders show their text at once, not behind the secret number (his choice, v318)
-                list.put(a);
-                added++;
-            }
-            if (added > 0) {
-                cfg.put("list", list);
-                Store.setAlarms(c, cfg);
-                Alarms.schedule(c);
-            } else if (al.length() == 0) {
+            // Claude's reminders show their text at once, not behind the secret number (his choice, v318)
+            int added = addAlarms(c, al, true);
+            if (added == 0 && al.length() == 0) {
                 // no hour: it shows now, as a notification (and in «التذكيرات»)
                 Notifs.post(c, new JSONObject().put("title", "من Claude").put("body", r.optString("text")).put("tag", "claude-" + r.optString("id")));
             }
             android.util.Log.i("WaiClaude", "took " + r.optString("id") + " alarms " + added);
-            MainActivity.deliver(c, new JSONObject().put("type", "claude-rem").put("r", r).put("ts", now));
+            MainActivity.deliver(c, new JSONObject().put("type", "claude-rem").put("r", r).put("ts", System.currentTimeMillis()));
         } catch (Exception ignored) {
         }
+    }
+
+    /** Alarms in the page's own keys, set in the phone's alarm clock now (each once); «cc»: Claude's (v318). */
+    static int addAlarms(android.content.Context c, JSONArray al, boolean cc) throws org.json.JSONException {
+        JSONObject cfg = Store.alarms(c);
+        JSONArray list = cfg.optJSONArray("list");
+        if (list == null) list = new JSONArray();
+        long now = System.currentTimeMillis();
+        int added = 0;
+        for (int i = 0; i < al.length(); i++) {
+            JSONObject a = al.optJSONObject(i);
+            if (a == null || a.optString("key").isEmpty() || a.optLong("at") < now - 60_000 || Alarms.find(list, a.optString("key")) != null) continue;
+            if (cc) a.put("cc", true);
+            list.put(a);
+            added++;
+        }
+        if (added > 0) {
+            cfg.put("list", list);
+            Store.setAlarms(c, cfg);
+            Alarms.schedule(c);
+        }
+        return added;
     }
 }

@@ -106,6 +106,24 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
         </receiver>
 
+        <!-- v320: the widget «قل لـClaude» on the home screen, and its window -->
+        <receiver
+            android:name=".SayWidget"
+            android:exported="true"
+            android:label="@string/say_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_say_info" />
+        </receiver>
+        <activity
+            android:name=".SayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/BenPickTheme" />
+
         <!-- v176: the widget «فوائد الكتب» on the home screen, its rows, and its «اختر كتاباً» -->
         <receiver
             android:name=".BenWidget"

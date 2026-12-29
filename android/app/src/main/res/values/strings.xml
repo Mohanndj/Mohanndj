@@ -23,4 +23,8 @@
     <string name="bens_close">إغلاق</string>
     <string name="bens_done">مررت على كل فوائده</string>
     <string name="bens_again">من جديد</string>
+    <!-- the widget «قل لـClaude» (v320) -->
+    <string name="say_name">قل لـClaude</string>
+    <string name="say_line">«ذكّرني…» فيُضبط في «الوعي الشخصي»</string>
+    <string name="say_desc">قل ما تريد أن تُذكَّر به، فيرنّ في وقته</string>
 </resources>

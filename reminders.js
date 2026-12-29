@@ -535,7 +535,7 @@ document.addEventListener('submit', (e) => {
   remEdFocus(document.querySelector('[data-rem-form]'));
 });
 // opening the app, or coming back to it
-setTimeout(() => remindPopup(), 1500);
+setTimeout(() => { if (!(typeof SAY !== 'undefined' && SAY)) remindPopup(); }, 1500);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => remindPopup(), 600); });
 
 Object.assign(LibraryViews, { reminders: viewReminders });
@@ -570,6 +570,33 @@ const ccOk = (c) => /^[A-Za-z0-9_-]{16,64}$/.test(c);
 function ccTake(r) {
   if (!r || !r.id || !r.text || S.reminders.some((x) => x.id === r.id)) return false;
   S.reminders.push(normalizeReminder({ ...r, by: 'claude' }));
+  return true;
+}
+// v320, «قل لـClaude» on the home screen (his choice «أ: نعم، ابنه وانشره» after the picture): his words, said in its
+// window, read here as the quick add reads them (a hidden page of the app, ?say=1, data untouched): the reminder, a line
+// of when it rings, and its alarms in the page's own keys; the app sets them, and the reminder comes back by sayTake
+function sayParse(text) {
+  const raw = String(text || '').trim(), p = SmartParse.parse(raw), t0 = today(), now = Date.now();
+  const words = (p.title || raw).trim();
+  if (!words) return null;
+  const all = p.days && p.days.length === 7;
+  const rep = p.kind === 'repeat' && p.days && p.days.length ? normalizeRemRep({ u: all ? 'd' : 'w', n: 1, days: all ? [] : p.days, until: p.until || '' }) : null;
+  const pr = p.prayer ? remPrNorm({ names: [p.prayer.name], off: p.prayer.offset }) : null;
+  const timed = !!(p.time || pr);
+  let r = normalizeReminder({ text: words, due: timed ? (rep ? p.start || t0 : p.due || t0) : '', times: p.time ? [p.time] : [], rep: timed ? rep : null, pr });
+  let slots = timed ? remSlots(r, now + 1000) : [];
+  // the hour already passed today: tomorrow (as the quick add does)
+  if (timed && !slots.length && !rep && r.due === t0) { r.due = addDays(t0, 1); slots = remSlots(r, now + 1000); }
+  const lock = !!remPinHash();
+  const alarms = slots.map((x) => ({ key: x.key, id: remSlotId(r, x.tm), at: x.at, title: digitsOut(remNoteTitle(r, x.tm)), body: digitsOut(lock ? REM_LOCKED : r.text), ...(lock ? { lock: true, full: digitsOut(r.text) } : {}) }));
+  const nx = slots[0];
+  const when = !timed ? 'يُضاف إلى «التذكيرات» بلا منبه' : nx ? `يرنّ: ${dueLabel(nx.d)}${pr && !rep ? ' ' + remPrText(pr) : ''} (${fmtMin(minutesOf(nx.tm))})${rep ? ' | ' + remRepText(r) : ''}` : pr && !prayerTimes(t0) ? 'أوقات الصلاة غير مضبوطة: اضبط مدينتك في «الإعدادات» أولاً' : 'لم أجد له وقتاً قادماً';
+  return { r, alarms, when: digitsOut(when), text: digitsOut(r.text) };
+}
+// the reminder he said, from the app (a pending event «say-rem»): once
+function sayTake(r) {
+  if (!r || !r.id || !r.text || S.reminders.some((x) => x.id === r.id)) return false;
+  S.reminders.push(normalizeReminder({ ...r, by: '' }));
   return true;
 }
 // the Android app listens to this code (a new app, or the code changed)

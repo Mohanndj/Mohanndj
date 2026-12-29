@@ -313,6 +313,14 @@ public class MainActivity extends Activity {
                             + "tab:typeof ui==='undefined'?null:ui.tab,bridge:typeof WaiBridge==='undefined'?null:!!WaiBridge})}"
                             + "catch(e){return 'error '+e}})()",
                     r -> Log.i(TAG, "page " + r)), 6000);
+            // the site's version the app runs now: «قل لـClaude» (v320) reads with the app's page only once it is 320 or newer
+            view.postDelayed(() -> view.evaluateJavascript("typeof APP_VERSION==='number'?APP_VERSION:0", r -> {
+                try {
+                    int v = Integer.parseInt(r.trim());
+                    if (v > 0) getSharedPreferences("say", MODE_PRIVATE).edit().putInt("v", v).apply();
+                } catch (Exception ignored) {
+                }
+            }), 3000);
         }
 
         // the first opening needs the internet (after it, the saved copy opens without it)

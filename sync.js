@@ -256,6 +256,7 @@ const Sync = (() => {
   }
 
   async function syncNow(pre) {
+    if (typeof SAY !== 'undefined' && SAY) return false; // the hidden page of «قل لـClaude» (v320) never syncs
     if (!cfg.token || !cfg.gistId || busy) return false;
     if (!navigator.onLine) { lastError = 'offline'; refreshStatus(); return false; }
     busy = true;
@@ -287,6 +288,7 @@ const Sync = (() => {
 
   // called after every local save
   function schedule() {
+    if (typeof SAY !== 'undefined' && SAY) return;
     if (applying || !cfg.token || !cfg.gistId || cfg.auto === false) return;
     clearTimeout(timer);
     timer = setTimeout(syncNow, 4000);

@@ -230,4 +230,41 @@ done
 echo "bens: pressed a benefit: $O"
 case "$O" in *benefit:f2\|benefits\|العادات\ والعبادات*) ;; *) fail "bens: pressing a benefit did not open it in the app ($O)" ;; esac
 echo "bens widget check passed"
+# v320: the widget «قل لـClaude»: placed, pressed, its window opens over the home screen; words written there (the
+# emulator does not dictate Arabic), read by the app's hidden page, «اضبطه»: the reminder reaches «التذكيرات»
+adb shell pm grant app.mohanndj.alwaei android.permission.RECORD_AUDIO
+adb shell am start -S -W -n app.mohanndj.alwaei.host/.HostActivity --es provider SayWidget > /dev/null
+sleep 4
+adb shell am broadcast -n app.mohanndj.alwaei/.SayWidget -a app.mohanndj.alwaei.SAY_DRAW > /dev/null
+sleep 3
+look s1
+grep -q 'قل لـClaude' s1.xml || fail "say: the widget is not shown"
+tapdesc s1 'قل لـClaude'
+sleep 10
+look s2
+grep -q 'اضبطه' s2.xml && grep -q 'أعد' s2.xml || fail "say: its window did not open"
+B=$(python3 -c "
+import re
+x=open('s2.xml',encoding='utf-8').read()
+m=re.search(r'class=\"android.widget.EditText\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
+print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2))")
+[ -n "$B" ] || fail "say: no box for the words"
+adb shell input tap $B
+sleep 1
+adb shell input text "Test-say"
+sleep 4
+look s3
+grep -q 'بلا منبه' s3.xml || fail "say: the page did not read the words"
+tapdesc s3 'اضبطه'
+sleep 5
+adb logcat -d -s WaiSay:* | tail -2
+O=""
+for i in 1 2 3 4 5; do
+  O=$(page "S.reminders.filter((r) => r.text === 'Test-say').length + '|' + (S.reminders.find((r) => r.text === 'Test-say') || {}).by")
+  case "$O" in 1\|*) break ;; esac
+  sleep 3
+done
+echo "say: the reminder in the app: $O"
+case "$O" in "1|") ;; *) fail "say: the reminder did not reach «التذكيرات» ($O)" ;; esac
+echo "say widget check passed"
 echo "widget check passed"
