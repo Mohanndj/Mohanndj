@@ -264,10 +264,10 @@ sleep 6
 O=""
 for i in 1 2 3 4 5; do
   O=$(page "S.reminders.filter((r) => r.text === 'Test-say').length + '|' + (S.reminders.find((r) => r.text === 'Test-say') || {}).by")
-  case "$O" in 1\|*) break ;; esac
+  case "$O" in 1\|*|\"1\|*) break ;; esac
   sleep 3
 done
 echo "say: the reminder in the app: $O"
-case "$O" in "1|") ;; *) fail "say: the reminder did not reach «التذكيرات» ($O)" ;; esac
+case "$O" in "1|"|"\"1|\"") ;; *) fail "say: the reminder did not reach «التذكيرات» ($O)" ;; esac
 echo "say widget check passed"
 echo "widget check passed"
