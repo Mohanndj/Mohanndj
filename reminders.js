@@ -757,6 +757,12 @@ function ccdApplyOp(o) {
     toggle(o.id, d, true);
     return true;
   }
+  if (o.op === 'set') {
+    // Claude may change a synced setting (e.g. readingGoal), never the writing key
+    if (typeof o.k !== 'string' || !/^[A-Za-z0-9_]+$/.test(o.k) || o.k === 'wrKey' || !('v' in o)) return false;
+    if (o.v === null) delete S.settings[o.k]; else S.settings[o.k] = o.v;
+    return true;
+  }
   const list = typeof o.c === 'string' && Sync.collections.includes(o.c) ? S[o.c] : null;
   if (!list) return false;
   if (o.op === 'put' && o.item && typeof o.item === 'object') {
