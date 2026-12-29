@@ -85,8 +85,9 @@ if [ "$NEW" = "true" ]; then
   echo "$GOT" | grep -q 'ccx' && fail "a message with another code was taken"
   page "(() => { ui.tab = 'reminders'; render(); return 1; })()" > /dev/null
   sleep 2
-  look c0
-  grep -q 'من Claude' c0.xml || fail "the reminder is not marked «من Claude»"
+  MK=$(page "[...document.querySelectorAll('.rem-by')].map((e) => e.textContent).join('|')")
+  echo "page marks: $MK"
+  echo "$MK" | grep -q 'من Claude' || fail "the reminder is not marked «من Claude»"
 fi
 echo "the phone's alarms of the app: $(adb shell dumpsys alarm | grep -c 'app.mohanndj.alwaei')"
 echo "--- $(adb logcat -d | grep -E 'WaiClaude' | tail -5)"
