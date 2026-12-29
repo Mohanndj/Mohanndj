@@ -18,6 +18,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.text.Editable;
@@ -62,7 +63,9 @@ public class AlarmActivity extends Activity {
     private String said = "", hearing = "";
     private EditText ccWords;
     private TextView ccState;
-    private Button ccSend, ccAgain;
+    private Button ccSend, ccAgain, ccHold;
+    // his ask «أريد التسجيل بالضغط المستمر فقط»: it listens only while the 🎙 button is held
+    private boolean holding;
 
     // answered elsewhere (on the notification, the watch, or in the page): this screen goes too
     private final Runnable watch = new Runnable() {
@@ -297,8 +300,18 @@ public class AlarmActivity extends Activity {
                 said = "";
                 hearing = "";
                 ccWords.setText("");
-                commentStart();
+                ccState.setText("اضغط مطوّلاً على 🎙 وتكلّم، وارفع إصبعك حين تنتهي.");
             });
+            ccHold = button("🎙 اضغط مطوّلاً وتكلّم", true, null);
+            ccHold.setOnTouchListener((v, e) -> {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) holdStart();
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) holdEnd();
+                return true;
+            });
+            LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) dp(64));
+            hp.topMargin = (int) dp(10);
+            box.addView(ccHold, hp);
             crow.addView(ccSend, buttonParams(true));
             crow.addView(ccAgain, buttonParams(false));
             LinearLayout.LayoutParams crp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -320,13 +333,36 @@ public class AlarmActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
             return;
         }
+        ccState.setText("اضغط مطوّلاً على 🎙 وتكلّم، وارفع إصبعك حين تنتهي.");
+    }
+
+    private void holdStart() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        holding = true;
+        ccHold.setText("🎙 أسمعك… ارفع إصبعك حين تنتهي");
         listen();
+    }
+
+    // released: what was heard so far comes in onResults, and nothing starts again
+    private void holdEnd() {
+        if (!holding) return;
+        holding = false;
+        ccHold.setText("🎙 اضغط مطوّلاً وتكلّم");
+        if (speech == null) return;
+        try {
+            speech.stopListening();
+        } catch (Exception e) {
+            stopped();
+        }
     }
 
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         if (req != REQ_MIC) return;
-        if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) listen();
+        if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) ccState.setText("اضغط مطوّلاً على 🎙 وتكلّم، وارفع إصبعك حين تنتهي.");
         else ccState.setText("لا ميكروفون: اكتب تعليقك ثم «أرسله».");
     }
 
@@ -341,7 +377,7 @@ public class AlarmActivity extends Activity {
         return r == null || r.isEmpty() ? "" : r.get(0);
     }
 
-    // one sentence at a time, again and again, until he stops (a silence) or presses a button; his words as heard
+    // while the button is held: one session (a long silence allowed); if the phone ends it while still held, again
     private void listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             ccState.setText("الإملاء لا يعمل في هذا الجوال: اكتب تعليقك ثم «أرسله».");
@@ -352,7 +388,7 @@ public class AlarmActivity extends Activity {
         if (speech == null) {
             speech = SpeechRecognizer.createSpeechRecognizer(this);
             speech.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle b) { ccState.setText("🎙 تكلّم الآن…"); }
+                @Override public void onReadyForSpeech(Bundle b) { if (holding) ccState.setText("🎙 تكلّم الآن…"); }
                 @Override public void onBeginningOfSpeech() { }
                 @Override public void onRmsChanged(float v) { }
                 @Override public void onBufferReceived(byte[] b) { }
@@ -366,13 +402,14 @@ public class AlarmActivity extends Activity {
                     hearing = "";
                     if (!t.isEmpty()) said = (said + " " + t).trim();
                     showWords();
-                    if (commenting && !t.isEmpty()) h.postDelayed(() -> { if (commenting) listen(); }, 250);
+                    if (holding) h.postDelayed(() -> { if (holding) listen(); }, 150);
                     else stopped();
                 }
                 @Override public void onError(int code) {
                     hearing = "";
                     showWords();
                     if (code == SpeechRecognizer.ERROR_NETWORK || code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) ccState.setText("الإملاء يحتاج الإنترنت: اكتب تعليقك ثم «أرسله».");
+                    else if (holding && (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) h.postDelayed(() -> { if (holding) listen(); }, 150);
                     else stopped();
                 }
                 @Override public void onEvent(int t, Bundle b) { }
@@ -383,6 +420,9 @@ public class AlarmActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 15000L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 15000L)
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 60000L)
                 .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
         try {
             speech.startListening(i);
@@ -420,6 +460,7 @@ public class AlarmActivity extends Activity {
         quiet();
         ccSend.setEnabled(false);
         ccAgain.setEnabled(false);
+        ccHold.setEnabled(false);
         ccState.setText("يُرسل…");
         String rid = extra.optString("id").replaceFirst("^rem:", "").replaceFirst("@.*$", "");
         String rt = extra.optString("body", "");
@@ -460,6 +501,7 @@ public class AlarmActivity extends Activity {
                     ccState.setText("لم يُرسل: تحقق من الإنترنت ثم «أرسله» مرة أخرى.");
                     ccSend.setEnabled(true);
                     ccAgain.setEnabled(true);
+                    ccHold.setEnabled(true);
                 }
             });
         }).start();
@@ -538,6 +580,7 @@ public class AlarmActivity extends Activity {
     // as its button on the notification: to AlarmReceiver (the page now if it is open, else when it opens)
     private void answer(String action) {
         commenting = false;
+        holding = false;
         quiet();
         h.removeCallbacks(watch);
         if (!tag.isEmpty()) sendBroadcast(Notifs.actionIntent(this, Notifs.ACT, tag, action, extra));
