@@ -177,6 +177,8 @@ final class Notifs {
                     .put("body", data.optString("full", body)).put("lock", data.optBoolean("lock")).put("silent", remSilent);
             // v313: the link its window opens (a reminder's, if it has one)
             if (!data.optString("url").isEmpty()) extra.put("url", data.optString("url"));
+            // «Claude مديرك»: the word that inspires him, under its text in its window
+            if (!data.optString("insp").isEmpty()) extra.put("insp", data.optString("insp"));
         } catch (Exception ignored) {
         }
         JSONArray acts = n.optJSONArray("actions");
@@ -207,6 +209,7 @@ final class Notifs {
         try {
             extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock")).put("silent", silent);
             if (!a.optString("url").isEmpty()) extra.put("url", a.optString("url"));
+            if (!a.optString("insp").isEmpty()) extra.put("insp", a.optString("insp"));
         } catch (Exception ignored) {
         }
         Notification.Builder b = base(c, channel, title, body).setCategory(Notification.CATEGORY_ALARM)

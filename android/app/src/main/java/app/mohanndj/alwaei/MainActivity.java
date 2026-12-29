@@ -657,6 +657,20 @@ public class MainActivity extends Activity {
             return versionName();
         }
 
+        // «Claude مديرك» (29 Dec 2026): the code pasted in the settings ("" stops it), and the one this phone listens to
+        @JavascriptInterface
+        public void claudeCode(String code) {
+            if (!allowed()) return;
+            String c = code == null ? "" : code.trim();
+            if (!c.isEmpty() && !c.matches("[A-Za-z0-9_-]{16,64}")) return;
+            ClaudeMsg.listen(MainActivity.this, c);
+        }
+
+        @JavascriptInterface
+        public String claudeCodeNow() {
+            return allowed() ? Store.claudeCode(MainActivity.this) : "";
+        }
+
         @JavascriptInterface
         public void saveFile(String name, String mime, String b64) {
             if (!allowed()) return;

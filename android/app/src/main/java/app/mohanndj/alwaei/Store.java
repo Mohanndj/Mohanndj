@@ -195,4 +195,13 @@ final class Store {
     static synchronized void setFlag(Context c, String name) {
         prefs(c).edit().putBoolean(name, true).apply();
     }
+
+    // «Claude مديرك» (29 Dec 2026): the code pasted in the settings; what Claude sends carries it
+    static synchronized String claudeCode(Context c) {
+        return prefs(c).getString("ccode", "");
+    }
+
+    static synchronized void setClaudeCode(Context c, String code) {
+        prefs(c).edit().putString("ccode", code == null ? "" : code).apply();
+    }
 }

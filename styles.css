@@ -1414,6 +1414,11 @@ input.has-mic, textarea.has-mic { padding-left: 50px; }
 .shop-name small { color: var(--muted); }
 /* a reminder's alarm (v119): its day and hour under its text, and their fields under the box it is written in */
 .shop-name .rem-when { display: block; font-size: .8rem; }
+.shop-name .rem-by { display: inline-block; margin-inline-end: 6px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: .72rem; font-weight: 700; vertical-align: middle; }
+.shop-name .rem-insp { display: block; margin-top: 4px; padding: 6px 10px; border-radius: 10px; background: #fef3c7; color: #78350f; font-size: .85rem; }
+.shop-list li.rem-wrap { flex-wrap: wrap; }
+.rem-cc-row { flex-basis: 100%; padding-inline-start: 40px; padding-bottom: 6px; }
+.rem-cc { padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--accent); font-size: .85rem; font-weight: 700; }
 .rem-add { flex-wrap: wrap; }
 .rem-time { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; font-size: .85rem; color: var(--muted); }
 .rem-time input { flex: 1 1 120px; min-width: 0; }

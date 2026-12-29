@@ -41,3 +41,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+// «Claude مديرك» (his request, 29 Dec 2026): what Claude sets for him reaches the app at once (Firebase Cloud Messaging)
+dependencies {
+    implementation 'com.google.firebase:firebase-messaging:24.1.0'
+}

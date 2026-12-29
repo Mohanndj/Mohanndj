@@ -9,7 +9,7 @@ const remUi = { armed: '' };
 function normalizeReminder(x) {
   const times = [...new Set((Array.isArray(x.times) && x.times.length ? x.times : x.time ? [x.time] : []).filter((t) => /^\d{2}:\d{2}$/.test(t)))].sort();
   return { id: x.id || uid(), text: String(x.text || ''), html: String(x.html || ''), done: !!x.done, doneAt: x.doneAt || '', created: x.created || Date.now(), updated: x.updated || Date.now(), due: x.due || '', time: times[0] || '', times, rep: normalizeRemRep(x.rep),
-    silent: !!x.silent, nobox: !!x.nobox, pr: remPrNorm(x.pr), url: remUrlOk(x.url) };
+    silent: !!x.silent, nobox: !!x.nobox, pr: remPrNorm(x.pr), url: remUrlOk(x.url), by: x.by === 'claude' ? 'claude' : '', insp: String(x.insp || '') };
 }
 // v313, his choice «أ: نعم، نفذه وانشره» after the picture: a link a reminder opens when tapped (he pastes it himself,
 // so it is in his data alone, never in the code); web links only
@@ -283,15 +283,19 @@ function remEdRead(ed) {
 }
 const remTextHTML = (x) => { const h = remShownHTML(x); if (h) { qxFontsFor(h); return `<span class="rem-rich q-rich${S.settings.digits === 'arab' ? ' q-ar' : ''}">${h}</span>`; } return esc(x.text); };
 function remEdFocus(root) { const el = root && root.querySelector('.rem-ed'); if (!el) return; qxUse(el); el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); }
+// «Claude مديرك» (his request, 29 Dec 2026): what Claude set for him is marked, with the word that inspires him
+const remByHTML = (x) => (x.by === 'claude' ? '<span class="rem-by">من Claude</span>' : '');
+const remInspHTML = (x) => (x.insp ? `<span class="rem-insp">✨ ${esc(x.insp)}</span>` : '');
 function remRow(x, withDelete) {
   const armed = remUi.armed === x.id;
   const head = x.nobox && !x.done
-    ? `<div class="shop-item rem-nobox"><span class="shop-box" aria-hidden="true">•</span><span class="shop-name">${remTextHTML(x)}${remWhenLine(x)}</span></div>`
+    ? `<div class="shop-item rem-nobox"><span class="shop-box" aria-hidden="true">•</span><span class="shop-name">${remByHTML(x)}${remTextHTML(x)}${remInspHTML(x)}${remWhenLine(x)}</span></div>`
     : `<button type="button" class="shop-item" data-action="rem-toggle" data-v="${x.id}" aria-pressed="${x.done}">
-      <span class="shop-box" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="shop-name">${remTextHTML(x)}${remWhenLine(x)}</span>
+      <span class="shop-box" aria-hidden="true">${x.done ? '✓' : ''}</span><span class="shop-name">${remByHTML(x)}${remTextHTML(x)}${remInspHTML(x)}${remWhenLine(x)}</span>
     </button>`;
   const go = x.url ? `<button type="button" class="rem-go" data-action="rem-go" data-v="${x.id}" aria-label="افتح الرابط">↗ افتح</button>` : '';
-  return `<li class="${x.done ? 'got' : ''}">${head}${go}${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}</li>`;
+  const cc = x.by === 'claude' && ccCode() ? `<div class="rem-cc-row"><button type="button" class="rem-cc" data-action="rem-cc" data-v="${x.id}">🎙 علّق لـClaude</button></div>` : '';
+  return `<li class="${x.done ? 'got' : ''}${cc ? ' rem-wrap' : ''}">${head}${go}${withDelete ? `<button type="button" class="fin-del rem-edit" data-action="rem-edit" data-v="${x.id}" aria-label="عدّل">✎</button>` : ''}${withDelete ? `<button type="button" class="fin-del${armed ? ' armed' : ''}" data-action="rem-del" data-v="${x.id}" aria-label="حذف">${armed ? 'متأكد؟' : '✕'}</button>` : ''}${cc}</li>`;
 }
 const remForm = () => `<form class="idea-quick shop-add rem-add" data-rem-form autocomplete="off">
     ${remEdHTML(null, 'تذكير جديد، مثل: أعد الكتاب لصاحبه')}
@@ -494,6 +498,7 @@ document.addEventListener('click', (e) => {
   const x = S.reminders.find((r) => r.id === v);
   if (!x) return;
   if (action === 'rem-edit') { openRemEdit(x); return; }
+  if (action === 'rem-cc') { openCcComment(x); return; }
   // its link, in its own app or the browser (the Android app: openExternal, native.js)
   if (action === 'rem-go') { if (x.url) window.open(x.url, '_blank', 'noopener'); return; }
   if (action === 'rem-toggle') {
@@ -550,3 +555,85 @@ document.addEventListener('change', (e) => {
   remPrAll(g);
 }, true);
 document.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('.rem-rep') && e.target.open) remRepShow(e.target.closest('[data-rem-form], #libForm') || e.target); }, true);
+
+// ——— «Claude مديرك» (his request, 29 Dec 2026, by voice: «أريد أن الذكاء الاصطناعي يكون لي مثل المدير الشخصي… ذكرني
+// الساعة 9 بكذا… واكتب لي فيها شيء يلهمني», «ترسل لي مباشرة», «وأعلق على التذكيرات هناك بصوت فيصلك»; his choice «نعم،
+// ابنه» after the pictures). Claude sets a reminder for him from a chat: the Android app takes it at once (ClaudeMsg), and
+// here it joins «التذكيرات» marked «من Claude». His comment on it («🎙 علّق») goes to Claude's box, read by Claude the
+// next time. The code pasted once in the settings is this phone's (kept on it alone, not synced): it is what Claude
+// sends to and what the comments are written under
+const CC_KEY = 'mahami-claude';
+const CC_BOX = 'https://firestore.googleapis.com/v1/projects/alwaei-75923/databases/(default)/documents/u/';
+const ccCode = () => { try { return localStorage.getItem(CC_KEY) || ''; } catch { return ''; } };
+const ccOk = (c) => /^[A-Za-z0-9_-]{16,64}$/.test(c);
+// a reminder from Claude, taken from the Android app (native.js): added once, as he may delete it after
+function ccTake(r) {
+  if (!r || !r.id || !r.text || S.reminders.some((x) => x.id === r.id)) return false;
+  S.reminders.push(normalizeReminder({ ...r, by: 'claude' }));
+  return true;
+}
+// the Android app listens to this code (a new app, or the code changed)
+function ccListen() {
+  const N = window.WaiNative;
+  if (!N || typeof N.claudeCode !== 'function') return;
+  const c = ccCode();
+  try { if ((N.claudeCodeNow ? N.claudeCodeNow() : '') !== c) N.claudeCode(c); } catch {}
+}
+function ccHTML() {
+  const c = ccCode(), app = !!(window.WaiNative && window.WaiNative.claudeCode);
+  return `<section class="panel" id="ccBox">
+    <h2>🤝 Claude مديرك</h2>
+    ${c && !remUi.ccEdit ? `<p class="note-text">مربوط ✓ ما يضعه لك Claude من تذكيرات يصل إلى «التذكيرات» ويرنّ في وقته.</p>
+      ${app ? '' : '<p class="note-text">تصلك التذكيرات في تطبيق أندرويد وحده.</p>'}
+      <div class="btn-row"><button type="button" class="ghost" data-action="cc-edit">غيّر الرمز</button><button type="button" class="ghost${remUi.ccDel ? ' danger' : ''}" data-action="cc-del">${remUi.ccDel ? 'متأكد؟' : 'افصله'}</button></div>`
+    : `<p class="note-text">الصق هنا الرمز الذي أعطاك إياه Claude، مرة واحدة.</p>
+      <div class="btn-row" style="flex-wrap:nowrap"><input type="text" id="ccIn" data-novoice dir="ltr" autocomplete="off" aria-label="الرمز" style="flex:1;min-width:0"><button type="button" class="primary" data-action="cc-save">احفظه</button></div>`}
+  </section>`;
+}
+function openCcComment(x) {
+  ldraft = { kind: 'cccomment', id: x.id, isNew: false };
+  $('libForm').innerHTML = `${sheetHead('🎙 علّق لـClaude')}
+    <p class="note-text">على: ${esc(x.text.length > 90 ? `${x.text.slice(0, 90)}…` : x.text)}</p>
+    <label class="field"><span>تعليقك (اضغط الميكروفون وتكلم)</span><textarea id="ccText" rows="4" dir="rtl"></textarea></label>
+    <div class="sheet-actions"><button type="button" class="primary" data-action="cc-send" data-v="${x.id}">أرسله إلى Claude</button></div>`;
+  showLib();
+  setTimeout(() => { const t = $('ccText'); if (t) t.focus(); }, 80);
+}
+async function ccSend(id, btn) {
+  const t = $('ccText'), text = t ? t.value.trim() : '', x = S.reminders.find((r) => r.id === id), c = ccCode();
+  if (!text) { toast('اكتب تعليقك أو قله أولاً.'); return; }
+  if (!x || !ccOk(c)) return;
+  btn.disabled = true; btn.textContent = 'يُرسل…';
+  try {
+    const res = await fetch(`${CC_BOX}${c}/c`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { t: { stringValue: text.slice(0, 3900) }, r: { stringValue: x.id }, rt: { stringValue: x.text.slice(0, 500) }, at: { integerValue: String(Date.now()) } } }) });
+    if (!res.ok) throw new Error(res.status);
+    closeLib();
+    toast('وصل تعليقك إلى Claude ✓');
+  } catch {
+    btn.disabled = false; btn.textContent = 'أرسله إلى Claude';
+    toast('لم يُرسل: تحقق من الإنترنت ثم أعد المحاولة.');
+  }
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action^="cc-"]');
+  if (!el) return;
+  const action = el.dataset.action;
+  if (action === 'cc-send') { ccSend(el.dataset.v, el); return; }
+  if (action === 'cc-edit') { remUi.ccEdit = true; render(); setTimeout(() => { const x = $('ccIn'); if (x) x.focus(); }, 50); return; }
+  if (action === 'cc-del') {
+    if (!remUi.ccDel) { remUi.ccDel = true; render(); setTimeout(() => { if (remUi.ccDel) { remUi.ccDel = false; render(); } }, 4000); return; }
+    remUi.ccDel = false;
+    try { localStorage.removeItem(CC_KEY); } catch {}
+    ccListen(); render(); toast('فُصل: لا يصلك شيء من Claude.');
+    return;
+  }
+  if (action === 'cc-save') {
+    const c = (($('ccIn') || {}).value || '').replace(/\s+/g, '');
+    if (!ccOk(c)) { toast('الرمز لا يصح. الصقه كما أعطاك إياه Claude.'); return; }
+    try { localStorage.setItem(CC_KEY, c); } catch {}
+    remUi.ccEdit = false;
+    ccListen(); render(); toast('رُبط ✓ ما يضعه لك Claude يصلك الآن.');
+  }
+});
+setTimeout(() => { if (typeof S !== 'undefined') ccListen(); }, 2500);

@@ -72,6 +72,7 @@ public class AlarmReceiver extends BroadcastReceiver {
                         if (lk) a.put("lock", true).put("full", x.optString("body"));
                         if (x.optBoolean("silent")) a.put("silent", true);
                         if (!x.optString("url").isEmpty()) a.put("url", x.optString("url"));
+                        if (!x.optString("insp").isEmpty()) a.put("insp", x.optString("insp"));
                         Alarms.snooze(c, a);
                     } else if (action.equals("done")) {
                         Alarms.dropDay(c, id, key);

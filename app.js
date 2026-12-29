@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 316;
+const APP_VERSION = 317;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1075,6 +1075,7 @@ function viewSettings() {
     <p class="note-text explain">يرن المنبه والتطبيق مفتوح أو في الخلفية. الجوال قد يوقف التطبيقات المغلقة تماماً، فللمواعيد المهمة افتح المهمة واضغط «إضافة إلى تقويم الجوال».</p>
   </section>
   ${remPinHTML()}
+  ${ccHTML()}
   ${window.WaiNative && window.WaiNative.overlayState ? `<section class="panel">
     <h2>تطبيق أندرويد</h2>
     ${apkLineHTML()}

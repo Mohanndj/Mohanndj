@@ -155,6 +155,26 @@ public class AlarmActivity extends Activity {
         text.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
         LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.min(most, text.getMeasuredHeight()));
         root.addView(sv, svp);
+        // «Claude مديرك» (29 Dec 2026, as in his picture): the word Claude wrote to inspire him, in an amber box under
+        // the text (behind the secret number, once it is written)
+        final String insp = extra.optString("insp", "");
+        final TextView ins = insp.isEmpty() ? null : new TextView(this);
+        if (ins != null) {
+            ins.setText("✨ " + insp);
+            ins.setTextColor(0xFF78350F);
+            ins.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            ins.setLineSpacing(0, 1.2f);
+            ins.setGravity(Gravity.START);
+            GradientDrawable ib = new GradientDrawable();
+            ib.setColor(0xFFFEF3C7);
+            ib.setCornerRadius(dp(14));
+            ins.setBackground(ib);
+            ins.setPadding((int) dp(14), (int) dp(10), (int) dp(14), (int) dp(10));
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ip.topMargin = (int) dp(6);
+            root.addView(ins, ip);
+            if (locked) ins.setVisibility(View.GONE);
+        }
         if (locked) {
             EditText pin = new EditText(this);
             pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
@@ -184,6 +204,7 @@ public class AlarmActivity extends Activity {
                     text.setText(full);
                     pin.setVisibility(View.GONE);
                     if (go != null) go.setVisibility(View.VISIBLE);
+                    if (ins != null) ins.setVisibility(View.VISIBLE);
                     text.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
                     svp.height = Math.min(most, text.getMeasuredHeight());
                     sv.setLayoutParams(svp);
