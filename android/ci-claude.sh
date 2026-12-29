@@ -64,6 +64,7 @@ page() { python3 android/ci-cdp.py "$WS" "$1"; }
 # rings in its window with the word that inspires him in its amber box, and «قرأت النص» there ticks it in the page
 adb shell pm grant app.mohanndj.alwaei android.permission.POST_NOTIFICATIONS
 adb shell appops set app.mohanndj.alwaei SYSTEM_ALERT_WINDOW allow
+adb shell pm grant app.mohanndj.alwaei android.permission.RECORD_AUDIO
 # the site may not be published yet (this check runs before the others): then the app's part alone
 NEW=$(page "typeof ccTake === 'function'")
 echo "the site has «Claude مديرك»: $NEW"
@@ -74,7 +75,7 @@ echo "the app listens to: $CODE"
 page "(() => { WaiNative.claudeTest(JSON.stringify({ code: 'someoneElse_123456789', r: JSON.stringify({ id: 'ccx', text: 'ليس لك' }), alarms: '[]' })); return 1; })()" > /dev/null
 SEC=$(page "(() => { let at = Math.ceil((Date.now() + 45000) / 60000) * 60000; const t = new Date(at), d = iso(t), tm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
   const r = { id: 'cc1', text: 'اتصل بأبي وسلّم عليه', insp: 'البرّ باب من أبواب الجنة', due: d, time: tm, times: [tm], by: 'claude' };
-  WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:cc1|' + d + '|0', id: 'rem:cc1', at, title: 'منبه', body: r.text, insp: r.insp }]) }));
+  WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:cc1|' + d + '|0', id: 'rem:cc1', at, title: 'منبه', body: r.text, insp: r.insp, cc: true }]) }));
   return Math.round((at - Date.now()) / 1000); })()")
 echo "Claude's reminder rings in $SEC s"
 sleep 3
@@ -101,9 +102,23 @@ echo "$T" | grep -q 'AlarmActivity' || { look c1x; fail "the reminder's window d
 look c1
 grep -q 'اتصل بأبي وسلّم عليه' c1.xml || fail "the window does not show its text"
 grep -q 'البرّ باب من أبواب الجنة' c1.xml || fail "the window does not show the inspiring word"
+# v320: «🎙 علّق لـClaude» stays in this window (no app opened): the box with «أرسله» and «أعد»
+tapOn() { python3 -c "
+import re,sys
+x=open(sys.argv[1]+'.xml',encoding='utf-8').read()
+m=re.search(r'text=\"'+re.escape(sys.argv[2])+r'\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
+print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2))" "$1" "$2"; }
+M=$(tapOn c1 '🎙 علّق لـClaude')
+[ -n "$M" ] || fail "no «🎙 علّق لـClaude» on the window"
+adb shell input tap $M
+sleep 4
+top | grep -q 'AlarmActivity' || { look c2x; fail "«🎙 علّق لـClaude» left the window"; }
+look c2
+grep -q 'text="أرسله"' c2.xml || fail "no «أرسله» after «🎙 علّق لـClaude»"
+grep -q 'text="أعد"' c2.xml || fail "no «أعد» after «🎙 علّق لـClaude»"
 B=$(python3 -c "
 import re
-x=open('c1.xml',encoding='utf-8').read()
+x=open('c2.xml',encoding='utf-8').read()
 m=re.search(r'text=\"قرأت النص\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
 print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2))")
 [ -n "$B" ] || fail "no «قرأت النص» on the window"

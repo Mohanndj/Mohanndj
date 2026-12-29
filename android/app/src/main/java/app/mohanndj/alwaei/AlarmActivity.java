@@ -1,8 +1,13 @@
 package app.mohanndj.alwaei;
 
 import android.app.Activity;
+import android.Manifest;
 import android.app.KeyguardManager;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -24,7 +29,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.security.MessageDigest;
 
 import org.json.JSONException;
@@ -45,12 +54,21 @@ public class AlarmActivity extends Activity {
     private String tag = "";
     private JSONObject extra = new JSONObject();
     private Button go;
+    private static final int REQ_MIC = 41;
+    private static final String CC_BOX = "https://firestore.googleapis.com/v1/projects/alwaei-75923/databases/(default)/documents/u/";
+    // his comment for Claude, said here (v320): what he said so far, and the part being heard now
+    private boolean commenting;
+    private SpeechRecognizer speech;
+    private String said = "", hearing = "";
+    private EditText ccWords;
+    private TextView ccState;
+    private Button ccSend, ccAgain;
 
     // answered elsewhere (on the notification, the watch, or in the page): this screen goes too
     private final Runnable watch = new Runnable() {
         @Override
         public void run() {
-            if (!Notifs.showing(AlarmActivity.this, tag)) {
+            if (!commenting && !Notifs.showing(AlarmActivity.this, tag)) {
                 finish();
                 return;
             }
@@ -232,17 +250,225 @@ public class AlarmActivity extends Activity {
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rp.topMargin = (int) dp(16);
         root.addView(row, rp);
-        // v318, his choice «أ: نعم، في النافذة أيضاً»: a reminder from Claude has «🎙 علّق لـClaude» under its buttons,
-        // which opens the app on the box for his comment on it (and is «قرأت النص»)
+        // v318, his choice «أ: نعم، في النافذة أيضاً»: a reminder from Claude has «🎙 علّق لـClaude» under its buttons;
+        // v320, his complaint «إذا ضغطت تسجيل أدخلني إلى التذكيرات في التطبيق» and choice «أ: نعم، ابنه»: it is said
+        // and sent here, in this window, without the app: his words as heard (no AI), «أرسله» and «أعد»
         if (extra.optBoolean("cc") && !extra.optString("id").isEmpty()) {
-            final String cid = extra.optString("id");
-            Button cc = button("🎙 علّق لـClaude", false, v -> openApp(MainActivity.BASE + "?cc=" + Uri.encode(cid)));
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             cp.topMargin = (int) dp(10);
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setVisibility(View.GONE);
+            Button cc = button("🎙 علّق لـClaude", false, null);
+            cc.setOnClickListener(v -> {
+                cc.setVisibility(View.GONE);
+                box.setVisibility(View.VISIBLE);
+                commentStart();
+            });
             root.addView(cc, cp);
+            ccState = new TextView(this);
+            ccState.setTextColor(TEAL);
+            ccState.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            ccState.setTypeface(Typeface.DEFAULT_BOLD);
+            ccState.setGravity(Gravity.START);
+            box.addView(ccState, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            ccWords = new EditText(this);
+            ccWords.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+            ccWords.setTextColor(0xFF1F2937);
+            ccWords.setGravity(Gravity.START | Gravity.TOP);
+            ccWords.setTextDirection(View.TEXT_DIRECTION_RTL);
+            ccWords.setMinLines(3);
+            ccWords.setMaxLines(6);
+            ccWords.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            ccWords.setContentDescription("تعليقك");
+            GradientDrawable wb = new GradientDrawable();
+            wb.setCornerRadius(dp(12));
+            wb.setStroke((int) dp(2), 0xFFCBD5E1);
+            ccWords.setBackground(wb);
+            ccWords.setPadding((int) dp(10), (int) dp(8), (int) dp(10), (int) dp(8));
+            LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            wp.topMargin = (int) dp(8);
+            box.addView(ccWords, wp);
+            LinearLayout crow = new LinearLayout(this);
+            crow.setOrientation(LinearLayout.HORIZONTAL);
+            crow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            ccSend = button("أرسله", true, v -> commentSend());
+            ccAgain = button("أعد", false, v -> {
+                said = "";
+                hearing = "";
+                ccWords.setText("");
+                commentStart();
+            });
+            crow.addView(ccSend, buttonParams(true));
+            crow.addView(ccAgain, buttonParams(false));
+            LinearLayout.LayoutParams crp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            crp.topMargin = (int) dp(12);
+            box.addView(crow, crp);
+            root.addView(box, cp);
         }
         setContentView(root);
         getWindow().setLayout(cardW, WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
+    // his comment: the reminder's sound stops (it would be heard as his words), and the phone listens
+    private void commentStart() {
+        commenting = true;
+        JSONObject a = Store.rang(this, tag);
+        if (a != null) Notifs.alarm(this, a, Store.alarms(this), true);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ccState.setText("اسمح للتطبيق بالميكروفون…");
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        listen();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req != REQ_MIC) return;
+        if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) listen();
+        else ccState.setText("لا ميكروفون: اكتب تعليقك ثم «أرسله».");
+    }
+
+    private void showWords() {
+        String t = (said + (hearing.isEmpty() ? "" : (said.isEmpty() ? "" : " ") + hearing)).trim();
+        ccWords.setText(t);
+        ccWords.setSelection(t.length());
+    }
+
+    private static String best(Bundle b) {
+        ArrayList<String> r = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        return r == null || r.isEmpty() ? "" : r.get(0);
+    }
+
+    // one sentence at a time, again and again, until he stops (a silence) or presses a button; his words as heard
+    private void listen() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            ccState.setText("الإملاء لا يعمل في هذا الجوال: اكتب تعليقك ثم «أرسله».");
+            return;
+        }
+        said = ccWords.getText().toString().trim();
+        hearing = "";
+        if (speech == null) {
+            speech = SpeechRecognizer.createSpeechRecognizer(this);
+            speech.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle b) { ccState.setText("🎙 تكلّم الآن…"); }
+                @Override public void onBeginningOfSpeech() { }
+                @Override public void onRmsChanged(float v) { }
+                @Override public void onBufferReceived(byte[] b) { }
+                @Override public void onEndOfSpeech() { }
+                @Override public void onPartialResults(Bundle b) {
+                    String t = best(b);
+                    if (!t.isEmpty()) { hearing = t; showWords(); }
+                }
+                @Override public void onResults(Bundle b) {
+                    String t = best(b);
+                    hearing = "";
+                    if (!t.isEmpty()) said = (said + " " + t).trim();
+                    showWords();
+                    if (commenting && !t.isEmpty()) h.postDelayed(() -> { if (commenting) listen(); }, 250);
+                    else stopped();
+                }
+                @Override public void onError(int code) {
+                    hearing = "";
+                    showWords();
+                    if (code == SpeechRecognizer.ERROR_NETWORK || code == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) ccState.setText("الإملاء يحتاج الإنترنت: اكتب تعليقك ثم «أرسله».");
+                    else stopped();
+                }
+                @Override public void onEvent(int t, Bundle b) { }
+            });
+        }
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        try {
+            speech.startListening(i);
+        } catch (Exception e) {
+            stopped();
+        }
+    }
+
+    private void stopped() {
+        ccState.setText(ccWords.getText().toString().trim().isEmpty() ? "لم أسمع شيئاً: اضغط «أعد» وتكلّم." : "هذا ما سمعته: «أرسله»، أو «أعد».");
+    }
+
+    private void quiet() {
+        if (speech == null) return;
+        try {
+            speech.destroy();
+        } catch (Exception ignored) {
+        }
+        speech = null;
+    }
+
+    // to Claude's box in Firestore (as reminders.js ccSend does): his words, the reminder, its text, the time
+    private void commentSend() {
+        final String text = ccWords.getText().toString().trim();
+        if (text.isEmpty()) {
+            ccState.setText("قل تعليقك أو اكتبه أولاً.");
+            return;
+        }
+        final String code = Store.claudeCode(this);
+        if (!code.matches("[A-Za-z0-9_-]{16,64}")) {
+            ccState.setText("الرمز غير ملصوق في الإعدادات.");
+            return;
+        }
+        h.removeCallbacksAndMessages(null);
+        quiet();
+        ccSend.setEnabled(false);
+        ccAgain.setEnabled(false);
+        ccState.setText("يُرسل…");
+        String rid = extra.optString("id").replaceFirst("^rem:", "").replaceFirst("@.*$", "");
+        String rt = extra.optString("body", "");
+        if (rt.length() > 500) rt = rt.substring(0, 500);
+        final String body;
+        try {
+            body = new JSONObject().put("fields", new JSONObject()
+                    .put("t", new JSONObject().put("stringValue", text.length() > 3900 ? text.substring(0, 3900) : text))
+                    .put("r", new JSONObject().put("stringValue", rid))
+                    .put("rt", new JSONObject().put("stringValue", rt))
+                    .put("at", new JSONObject().put("integerValue", String.valueOf(System.currentTimeMillis())))).toString();
+        } catch (JSONException e) {
+            return;
+        }
+        new Thread(() -> {
+            boolean ok = false;
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(CC_BOX + code + "/c").openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(15000);
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream o = c.getOutputStream()) {
+                    o.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+                ok = c.getResponseCode() / 100 == 2;
+                c.disconnect();
+            } catch (Exception ignored) {
+            }
+            final boolean sent = ok;
+            h.post(() -> {
+                if (isFinishing()) return;
+                if (sent) {
+                    ccState.setText("وصل تعليقك إلى Claude ✓");
+                    h.postDelayed(() -> answer("done"), 1300);
+                } else {
+                    ccState.setText("لم يُرسل: تحقق من الإنترنت ثم «أرسله» مرة أخرى.");
+                    ccSend.setEnabled(true);
+                    ccAgain.setEnabled(true);
+                }
+            });
+        }).start();
+    }
+
+    @Override
+    protected void onDestroy() {
+        quiet();
+        super.onDestroy();
     }
 
     // as the page hashes it (reminders.js remPinOf): «wai-rem:» and the number in Latin digits, SHA-256 in hex
@@ -301,29 +527,6 @@ public class AlarmActivity extends Activity {
         launch(url);
     }
 
-    // the app itself on that page; over the lock screen the phone asks to be unlocked first
-    private void openApp(String url) {
-        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-        Runnable go = () -> {
-            try {
-                startActivity(new Intent(this, MainActivity.class).setData(Uri.parse(url))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            } catch (Exception ignored) {
-            }
-            answer("done");
-        };
-        if (km != null && km.isKeyguardLocked()) {
-            km.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
-                @Override
-                public void onDismissSucceeded() {
-                    go.run();
-                }
-            });
-            return;
-        }
-        go.run();
-    }
-
     private void launch(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -334,6 +537,8 @@ public class AlarmActivity extends Activity {
 
     // as its button on the notification: to AlarmReceiver (the page now if it is open, else when it opens)
     private void answer(String action) {
+        commenting = false;
+        quiet();
         h.removeCallbacks(watch);
         if (!tag.isEmpty()) sendBroadcast(Notifs.actionIntent(this, Notifs.ACT, tag, action, extra));
         finish();
