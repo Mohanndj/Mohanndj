@@ -23,7 +23,7 @@ final class Notifs {
     private Notifs() {
     }
 
-    static final String CH_QUIET = "quiet_v1", CH_GENERAL = "general_v1", CH_ALARM_LATE = "alarm_late_v1", CH_ALARM_MUTE = "alarm_mute_v1", CH_ALARM_SILENT = "alarm_silent_v1";
+    static final String CH_QUIET = "quiet_v1", CH_GENERAL = "general_v1", CH_ALARM_LATE = "alarm_late_v1", CH_ALARM_MUTE = "alarm_mute_v1", CH_ALARM_SILENT = "alarm_silent_v1", CH_CLAUDE = "claude_soft_v1";
     static final String[][] TONES = {{"chime", "جرس مزدوج"}, {"bell", "ناقوس"}, {"soft", "نغمة هادئة"}, {"rising", "متصاعد"}, {"fast", "رنين سريع"}};
     static final String ACT = "app.mohanndj.alwaei.NOTIF";
     static final String DEL = "app.mohanndj.alwaei.NOTIF_DELETE";
@@ -81,6 +81,13 @@ final class Notifs {
         silent.setSound(null, null);
         silent.enableVibration(false);
         m.createNotificationChannel(silent);
+        // his choice «صوت خافت قصير مرة واحدة» (to «أريد التنبيه هادئًا جدًا»): Claude's reminders, one soft short chime,
+        // at the notification volume, no vibration, not repeated
+        NotificationChannel soft = new NotificationChannel(CH_CLAUDE, "تنبيهات Claude الهادئة", NotificationManager.IMPORTANCE_HIGH);
+        soft.setSound(Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.tone_claude), new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        soft.enableVibration(false);
+        m.createNotificationChannel(soft);
         NotificationChannel late = new NotificationChannel(CH_ALARM_LATE, "منبه رنّ ولم يُجب", NotificationManager.IMPORTANCE_LOW);
         late.setSound(null, null);
         m.createNotificationChannel(late);
@@ -158,8 +165,11 @@ final class Notifs {
         boolean timer = tag.equals("timer"), quiet = timer || tag.equals("pin") || n.optBoolean("silent");
         boolean alarm = data.has("key") && data.has("id");
         boolean remSilent = alarm && isRem(tag) && n.optBoolean("silent");
-        Notification.Builder b = base(c, remSilent ? CH_ALARM_SILENT : quiet ? CH_QUIET : CH_GENERAL, title, body)
-                .setOnlyAlertOnce(!n.optBoolean("renotify")).setAutoCancel(!timer && !tag.equals("pin") && !(alarm && isRem(tag)));
+        // Claude's (his choice «صوت خافت قصير مرة واحدة»), when the page rings it: the soft chime once, not each minute
+        boolean soft = alarm && isRem(tag) && !remSilent && (data.optBoolean("cc") || ccKey(c, tag));
+        if (soft) try { data.put("cc", true); } catch (Exception ignored) { }
+        Notification.Builder b = base(c, remSilent ? CH_ALARM_SILENT : soft ? CH_CLAUDE : quiet ? CH_QUIET : CH_GENERAL, title, body)
+                .setOnlyAlertOnce(soft || !n.optBoolean("renotify")).setAutoCancel(!timer && !tag.equals("pin") && !(alarm && isRem(tag)));
         if (timer) b.setOngoing(true).setCategory(Notification.CATEGORY_PROGRESS);
         // v122: the pinned one stays: «مسح الكل» leaves it (ongoing), and swiped away (Android 14 lets a finger take an
         // ongoing one) it is shown again at once (repostPin); it goes only when its setting is turned off
@@ -204,8 +214,8 @@ final class Notifs {
     static void alarm(Context c, JSONObject a, JSONObject cfg, boolean late) {
         String key = a.optString("key"), title = a.optString("title"), body = a.optString("body");
         // a reminder's, quiet after its minutes, stays at the top of the screen (a channel that may show it there)
-        boolean rem = isRem(key), silent = rem && a.optBoolean("silent");
-        String channel = silent ? CH_ALARM_SILENT : late ? (rem ? CH_ALARM_MUTE : CH_ALARM_LATE) : alarmChannel(cfg.optString("tone"), cfg.optBoolean("sound", true));
+        boolean rem = isRem(key), silent = rem && a.optBoolean("silent"), soft = rem && !silent && a.optBoolean("cc");
+        String channel = silent ? CH_ALARM_SILENT : soft ? (late || !cfg.optBoolean("sound", true) ? CH_ALARM_SILENT : CH_CLAUDE) : late ? (rem ? CH_ALARM_MUTE : CH_ALARM_LATE) : alarmChannel(cfg.optString("tone"), cfg.optBoolean("sound", true));
         JSONObject extra = new JSONObject();
         try {
             extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock")).put("silent", silent);
@@ -225,9 +235,15 @@ final class Notifs {
         b.addAction(new Notification.Action.Builder(ic, snooze, action(c, ACT, key, "snooze", extra)).build());
         if (rem) onScreen(c, b, key, extra, snooze);
         Notification n = b.build();
-        if (!late && !silent) n.flags |= Notification.FLAG_INSISTENT;
+        if (!late && !silent && !soft) n.flags |= Notification.FLAG_INSISTENT;
         nm(c).notify(idOf(key), n);
         if (rem && !late) popUp(c, key, extra, snooze);
+    }
+
+    private static boolean ccKey(Context c, String key) {
+        JSONArray list = Store.alarms(c).optJSONArray("list");
+        JSONObject a = list == null ? null : Alarms.find(list, key);
+        return a != null && a.optBoolean("cc");
     }
 
     static void cancel(Context c, String tag) {
