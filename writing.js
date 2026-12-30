@@ -1241,6 +1241,7 @@ function wrEdit(b, chId, find) {
   if (typeof wrIdeaLight === 'function') wrIdeaLight(); // (v181) the yellow light of the book's ideas
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   d.classList.toggle('wr-focus', wrFocusOn());
+  dailyPop(d, `w:${b.id}`, (v) => wrTm(v)); // (v323) «جلسة اليوم» of this work
   backBub(); // (v294) the other bubbles, inside the editor
   wrSetTheme(wrThemeOf());
   wrSetSheet(wrSheetOf());
@@ -1265,6 +1266,7 @@ function wrClose(fromEvent) {
   clearTimeout(wrPgCountT); wrPgCountJob++;
   { const b = wrState.book, c = wrState.ch; if (b.chapters.includes(c) || b.kind !== 'book') bubSet({ k: 'wr', id: b.id, ch: c.id, t: b.kind === 'book' && !c.main && c.title ? `${b.title}: ${c.title}` : b.title || (WR_KINDS[b.kind] || WR_KINDS.book).none }); } // (v292)
   wrState = null;
+  dailyPopOff();
   if (typeof wrIdeasClose === 'function') wrIdeasClose();
   WrCloud.soon(1500);
   wrAycSet('');
@@ -2250,8 +2252,35 @@ let wrTmI = 0;
 const wrTmStore = () => { try { if (wrTmS) localStorage.setItem(WR_TM, JSON.stringify(wrTmS)); else localStorage.removeItem(WR_TM); } catch {} };
 const wrTmLeft = () => (!wrTmS ? 0 : wrTmS.end ? Math.max(0, wrTmS.end - Date.now()) : wrTmS.left);
 const wrMMSS = (ms) => { const s = Math.ceil(ms / 1000); return wrNum(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); };
+// ---------- «جلسة اليوم» (v323): his words «مؤقت نصف ساعة يعتبر جلسة يومية… وكلما دخلت تظهر… ولو ضغطت بأي جانب
+// من الشاشة زالت… وأستطيع من خلال الزر المؤقت السفلي أن أضغط عليها فتظهر… مع الأوقات الأخرى», and his choice «القراءة
+// و«مؤلفاتي»، كلٌّ وحده»: half an hour of the reader (any book) and of each work in «مؤلفاتي» is the day's session. It is
+// done when a timer of half an hour or more run in it ends whole that day (the session in S.sessions carries «daily»).
+const DAILY_MIN = 30;
+function dailyKey() { return typeof rdState !== 'undefined' && rdState ? 'read' : wrState && wrState.book ? `w:${wrState.book.id}` : ''; }
+function dailyDone(key) { const d = today(); return !!key && S.sessions.some((x) => x.daily === key && sessionDay(x) === d); }
+function dailyBoxHTML(key) {
+  if (!key) return '';
+  return dailyDone(key) ? '<div class="daily-box done"><b>✓ أتممت جلسة اليوم</b><small>لا تظهر نافذتها بقية اليوم</small></div>'
+    : `<button type="button" class="daily-box" data-wtm="${DAILY_MIN}"><b>جلسة اليوم: ${wrNum(DAILY_MIN)} د</b><small>تُحسب إتمامًا لجلسة اليوم</small></button>`;
+}
+// the window when the book or the work opens, until the day's session is done; a touch anywhere outside its card closes it
+function dailyPop(host, key, go) {
+  dailyPopOff();
+  if (!host || !key || wrTmS || dailyDone(key)) return;
+  const ov = document.createElement('div');
+  ov.id = 'dailyPop'; ov.className = 'daily-ov';
+  ov.innerHTML = `<div class="daily-card" role="dialog" aria-label="جلسة اليوم"><b>⏱ جلسة اليوم</b>
+    <p>نصف ساعة ${key === 'read' ? 'قراءة' : 'كتابة'} على الأقل</p><p>لم تتمّها اليوم بعد</p>
+    <button type="button" class="primary daily-go">ابدأ نصف ساعة</button><small>المس أي مكان خارجها لتغلقها</small></div>`;
+  // (closed on the click, not on the touch: removed on the touch, the click that follows would reach what lies under it)
+  ov.addEventListener('click', (e) => { if (!e.target.closest('.daily-card')) { e.preventDefault(); e.stopPropagation(); dailyPopOff(); } });
+  ov.querySelector('.daily-go').addEventListener('click', () => { dailyPopOff(); go(String(DAILY_MIN)); });
+  host.appendChild(ov);
+}
+function dailyPopOff() { const x = $('dailyPop'); if (x) x.remove(); }
 function wrTmPopHTML() {
-  if (!wrTmS) return `<b>مؤقت التركيز</b><div class="chips wrap">${[15, 25, 45, 60].map((m) => `<button type="button" class="chip" data-wtm="${m}">${wrNum(m)} د</button>`).join('')}</div>
+  if (!wrTmS) return `${dailyBoxHTML(dailyKey())}<b>${dailyKey() ? 'أوقات أخرى' : 'مؤقت التركيز'}</b><div class="chips wrap">${[15, 25, 45, 60].map((m) => `<button type="button" class="chip" data-wtm="${m}">${wrNum(m)} د</button>`).join('')}</div>
     <div class="wr-tm-own"><input type="text" inputmode="numeric" id="wrTmMin" placeholder="أو اكتب الدقائق" aria-label="الدقائق" data-novoice autocomplete="off"><button type="button" class="primary" data-wtm="own">ابدأ</button></div>`;
   return `<b>بقي ${wrMMSS(wrTmLeft())} من ${wrNum(Math.round(wrTmS.dur / 60000))} د</b><div class="chips wrap">
     <button type="button" class="chip" data-wtm="${wrTmS.end ? 'pause' : 'go'}">${wrTmS.end ? 'أوقفه مؤقتاً' : 'أكمل'}</button>
@@ -2265,7 +2294,8 @@ function wrTm(a, who) { // (v229) «who»: the reader's «تركيز» starts it
     const m = a === 'own' ? Math.round(num(($('wrTmMin') || {}).value || '')) : Number(a);
     if (!(m >= 1 && m <= 600)) { toast('اكتب الدقائق، مثل: ٢٥'); return; }
     const b = wrState && wrState.book;
-    wrTmS = { dur: m * 60000, end: Date.now() + m * 60000, left: 0, start: Date.now(), label: who ? who.label : b ? (b.title || WR_KINDS[b.kind].none) : '', ...(who ? { what: who.what } : {}) };
+    const daily = who ? who.daily || '' : b ? `w:${b.id}` : '';
+    wrTmS = { dur: m * 60000, end: Date.now() + m * 60000, left: 0, start: Date.now(), label: who ? who.label : b ? (b.title || WR_KINDS[b.kind].none) : '', ...(who ? { what: who.what } : {}), ...(daily ? { daily } : {}) };
   }
   wrTmStore();
   wrPopsClose();
@@ -2278,7 +2308,7 @@ function wrTmDone(full) {
   setTimeout(() => { if (typeof rdTmEnded === 'function') rdTmEnded(was, full); }, 0); // (v236) the reader's «بعد الجلسة»
   const ms = full ? wrTmS.dur : wrTmS.dur - wrTmLeft(), end = full && wrTmS.end ? wrTmS.end : Date.now();
   if (ms >= 60000) {
-    S.sessions.push({ id: uid(), taskId: '', start: end - ms, end, ms: Math.round(ms), mode: 'write', label: `${wrTmS.what || 'الكتابة'}${wrTmS.label ? `: «${wrTmS.label}»` : ''}` });
+    S.sessions.push({ id: uid(), taskId: '', start: end - ms, end, ms: Math.round(ms), mode: 'write', label: `${wrTmS.what || 'الكتابة'}${wrTmS.label ? `: «${wrTmS.label}»` : ''}`, ...(full && wrTmS.daily && ms >= DAILY_MIN * 60000 ? { daily: wrTmS.daily } : {}) });
     save();
   }
   wrTmS = null;
@@ -2291,7 +2321,8 @@ function wrTmShow() {
   for (const [bid, pid] of [['wrTmBtn', 'wrTmPop'], ['rdTmBtn', 'rdTmPop']]) { // (v229) and the reader's «تركيز»
     const btn = $(bid);
     if (!btn) continue;
-    btn.textContent = !wrTmS ? '⏱ مؤقت' : `${wrTmS.end ? '⏱' : '⏸'} ${wrMMSS(wrTmLeft())}`;
+    const k = bid === 'rdTmBtn' ? 'read' : wrState && wrState.book ? `w:${wrState.book.id}` : '';
+    btn.textContent = !wrTmS ? (dailyDone(k) ? '✓ جلسة اليوم' : '⏱ مؤقت') : `${wrTmS.end ? '⏱' : '⏸'} ${wrMMSS(wrTmLeft())}`;
     btn.classList.toggle('on', !!wrTmS);
     const p = $(pid); if (p && !p.hidden && !p.contains(document.activeElement)) p.innerHTML = pid === 'rdTmPop' ? wrTmPopHTML().replace(/data-wtm=/g, 'data-rd="tm" data-v=').replace('id="wrTmMin"', 'id="rdTmMin"') : wrTmPopHTML();
   }

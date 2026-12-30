@@ -3489,3 +3489,14 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 #tmBar .acts { display: flex; align-items: center; flex: none; }
 #tmBar [data-b="x"] { text-decoration: none; font-size: 1.5rem; line-height: 1; min-width: 44px; padding: 0; opacity: .8; }
 #wrTools .tm-open { order: -2; } /* (v316) first even before a post's marks */
+
+/* (v323) «جلسة اليوم»: the window when a book or a work opens, and its box at the top of the timer's list */
+.daily-ov { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: rgba(0,0,0,.35); }
+.daily-card { display: grid; gap: 6px; width: min(320px, 100%); padding: 20px 18px 14px; border-radius: 18px; background: var(--card); color: var(--fg); text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+.daily-card > b { color: var(--accent); font-size: 1.25rem; }
+.daily-card p { margin: 0; color: var(--muted); }
+.daily-card .daily-go { margin-top: 8px; padding: 12px; font-size: 1.1rem; font-weight: 700; border-radius: 12px; }
+.daily-card small { color: var(--muted); font-size: .8rem; }
+.daily-box { display: grid; gap: 2px; justify-items: center; width: 100%; padding: 10px; border: 2px solid var(--accent); border-radius: 12px; background: var(--accent-soft); color: var(--fg); font: inherit; text-align: center; }
+.daily-box b { color: var(--accent); font-size: 1.05rem; }
+.daily-box small { color: var(--muted); font-size: .78rem; }

@@ -585,6 +585,8 @@ async function rdOpen(id, at) {
     if (!rdKeep('mahami-rdhold')) { rdKeep('mahami-rdhold', '1'); rdMsg('للتظليل: اضغط على الكلمة لحظة ثم اسحب. وللتمرير: اسحب كالمعتاد.', true); }
     { const s = rdSess(); if (s && s.wait) rdSess(null); if (s && s.id === id && s.end) setTimeout(() => { if (rdState && rdState.id === id) rdPostPop(); }, 400); } // (v236) a session ended while away
     rdDuringShow();
+    wrTmShow();
+    if (!rdPopReq()) dailyPop($('rdView'), 'read', (v) => rdTm(v)); // (v323) «جلسة اليوم»
   } catch (e) {
     if (!rdState || rdState.id !== id) return;
     $('rdPages').innerHTML = `<p class="rd-wait rd-err">تعذّر فتح الملف${e && e.name === 'PasswordException' ? ': الملف مقفل بكلمة سر' : ''}. ${e && /import|fetch|module/i.test(String(e.message || e)) ? 'افتح التطبيق مرة وأنت متصل بالإنترنت ليحفظ أداة القراءة.' : 'تأكد أنه ملف PDF سليم.'}</p>`;
@@ -606,6 +608,7 @@ function rdClose(fromDialog) {
   for (const [, x] of st.done) if (x.task) try { x.task.cancel(); } catch {}
   if (st.doc) st.doc.destroy().catch(() => {});
   rdState = null;
+  dailyPopOff();
   bubSet({ k: 'rd', id: st.id }); // (v292) the bubble that opens it again
   $('rdPages').innerHTML = '';
   rdLoupeOff();
@@ -2480,7 +2483,7 @@ function rdTm(v) {
     rdPrePop();
     return;
   }
-  wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
+  wrTm(v, { what: 'القراءة', label: b ? b.title : '', daily: 'read' });
   rdDuringShow();
 }
 
@@ -2508,7 +2511,7 @@ function rdPreSave() {
     s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : ''));
     const v = s.wait; delete s.wait; s.t = Date.now(); rdSess(s);
     const b = rdBook();
-    if (v && !wrTmS) wrTm(v, { what: 'القراءة', label: b ? b.title : '' });
+    if (v && !wrTmS) wrTm(v, { what: 'القراءة', label: b ? b.title : '', daily: 'read' });
   }
   rdPopHide(true);
   rdDuringShow();
@@ -2593,7 +2596,7 @@ function rdExtend(v) {
   s.ans = [0, 1].map((i) => ($(`rdPost${i}`) ? $(`rdPost${i}`).value : '')); // (what was written waits for its end)
   delete s.end; delete s.full; rdSess(s);
   rdPopHide(true);
-  wrTm(String(m), { what: 'القراءة', label: b.title });
+  wrTm(String(m), { what: 'القراءة', label: b.title, daily: 'read' });
   rdDuringShow();
   rdMsg(`مُدّدت الجلسة ${wrNum(m)} د.`);
 }
