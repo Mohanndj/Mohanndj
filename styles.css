@@ -3500,3 +3500,29 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .daily-box { display: grid; gap: 2px; justify-items: center; width: 100%; padding: 10px; border: 2px solid var(--accent); border-radius: 12px; background: var(--accent-soft); color: var(--fg); font: inherit; text-align: center; }
 .daily-box b { color: var(--accent); font-size: 1.05rem; }
 .daily-box small { color: var(--muted); font-size: .78rem; }
+/* v324: the topics as a tree (المكتبة ← المواضيع, the benefit's topic field, managing the topics) */
+.lb-nh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.lb-cnt { flex: none; min-width: 28px; padding: 0 9px; border-radius: 12px; background: var(--accent); color: #fff; font-size: .85em; text-align: center; }
+.lb-tree > .lb-node > summary { padding: 2px 0; }
+.lb-kids { display: grid; gap: 6px; margin: 8px 0; }
+.lb-node .lb-node { padding: 6px 10px 6px 4px; border: 0; border-radius: 0; background: transparent; border-inline-start: 3px solid #0f766e66; }
+.lb-node.lb-d1 > summary b { color: #0f766e; }
+.lb-node.lb-d2 { border-inline-start-color: #6d4bb366; }
+.lb-node.lb-d2 > summary b { color: #6d4bb3; }
+.lb-node.lb-d3 { border-inline-start-color: #8a5a1c66; }
+.lb-node.lb-d3 > summary b { color: #8a5a1c; }
+.lb-node .lb-node .lb-cnt { background: var(--bg); color: var(--fg); border: 1px solid var(--line); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lb-node.lb-d1 > summary b { color: #5eead4; } :root:not([data-theme="light"]) .lb-node.lb-d2 > summary b { color: #c4b5fd; } :root:not([data-theme="light"]) .lb-node.lb-d3 > summary b { color: #fcd34d; } }
+:root[data-theme="dark"] .lb-node.lb-d1 > summary b { color: #5eead4; }
+:root[data-theme="dark"] .lb-node.lb-d2 > summary b { color: #c4b5fd; }
+:root[data-theme="dark"] .lb-node.lb-d3 > summary b { color: #fcd34d; }
+.bc-chip { display: inline-flex; gap: 2px; }
+.bc-chip .bc-in { padding-inline: 8px; }
+.bc-sel { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 6px; }
+.bc-sel small { color: var(--muted); }
+.bc-crumb { margin: 4px 0; padding: 6px 9px; border-radius: 9px; background: var(--accent-soft, #ecfdf5); font-size: .92em; }
+.bc-crumb b { color: var(--accent); }
+.bc-par { display: flex; align-items: center; gap: 4px; flex: 1 1 100%; font-size: .9em; color: var(--muted); }
+.bc-par select { flex: 1; min-width: 0; }
+.bc-list > .bc-row { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.lb-node .btn-row button { padding: 5px 10px; font-size: .88em; }

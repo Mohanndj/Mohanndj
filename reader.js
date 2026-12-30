@@ -176,7 +176,7 @@ document.addEventListener('click', (e) => {
 // ---------- «المكتبة» (v221): every book in «الكتب» that has its PDF on this device ----------
 // His words: «كل الكتب التي لها نسخة pdf في كتب تظهر في صفحة مكتبة ضمن صفحاتي»
 let rdShelf = null; // [{id, name, size, at}] read from the device, null until read
-const libShelf = { tab: 'books', open: '', edit: '', add: '', tag: '', tgRen: '' }; // «الكتب | مختصرات», and the summary opened from the reader
+const libShelf = { tab: 'books', open: '', edit: '', add: '', tag: '', tgRen: '', tgAdd: '' }; // «الكتب | مختصرات», and the summary opened from the reader
 function viewLibrary() {
   if (!rdShelf) RdFiles.list().then((a) => { rdShelf = a; if (ui.tab === 'library') render(); lbCovers(); }).catch(() => { rdShelf = []; if (ui.tab === 'library') render(); });
   const files = (rdShelf || []).filter((f) => getBook(f.id));
@@ -193,7 +193,7 @@ function viewLibrary() {
   };
   const sums = S.books.flatMap((b) => b.sums.map((x) => ({ b, x }))).sort((p, q) => q.x.at - p.x.at);
   const tags = lbTags();
-  const tabs = `<div class="seg lb-tabs"><button type="button" data-action="lb-tab" data-v="books" aria-pressed="${libShelf.tab !== 'sums' && libShelf.tab !== 'tags'}">الكتب</button><button type="button" data-action="lb-tab" data-v="sums" aria-pressed="${libShelf.tab === 'sums'}">مختصرات${sums.length ? ` (${sums.length})` : ''}</button><button type="button" data-action="lb-tab" data-v="tags" aria-pressed="${libShelf.tab === 'tags'}">المواضيع${tags.length ? ` (${tags.length})` : ''}</button></div>`;
+  const tabs = `<div class="seg lb-tabs"><button type="button" data-action="lb-tab" data-v="books" aria-pressed="${libShelf.tab !== 'sums' && libShelf.tab !== 'tags'}">الكتب</button><button type="button" data-action="lb-tab" data-v="sums" aria-pressed="${libShelf.tab === 'sums'}">مختصرات${sums.length ? ` (${sums.length})` : ''}</button><button type="button" data-action="lb-tab" data-v="tags" aria-pressed="${libShelf.tab === 'tags'}">المواضيع${benCats().length ? ` (${benCats().length})` : ''}</button></div>`;
   if (libShelf.tab === 'tags') return `${moreCrumb()}
   <section class="section">
     <div class="section-head"><h2>المكتبة</h2></div>
@@ -3364,8 +3364,7 @@ function rdTgAll() {
 function rdBenTopics(hs) {
   if (!ldraft || ldraft.kind !== 'benefit' || !ldraft.cats) return;
   for (const t of new Set(hs.flatMap((h) => (h && h.tg) || []))) { const c = benCatCreate(t); if (c && !ldraft.cats.includes(c.id)) ldraft.cats.push(c.id); }
-  const pick = $('benCatPick');
-  if (pick) pick.innerHTML = benCats().map((x) => `<button type="button" class="chip" data-action="ben-cat-pick" data-v="${x.id}" aria-pressed="${ldraft.cats.includes(x.id)}">${esc(x.name)}</button>`).join('');
+  benCatPickPaint();
 }
 // (v266, his words «أن تظهر مع خيار جمع النص القدرة على إضافتها ضمن موضوع»): the picked highlights in one topic or more;
 // a topic all of them had and he takes off leaves them all
@@ -3382,12 +3381,15 @@ function rdGatherTg() {
 function rdTgPop() {
   const st = rdState, t = st && st.tg;
   if (!t) return;
-  const all = [...new Set([...rdTgAll().keys(), ...t.more, ...t.on])].sort((a, c) => a.localeCompare(c, 'ar'));
+  // (v324) in the tree's order, each with its path
+  const ord = new Map(benCatTree().map(({ c }, i) => [c.name, i]));
+  const all = [...new Set([...rdTgAll().keys(), ...t.more, ...t.on])].sort((a, c) => (ord.has(a) ? ord.get(a) : 1e9) - (ord.has(c) ? ord.get(c) : 1e9) || a.localeCompare(c, 'ar'));
+  const lab = (x) => { const c = benCats().find((y) => y.name === x); return c ? benCatPath(c.id) : x; };
   const pop = $('rdPop');
   pop.className = 'rd-pop rd-rem';
   pop.innerHTML = `<b class="rd-ex-h">🏷 ${t.ids.length > 1 ? `موضوع التظليلات المختارة (${t.ids.length})` : 'موضوع هذا التظليل'}</b>
     <p class="note-text explain">يجتمع مع ما تضعه في الموضوع نفسه من كل الكتب ومن الفوائد، في «المكتبة ← المواضيع»، ومنه تصنع فصلاً.</p>
-    ${all.length ? `<div class="rd-tgs">${all.map((x) => `<button type="button" class="rd-tg" data-rd="tg" data-v="${esc(x)}" aria-pressed="${t.on.has(x)}">${t.on.has(x) ? '✓ ' : ''}${esc(x)}</button>`).join('')}</div>` : ''}
+    ${all.length ? `<div class="rd-tgs">${all.map((x) => `<button type="button" class="rd-tg" data-rd="tg" data-v="${esc(x)}" aria-pressed="${t.on.has(x)}">${t.on.has(x) ? '✓ ' : ''}${esc(lab(x))}</button>`).join('')}</div>` : ''}
     <div class="rd-tgnew"><input type="text" id="rdTgIn" dir="rtl" autocomplete="off" maxlength="40" placeholder="موضوع جديد، مثل: الصبر"><button type="button" class="ghost" data-rd="tgadd">أضف</button></div>
     <div class="btn-row"><button type="button" class="primary" data-rd="tgsave">احفظ</button><button type="button" class="ghost" data-rd="popx">إغلاق</button></div>`;
   pop.hidden = false;
@@ -3504,16 +3506,41 @@ async function tpWrOpen(v) {
   render();
   wrEdit(w, ch.id);
 }
+// (v324) the tree: a main topic is a card, its branches inside it, each level its colour; the number is what is in the topic
+// and its branches. Writing, copying and the Word or PDF file take the branches too; ▲▼ orders what is in the topic itself.
+function tpDeep(name, by) {
+  const c = benCats().find((x) => x.name === name);
+  if (!c) return by.get(name) || [];
+  const seen = new Set(), out = [], ids = [c.id, ...benCatTree(c.id).map((x) => x.c.id)];
+  for (const id of ids) for (const it of by.get(benCatName(id)) || []) if (it.f) seen.add(lbTgKey(it));
+  // a highlight whose benefit (with a text) is in a branch is shown once, as its benefit
+  for (const id of ids) for (const it of by.get(benCatName(id)) || []) {
+    const k = lbTgKey(it), f = it.h && it.h.ben && getBenefit(it.h.ben);
+    if (seen.has(k) && !it.f) continue;
+    if (it.h && f && String(f.text || '').trim() && seen.has(`f:${f.id}`)) continue;
+    if (it.f && out.includes(it)) continue;
+    if (!it.f) seen.add(k);
+    if (it.f && out.some((x) => x.f && x.f.id === it.f.id)) continue;
+    out.push(it);
+  }
+  return out;
+}
+const lbTagsBy = (tags) => new Map(tags.map((t) => [t.name, t.items]));
 function lbTagsHTML(tags) {
-  if (!tags.length) return '<p class="empty">لا شيء في المواضيع بعد. اختر موضوعاً في الفائدة، أو في القارئ «📎 اجمع» ثم «🏷 في موضوع».</p>';
-  return `<div class="lb-sums">${tags.map(({ name, items }) => {
-    const nh = items.filter((x) => x.h).length, nf = items.length - nh, v = encodeURIComponent(name);
-    const nb = new Set(items.map((x) => (x.f ? benefitBookTitle(x.f) : x.b.title))).size;
+  if (!benCats().length) return '<p class="empty">لا شيء في المواضيع بعد. اختر موضوعاً في الفائدة، أو في القارئ «📎 اجمع» ثم «🏷 في موضوع».</p>';
+  const by = lbTagsBy(tags), openC = benCats().find((x) => x.name === libShelf.tag);
+  const node = (cat, d) => {
+    const name = cat.name, items = by.get(name) || [], deep = tpDeep(name, by), kids = benCatKids(cat.id), v = encodeURIComponent(name);
+    const nh = deep.filter((x) => x.h).length, nf = deep.length - nh;
+    const nb = new Set(deep.map((x) => (x.f ? benefitBookTitle(x.f) : x.b.title))).size;
     const last = items.length - 1, mv = (x, i) => (items.length > 1 ? `<span class="lb-tg-mv">${i ? `<button type="button" class="ghost sm" data-action="lbt-up" data-v="${v}" data-k="${lbTgKey(x)}" aria-label="انقله فوق">▲</button>` : ''}${i < last ? `<button type="button" class="ghost sm" data-action="lbt-dn" data-v="${v}" data-k="${lbTgKey(x)}" aria-label="انقله تحت">▼</button>` : ''}</span>` : '');
     const ren = libShelf.tgRen === name ? `<div class="lb-tg-ren"><input type="text" id="lbTgName" dir="rtl" value="${esc(name)}" maxlength="40" autocomplete="off" data-novoice aria-label="اسم الموضوع"><button type="button" class="primary sm" data-action="lbt-rensave" data-v="${v}">احفظ الاسم</button><button type="button" class="ghost sm" data-action="lbt-renx" data-v="${v}">إلغاء</button></div>` : '';
-    return `<details class="lb-sum"${libShelf.tag === name ? ' open' : ''} data-tg="${esc(name)}">
-      <summary><b>🏷 ${esc(name)}</b><span class="book-line">${[nh ? plural(nh, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً') : '', nf ? plural(nf, 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة') : '', `من ${plural(nb, 'كتاب واحد', 'كتابين', 'كتب', 'كتاباً')}`].filter(Boolean).join(' | ')}</span></summary>
-      ${ren}<div class="lb-tg-list">${items.map(({ b, h, f }, i) => f ? `<div class="lb-tg-it lb-tg-ben">
+    const add = libShelf.tgAdd === name ? `<div class="lb-tg-ren"><input type="text" id="lbTgAdd" dir="rtl" maxlength="40" autocomplete="off" data-novoice placeholder="فرع جديد تحت «${esc(name)}»" aria-label="فرع جديد"><button type="button" class="primary sm" data-action="lbt-addsave" data-v="${v}">أضفه</button><button type="button" class="ghost sm" data-action="lbt-addx" data-v="${v}">إلغاء</button></div>` : '';
+    const open = openC && (openC.id === cat.id || benCatIn(openC.id, cat.id));
+    const say = [nh ? plural(nh, 'تظليل واحد', 'تظليلان', 'تظليلات', 'تظليلاً') : '', nf ? plural(nf, 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة') : '', deep.length ? `من ${plural(nb, 'كتاب واحد', 'كتابين', 'كتب', 'كتاباً')}` : 'لا شيء فيه بعد', kids.length ? plural(kids.length, 'فرع واحد', 'فرعان', 'فروع', 'فرعاً') : ''].filter(Boolean).join(' | ');
+    return `<details class="lb-sum lb-node lb-d${Math.min(d, 3)}"${open ? ' open' : ''} data-tg="${esc(name)}">
+      <summary><span class="lb-nh"><b>${d ? '' : '🏷 '}${esc(name)}</b><span class="lb-cnt">${digitsOut(String(deep.length))}</span></span><span class="book-line">${say}</span></summary>
+      ${ren}${add}${items.length ? `<div class="lb-tg-list">${items.map(({ b, h, f }, i) => f ? `<div class="lb-tg-it lb-tg-ben">
         <small><span class="lb-tg-k">💡 فائدة</span>${esc(lbTgNote({ f }))}</small>
         ${f.title ? `<b>${esc(f.title)}</b>` : ''}${lbTgText({ f }) ? `<p>${esc(lbTgText({ f }))}</p>` : ''}
         <div class="lb-tg-act"><button type="button" class="ghost sm" data-action="lbt-ben" data-v="${f.id}">افتح الفائدة</button>${mv({ f }, i)}</div>
@@ -3521,11 +3548,13 @@ function lbTagsHTML(tags) {
         <small>${esc(lbTgNote({ b, h }))}</small>
         ${h.t ? `<p>${esc(h.t)}</p>` : '<p class="note-text">لم يُقرأ نصه بعد. افتحه في القارئ واضغط عليه، ثم «انسخ نصه»، فيُقرأ.</p>'}
         <div class="lb-tg-act"><button type="button" class="ghost sm" data-action="lbt-go" data-v="${b.id}:${h.p}">افتحه في القارئ</button>${mv({ h }, i)}</div>
-      </div>`).join('')}</div>
+      </div>`).join('')}</div>` : ''}
+      ${kids.length ? `<div class="lb-kids">${kids.map((k) => node(k, d + 1)).join('')}</div>` : ''}
       ${tpWrHTML(name)}
-      <div class="btn-row"><button type="button" class="primary" data-action="lbt-wf" data-v="${v}">✍️ اكتب منه في «مؤلفاتي»</button><button type="button" class="ghost" data-action="lbt-ren" data-v="${v}">✎ غيّر اسمه</button><button type="button" class="ghost" data-action="lbt-copy" data-v="${v}">انسخ نصوصه</button><button type="button" class="ghost danger" data-action="lbt-del" data-v="${v}">احذف الموضوع</button></div>
+      <div class="btn-row"><button type="button" class="primary" data-action="lbt-wf" data-v="${v}">✍️ اكتب منه في «مؤلفاتي»</button><button type="button" class="ghost" data-action="lbt-add" data-v="${v}">＋ فرع تحته</button><button type="button" class="ghost" data-action="lbt-ren" data-v="${v}">✎ غيّر اسمه</button><button type="button" class="ghost" data-action="lbt-copy" data-v="${v}">انسخ نصوصه</button><button type="button" class="ghost" data-action="lbt-x" data-f="word" data-v="${v}">📄 فوائده وورد</button><button type="button" class="ghost" data-action="lbt-x" data-f="pdf" data-v="${v}">فوائده PDF</button><button type="button" class="ghost danger" data-action="lbt-del" data-v="${v}">احذف الموضوع</button></div>
     </details>`;
-  }).join('')}</div>`;
+  };
+  return `<div class="btn-row"><button type="button" class="ghost sm" data-action="ben-cats">🏷 رتّب المواضيع وانقلها</button></div><div class="lb-sums lb-tree">${benCatKids('').map((c) => node(c, 0)).join('')}</div>`;
 }
 let lbtDelArmed = '';
 document.addEventListener('click', (e) => {
@@ -3535,9 +3564,27 @@ document.addEventListener('click', (e) => {
   if (a === 'lbt-go') { const [bid, p] = el.dataset.v.split(':'); rdOpen(bid, Number(p)); return; }
   if (a === 'lbt-ben') { if (getBenefit(el.dataset.v)) openLib('benefit', el.dataset.v); return; }
   if (a === 'lbt-wr') { tpWrOpen(el.dataset.v); return; }
-  const name = decodeURIComponent(el.dataset.v || ''), tag = lbTags().find((x) => x.name === name);
-  if (!tag) return;
+  const name = decodeURIComponent(el.dataset.v || ''), tags = lbTags(), c0 = benCats().find((x) => x.name === name);
+  if (!c0 && !tags.some((x) => x.name === name)) return;
+  const tag = { name, items: tpDeep(name, lbTagsBy(tags)) }; // (v324) with its branches
   libShelf.tag = name;
+  if (a === 'lbt-add' || a === 'lbt-addx') { libShelf.tgAdd = a === 'lbt-add' ? name : ''; render(); if (a === 'lbt-add') setTimeout(() => { const i = $('lbTgAdd'); if (i) i.focus(); }, 50); return; }
+  if (a === 'lbt-addsave') {
+    const to = String(($('lbTgAdd') || {}).value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!to) { toast('اكتب اسم الفرع أولاً.'); return; }
+    const had = benCats().find((x) => x.name === to), par = c0 || benCatCreate(name);
+    if (had) { toast(`«${to}» موضوع موجود في «${benCatPath(had.id)}». انقله من «رتّب المواضيع وانقلها».`); return; }
+    benCatCreate(to, par && par.id);
+    libShelf.tgAdd = ''; libShelf.tag = to;
+    save(); render(); toast(`أُضيف «${to}» تحت «${name}» ✓`);
+    return;
+  }
+  if (a === 'lbt-x') {
+    const c = c0 || benCatCreate(name), list = c ? benCatBens(c.id) : [];
+    if (!list.length) { toast('لا فوائد في هذا الموضوع ولا في فروعه بعد.'); return; }
+    benExport(list, name, benCatKids(c.id).length ? `tree:${c.id}` : 'flat', el.dataset.f === 'pdf' ? 'pdf' : 'word');
+    return;
+  }
   if (a === 'lbt-up' || a === 'lbt-dn') { tpMove(name, el.dataset.k, a === 'lbt-up' ? -1 : 1); return; }
   if (a === 'lbt-ren' || a === 'lbt-renx') { libShelf.tgRen = a === 'lbt-ren' ? name : ''; render(); if (a === 'lbt-ren') setTimeout(() => { const i = $('lbTgName'); if (i) { i.focus(); i.select(); } }, 50); return; }
   if (a === 'lbt-rensave') { tpNameSave(name, ($('lbTgName') || {}).value); return; }
@@ -3553,11 +3600,11 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (a === 'lbt-del') {
-    if (lbtDelArmed !== name) { lbtDelArmed = name; el.textContent = 'متأكد؟ تبقى التظليلات والفوائد'; el.classList.add('armed'); setTimeout(() => { if (lbtDelArmed === name) lbtDelArmed = ''; if (el.isConnected) { el.textContent = 'احذف الموضوع'; el.classList.remove('armed'); } }, 4000); return; }
+    if (lbtDelArmed !== name) { lbtDelArmed = name; el.textContent = 'متأكد؟ تبقى التظليلات والفوائد، وفروعه تصعد مكانه'; el.classList.add('armed'); setTimeout(() => { if (lbtDelArmed === name) lbtDelArmed = ''; if (el.isConnected) { el.textContent = 'احذف الموضوع'; el.classList.remove('armed'); } }, 4000); return; }
     lbtDelArmed = '';
     tpRename(name, '');
     const c = benCats().find((x) => x.name === name);
-    if (c) { S.settings.benCats = benCats().filter((x) => x.id !== c.id); for (const f of S.benefits) if ((f.cats || []).includes(c.id)) f.cats = f.cats.filter((x) => x !== c.id); if (benUi.cat === c.id) benUi.cat = ''; }
+    if (c) { benCatDrop(c.id); for (const f of S.benefits) if ((f.cats || []).includes(c.id)) f.cats = f.cats.filter((x) => x !== c.id); if (benUi.cat === c.id) benUi.cat = ''; }
     libShelf.tag = '';
     save(); render(); toast(`حُذف الموضوع «${name}»، وبقيت تظليلاته`);
   }
