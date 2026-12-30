@@ -168,7 +168,9 @@ final class Notifs {
         // Claude's (his choice «صوت خافت قصير مرة واحدة»), when the page rings it: the soft chime once, not each minute
         boolean soft = alarm && isRem(tag) && !remSilent && (data.optBoolean("cc") || ccKey(c, tag));
         if (soft) try { data.put("cc", true); } catch (Exception ignored) { }
-        Notification.Builder b = base(c, remSilent ? CH_ALARM_SILENT : soft ? CH_CLAUDE : quiet ? CH_QUIET : CH_GENERAL, title, body)
+        // (30 Dec 2026) its words spoken instead of the chime, if Claude sent them
+        boolean speak = alarm && isRem(tag) && !remSilent && !n.optBoolean("silent") && Store.alarms(c).optBoolean("sound", true) && Voice.has(c, tag);
+        Notification.Builder b = base(c, remSilent || speak ? CH_ALARM_SILENT : soft ? CH_CLAUDE : quiet ? CH_QUIET : CH_GENERAL, title, body)
                 .setOnlyAlertOnce(soft || !n.optBoolean("renotify")).setAutoCancel(!timer && !tag.equals("pin") && !(alarm && isRem(tag)));
         if (timer) b.setOngoing(true).setCategory(Notification.CATEGORY_PROGRESS);
         // v122: the pinned one stays: «مسح الكل» leaves it (ongoing), and swiped away (Android 14 lets a finger take an
@@ -206,7 +208,9 @@ final class Notifs {
             sn = a1 == null ? "غفوة" : a1.optString("title", "غفوة");
             onScreen(c, b, tag, extra, sn);
         }
+        boolean showing0 = speak && showing(c, tag); // shown again by the page: not spoken twice
         nm(c).notify(idOf(tag), b.build());
+        if (speak && !showing0) Voice.play(c, tag);
         if (sn != null) popUp(c, tag, extra, sn);
     }
 
@@ -215,7 +219,9 @@ final class Notifs {
         String key = a.optString("key"), title = a.optString("title"), body = a.optString("body");
         // a reminder's, quiet after its minutes, stays at the top of the screen (a channel that may show it there)
         boolean rem = isRem(key), silent = rem && a.optBoolean("silent"), soft = rem && !silent && a.optBoolean("cc");
-        String channel = silent ? CH_ALARM_SILENT : soft ? (late || !cfg.optBoolean("sound", true) ? CH_ALARM_SILENT : CH_CLAUDE) : late ? (rem ? CH_ALARM_MUTE : CH_ALARM_LATE) : alarmChannel(cfg.optString("tone"), cfg.optBoolean("sound", true));
+        // his ask (30 Dec 2026): a reminder Claude sent with its words spoken: they are heard instead of the chime
+        boolean speak = rem && !late && !silent && cfg.optBoolean("sound", true) && Voice.has(c, key);
+        String channel = silent || speak ? CH_ALARM_SILENT : soft ? (late || !cfg.optBoolean("sound", true) ? CH_ALARM_SILENT : CH_CLAUDE) : late ? (rem ? CH_ALARM_MUTE : CH_ALARM_LATE) : alarmChannel(cfg.optString("tone"), cfg.optBoolean("sound", true));
         JSONObject extra = new JSONObject();
         try {
             extra.put("id", a.optString("id")).put("key", key).put("title", title).put("body", a.optString("full", body)).put("lock", a.optBoolean("lock")).put("silent", silent);
@@ -235,8 +241,9 @@ final class Notifs {
         b.addAction(new Notification.Action.Builder(ic, snooze, action(c, ACT, key, "snooze", extra)).build());
         if (rem) onScreen(c, b, key, extra, snooze);
         Notification n = b.build();
-        if (!late && !silent && !soft) n.flags |= Notification.FLAG_INSISTENT;
+        if (!late && !silent && !soft && !speak) n.flags |= Notification.FLAG_INSISTENT;
         nm(c).notify(idOf(key), n);
+        if (speak) Voice.play(c, key);
         if (rem && !late) popUp(c, key, extra, snooze);
     }
 

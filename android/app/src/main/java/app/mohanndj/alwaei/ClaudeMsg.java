@@ -53,6 +53,8 @@ public final class ClaudeMsg extends FirebaseMessagingService {
             JSONObject r = new JSONObject(d.get("r") == null ? "{}" : d.get("r"));
             if (r.optString("id").isEmpty() || r.optString("text").isEmpty()) return;
             JSONArray al = new JSONArray(d.get("alarms") == null ? "[]" : d.get("alarms"));
+            // its words spoken (30 Dec 2026, his ask «لينتقل مباشرة هذا التذكير بصوتك لجوالي»): kept before its alarms
+            if (r.optBoolean("voice")) Voice.fetch(c, code, r.optString("id"));
             // Claude's reminders show their text at once, not behind the secret number (his choice, v318)
             int added = addAlarms(c, al, true);
             if (added == 0 && al.length() == 0) {

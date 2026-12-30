@@ -49,6 +49,7 @@ public class AlarmReceiver extends BroadcastReceiver {
                     String tag = in.getStringExtra("tag"), action = in.getStringExtra("action");
                     JSONObject x = new JSONObject(in.getStringExtra("extra") == null ? "{}" : in.getStringExtra("extra"));
                     if (tag == null || action == null) return;
+                    if (Notifs.isRem(tag)) Voice.stop(); // answered or swiped: its spoken words stop
                     // v122: the pinned notification swiped away: shown again
                     if (tag.equals("pin")) {
                         if (what.equals(Notifs.DEL)) Notifs.repostPin(c);

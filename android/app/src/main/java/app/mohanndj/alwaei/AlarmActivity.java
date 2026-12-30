@@ -238,6 +238,14 @@ public class AlarmActivity extends Activity {
             root.addView(pin, pp);
         }
 
+        // his ask (30 Dec 2026): a reminder Claude sent with its words spoken has «↻ أعد سماعه» (as in his picture)
+        if (!locked && Voice.has(this, tag)) {
+            Button again = button("↻ أعد سماعه", false, v -> Voice.play(this, tag));
+            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            ap.topMargin = (int) dp(10);
+            root.addView(again, ap);
+        }
+
         // v123, the owner's request: «قرأت النص» and «غفوة» only; v313, his choice after the picture: a reminder with a
         // link has «↗ افتح» first (shown behind the secret number once it is written), which opens it and is «قرأت النص»
         LinearLayout row = new LinearLayout(this);
@@ -327,6 +335,7 @@ public class AlarmActivity extends Activity {
     // his comment: the reminder's sound stops (it would be heard as his words), and the phone listens
     private void commentStart() {
         commenting = true;
+        Voice.stop();
         JSONObject a = Store.rang(this, tag);
         if (a != null) Notifs.alarm(this, a, Store.alarms(this), true);
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -613,6 +622,7 @@ public class AlarmActivity extends Activity {
 
     // as its button on the notification: to AlarmReceiver (the page now if it is open, else when it opens)
     private void answer(String action) {
+        Voice.stop();
         commenting = false;
         holding = false;
         quiet();
