@@ -253,6 +253,9 @@ public class AlarmActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        // his picture (30 Dec 2026): «↗ افتح» has another text baseline, so the row lined the others up on it and
+        // pushed them down, cutting their bottom edge; all three are boxes of one height, not lines of text
+        row.setBaselineAligned(false);
         if (go != null) {
             row.addView(go, buttonParams(true));
             if (locked) go.setVisibility(View.GONE);
