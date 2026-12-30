@@ -183,6 +183,7 @@ function normalizeKGoal(g) {
     from: day(g.from), status: KH_GSTAT[g.status] ? g.status : 'open', closedAt: day(g.closedAt),
     ticks: g.ticks && typeof g.ticks === 'object' ? g.ticks : {}, created: g.created || Date.now(), tpl: g.tpl || '', // (tpl: made by a template, v109)
     prev: g.prev || '', // v126: a year goal carried on from the year before («امدده إلى السنة التالية»)
+    bk: g.bk || '', bkAt: /^\d{4}-\d{2}-\d{2}$/.test(g.bkAt || '') ? g.bkAt : '', // (v325) a book's chain the app made under it, and the day its finishing achieved it
   };
 }
 const kgOf = (id) => (id ? S.kgoals.find((g) => g.id === id) : null);

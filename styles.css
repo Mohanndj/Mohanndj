@@ -3500,6 +3500,15 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .daily-box { display: grid; gap: 2px; justify-items: center; width: 100%; padding: 10px; border: 2px solid var(--accent); border-radius: 12px; background: var(--accent-soft); color: var(--fg); font: inherit; text-align: center; }
 .daily-box b { color: var(--accent); font-size: 1.05rem; }
 .daily-box small { color: var(--muted); font-size: .78rem; }
+.wr-plan-card { width: min(360px, 100%); max-height: 86vh; overflow: auto; }
+.wr-plan-card > b { font-size: 1.1rem; }
+.wr-plan-list { display: grid; gap: 6px; margin: 6px 0; text-align: start; }
+.wr-plan-it { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); font: inherit; text-align: start; }
+.wr-plan-it[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); }
+.wr-plan-it small { color: var(--muted); font-size: .78rem; }
+.wr-plan-line { display: block; width: 100%; margin-top: 6px; padding: 6px 4px; border: 0; background: none; color: var(--fg); font: inherit; font-size: .9rem; text-align: center; }
+.wr-plan-line small { color: var(--muted); }
+.wr-plan-line u { color: var(--accent); margin-inline-start: 4px; }
 /* v324: the topics as a tree (المكتبة ← المواضيع, the benefit's topic field, managing the topics) */
 .lb-nh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .lb-cnt { flex: none; min-width: 28px; padding: 0 9px; border-radius: 12px; background: var(--accent); color: #fff; font-size: .85em; text-align: center; }

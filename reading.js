@@ -54,7 +54,9 @@ function syncBookGoal(b) {
   // its reading days those of its tasks there (a goal of «any days» has none fixed)
   if (bookGoal(b)) {
     if (g) { endGoal(g); g.kgoal = ''; }
+    bookChainDone(b);
     if (inReadingProject(b)) return; // (v151: its days are its task's, set in its card in «خطِّط»)
+    if (bookChain(b) === 'wait') return; // (v325) its chain down to its days, made once, from the days it had (its steps open: its days stay)
     const days = [...new Set(bookPlanTasks(b).filter((t) => !t.repeat.per).flatMap((t) => t.repeat.days))].sort();
     if (days.join() !== [...b.rdays].sort().join()) { b.rdays = days; readingChanged = true; }
     return;
@@ -86,6 +88,95 @@ function syncBookGoal(b) {
     readingChanged = true;
   }
 }
+// (v325) a book linked to a year goal has its own chain down to its days, the owner: «الكتاب مفروض يرتبط بأيام وليس… فقط
+// بالسنة»: made once (yg.bk), when a book being read with reading days has a goal with nothing under it: its months from
+// this one to the month it should be finished in (its pages left at its pages a session on its days; unknown: to the end of
+// the goal's year), all their weeks, and «اقرأ من «الكتاب»» on its reading days, ticked by half an hour in the reader. A book
+// still being read when its months are over gets the months since; finished, its goal is achieved
+function bookChain(b) {
+  const yg = bookGoal(b);
+  if (!yg || yg.bk || yg.status !== 'open' || b.status !== 'reading' || !b.rdays.length || kgKids(yg, 'month').length || khGoalTasks(yg).length) return;
+  if (typeof ldraft !== 'undefined' && ldraft && ldraft.kind === 'khwiz' && ldraft.yearId === yg.id) return 'wait'; // (its steps are open: his own months come first)
+  khIn(kgCal(yg), () => {
+    if (kgOf(`${yg.id}-bm`) || getTask(`${yg.id}-bt`)) return; // (made on another device: it comes with the sync)
+    const sp = khKeySpan(yg.period);
+    if (!sp) return;
+    const now = khMoStart(today()), left = khSpanMonths(sp).filter((m) => khMoNext(m) > now);
+    if (!left.length) return; // (its year is over)
+    let end = addDays(sp[1], -1);
+    if (b.pages > (b.page || 0) && b.rpages) { const e = addDays(today(), Math.ceil(Math.ceil((b.pages - (b.page || 0)) / b.rpages) / b.rdays.length) * 7); if (e < end) end = e; }
+    const ms = left.filter((m) => m <= khMoStart(end));
+    const from = weekStartOf(today());
+    const mg = normalizeKGoal({ id: `${yg.id}-bm`, level: 'month', text: `أقرأ «${b.title}» حتى أتمّه`, parent: yg.id, months: (ms.length ? ms : left.slice(0, 1)).map(khMoRange), from });
+    const wg = normalizeKGoal({ id: `${yg.id}-bw`, level: 'week', text: `أقرأ «${b.title}» في أيام قراءته`, parent: mg.id, from });
+    S.kgoals.push(mg, wg);
+    khMemo.clear();
+    S.tasks.push(normalize({ id: `${yg.id}-bt`, kind: 'goal', title: `اقرأ من «${b.title}»`, repeat: { days: [...b.rdays].sort(), start: khChainStart(mg), until: khChainEnd(mg) }, kgoal: wg.id, roleId: kgRoleId(wg), priority: 'mid', created: Date.now() }));
+    yg.bk = b.id;
+    readingChanged = true;
+  });
+}
+function bookChainDone(b) {
+  const yg = bookGoal(b);
+  if (!yg || yg.bk !== b.id) return;
+  const bt = getTask(`${yg.id}-bt`);
+  // (once: a goal he opened again by hand stays open)
+  if (b.status === 'read' && yg.status === 'open' && !yg.bkAt) {
+    yg.status = 'done'; yg.closedAt = b.end || today(); yg.bkAt = today();
+    if (bt && isRepeat(bt) && (!bt.repeat.until || bt.repeat.until > today())) bt.repeat.until = today(); // (its days end with the book)
+    readingChanged = true; return;
+  }
+  // its finishing taken back the same day: its goal is open again, and its days go on
+  if (b.status === 'reading' && yg.status === 'done' && yg.bkAt === today()) {
+    yg.status = 'open'; yg.closedAt = ''; yg.bkAt = '';
+    const mg = kgKids(yg, 'month')[0];
+    if (bt && isRepeat(bt) && mg) bt.repeat.until = khChainEnd(mg);
+    readingChanged = true;
+  }
+  if (b.status !== 'reading' || yg.status !== 'open') return;
+  const mg = kgKids(yg, 'month')[0];
+  if (!mg || !mg.months.length) return;
+  khIn(kgCal(yg), () => {
+    const now = khMoStart(today()), last = mg.months.map((r) => khMoStart(khMid(r))).sort().pop();
+    if (last >= now) return;
+    const add = khSpanMonths(khKeySpan(yg.period)).filter((m) => m > last && m <= now);
+    if (!add.length) return;
+    mg.months.push(...add.map(khMoRange));
+    khMemo.clear(); khSyncStart(mg);
+    readingChanged = true;
+  });
+}
+// ---------- (v325) half an hour of reading or of writing ticks today's task in «خطِّط» ----------
+// the owner: «كل عمل من الأعمال ضع له نص ساعة. إذا أنجزت النص ساعة شطب مباشرة… ترابط منطقي»; the timer, not the pages
+// («خلي المؤقت أحسن»); «القراءة والكتابة» only (not the tasks' timer); and «كل مهمة لها يوم واضح… مهمة اليوم ذاتها عبر
+// تسلسل خطة». Ticked quietly: no «كم استغرقت؟» nor pages asked (the reader keeps its page); taken back by hand as ever
+const planDueToday = (t, d) => !t.left && !doneOn(t, d) && (isRepeat(t) ? occursOn(t, d) : dueNow(t, d));
+function planTick(t, d) {
+  if (t.bookId) { // a book's own session (its reading goal, or its reading project's task): no pages added by it
+    t.completions[d] = t.completions[d] || Date.now();
+    t.readPages = t.readPages || {};
+    if (!Number.isFinite(t.readPages[d])) t.readPages[d] = 0;
+  } else if (isCounted(t)) setCount(t, d, Math.min(t.target, countOn(t, d) + 1));
+  else if (isRepeat(t)) t.completions[d] = t.completions[d] || Date.now();
+  else { t.done = true; t.doneAt = Date.now(); }
+  if (typeof checkGraduation === 'function') checkGraduation(t);
+}
+// a book's tasks for today: those of its year goal's days, and its own reading session if it is due today
+function bookPlanToday(b) {
+  const d = today(), g = bookGoal(b);
+  const chain = g ? khGoalTasks(g).filter((t) => !t.bookId && planDueToday(t, d)) : [];
+  const own = S.tasks.filter((t) => t.bookId === b.id && planDueToday(t, d) && (isRepeat(t) ? !t.repeat.until || t.repeat.until >= d : !!t.projectId && bookSessions(b)));
+  return [...chain, ...own];
+}
+// ticks them; returns what was ticked, for the message
+function planTickTasks(list) {
+  const d = today(), out = [];
+  for (const t of list) if (t && planDueToday(t, d)) { planTick(t, d); out.push(t); }
+  if (out.length) { save(); if (typeof render === 'function') render(); }
+  return out;
+}
+const planTickedLine = (ts) => (ts.length ? ` | شُطبت في «خطِّط»: ${ts.map((t) => t.title).join('، ')}` : '');
+
 // a book task that holds reading sessions is history: when it leaves its reading project it is closed
 // (kept done, «left»), so its sessions stay in the report; one with no sessions can go
 function closeBookTask(t) {

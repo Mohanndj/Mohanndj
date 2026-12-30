@@ -2280,13 +2280,20 @@ function dailyPop(host, key, go) {
 }
 function dailyPopOff() { const x = $('dailyPop'); if (x) x.remove(); }
 function wrTmPopHTML() {
-  if (!wrTmS) return `${dailyBoxHTML(dailyKey())}<b>${dailyKey() ? 'أوقات أخرى' : 'مؤقت التركيز'}</b><div class="chips wrap">${[15, 25, 45, 60].map((m) => `<button type="button" class="chip" data-wtm="${m}">${wrNum(m)} د</button>`).join('')}</div>
+  if (!wrTmS) return `${dailyBoxHTML(dailyKey())}${wrPlanLineHTML(dailyKey())}<b>${dailyKey() ? 'أوقات أخرى' : 'مؤقت التركيز'}</b><div class="chips wrap">${[15, 25, 45, 60].map((m) => `<button type="button" class="chip" data-wtm="${m}">${wrNum(m)} د</button>`).join('')}</div>
     <div class="wr-tm-own"><input type="text" inputmode="numeric" id="wrTmMin" placeholder="أو اكتب الدقائق" aria-label="الدقائق" data-novoice autocomplete="off"><button type="button" class="primary" data-wtm="own">ابدأ</button></div>`;
   return `<b>بقي ${wrMMSS(wrTmLeft())} من ${wrNum(Math.round(wrTmS.dur / 60000))} د</b><div class="chips wrap">
     <button type="button" class="chip" data-wtm="${wrTmS.end ? 'pause' : 'go'}">${wrTmS.end ? 'أوقفه مؤقتاً' : 'أكمل'}</button>
     <button type="button" class="chip danger-text" data-wtm="stop">أنهِه الآن</button></div>`;
 }
+// (v325) under «جلسة اليوم» of a work: the task its half hour ticks, and «غيّرها»
+function wrPlanLineHTML(key) {
+  if (!key || !key.startsWith('w:')) return '';
+  const t = wrPlanOf(key.slice(2));
+  return `<button type="button" class="wr-plan-line" data-wtm="plan"><small>مهمته في «خطِّط»:</small> <b>${t ? esc(t.title) : 'لم تُختر'}</b> <u>${t ? 'غيّرها' : 'اخترها'}</u></button>`;
+}
 function wrTm(a, who) { // (v229) «who»: the reader's «تركيز» starts it too: {what: 'القراءة', label: its book}
+  if (a === 'plan') { const b = wrState && wrState.book; wrPopsClose(); if (b) wrPlanPick(b.id, b.title || WR_KINDS[b.kind].none, !wrPlanOf(b.id)); return; } // (changed after it ticked one: not a second)
   if (a === 'pause' && wrTmS && wrTmS.end) { wrTmS.left = wrTmLeft(); wrTmS.end = 0; }
   else if (a === 'go' && wrTmS && !wrTmS.end) { wrTmS.end = Date.now() + wrTmS.left; }
   else if (a === 'stop') { wrTmDone(false); }
@@ -2295,7 +2302,7 @@ function wrTm(a, who) { // (v229) «who»: the reader's «تركيز» starts it
     if (!(m >= 1 && m <= 600)) { toast('اكتب الدقائق، مثل: ٢٥'); return; }
     const b = wrState && wrState.book;
     const daily = who ? who.daily || '' : b ? `w:${b.id}` : '';
-    wrTmS = { dur: m * 60000, end: Date.now() + m * 60000, left: 0, start: Date.now(), label: who ? who.label : b ? (b.title || WR_KINDS[b.kind].none) : '', ...(who ? { what: who.what } : {}), ...(daily ? { daily } : {}) };
+    wrTmS = { dur: m * 60000, end: Date.now() + m * 60000, left: 0, start: Date.now(), label: who ? who.label : b ? (b.title || WR_KINDS[b.kind].none) : '', ...(who ? { what: who.what } : {}), ...(who && who.bk ? { bk: who.bk } : {}), ...(daily ? { daily } : {}) };
   }
   wrTmStore();
   wrPopsClose();
@@ -2313,8 +2320,57 @@ function wrTmDone(full) {
   }
   wrTmS = null;
   wrTmStore();
-  if (full) { try { beep(); } catch {} try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch {} toast(`انتهى وقت التركيز: ${fmtDur(ms)}`); }
+  // (v325) the day's half hour done whole: today's task in «خطِّط» is ticked (the reader's book's; a work's, picked once)
+  let line = '', pick = null;
+  if (full && was.daily && ms >= DAILY_MIN * 60000 && iso(new Date(end)) === today()) { // (one that ended on a day gone by, the app closed: not today's)
+    if (was.daily === 'read') { const b = getBook(was.bk); if (b) line = planTickedLine(planTickTasks(bookPlanToday(b))); }
+    else if (was.daily.startsWith('w:')) {
+      const id = was.daily.slice(2), t = wrPlanOf(id);
+      if (!t && (S.settings.wrPlan || {})[id] !== '-') pick = () => wrPlanPick(id, was.label, true); // (none picked, or its task deleted)
+      else if (t) line = planDueToday(t, today()) ? planTickedLine(planTickTasks([t])) : ` | مهمته «${t.title}» ليست لليوم`;
+    }
+  }
+  if (full) { try { beep(); } catch {} try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch {} toast(`انتهى وقت التركيز: ${fmtDur(ms)}${line}`); }
   else if (ms >= 60000) toast(`سُجّل ${fmtDur(ms)} في وقت التركيز`);
+  if (pick) setTimeout(pick, 400);
+}
+// ---------- (v325) the task of «خطِّط» a work's half hour ticks: asked once, then remembered, changed from its timer ----------
+// (S.settings.wrPlan {work id: task id}; «-»: none, ticks nothing; the owner: «واقدر اعدل بعدين»)
+const wrPlanOf = (id) => { const m = (S.settings.wrPlan || {})[id]; return m && m !== '-' ? getTask(m) || null : null; };
+// the plan's tasks with a clear day: those of its chain (under a week goal), still running; today's first
+function wrPlanList() {
+  const d = today();
+  const xs = S.tasks.filter((t) => t.kgoal && kgOf(t.kgoal) && kgOf(t.kgoal).level === 'week' && !t.bookId && !t.left && !goalEnded(t) && (isRepeat(t) || t.due >= d));
+  return xs.sort((a, b) => planDueToday(b, d) - planDueToday(a, d));
+}
+function wrPlanOff() { const x = $('wrPlanPop'); if (x) x.remove(); }
+function wrPlanPick(id, title, tick) {
+  wrPlanOff();
+  const d = today(), cur = wrPlanOf(id), xs = wrPlanList();
+  const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+  const ov = document.createElement('div');
+  ov.id = 'wrPlanPop'; ov.className = 'daily-ov';
+  const goalOf = (t) => { const y = kgYear(kgOf(t.kgoal)); return y ? y.text : ''; };
+  ov.innerHTML = `<div class="daily-card wr-plan-card" role="dialog" aria-label="مهمته في «خطِّط»"><b>جلسة «${esc(title || 'العمل')}» تشطب أي مهمة من خطتك؟</b>
+    <p>تُشطب حين تتم نصف الساعة في يومها، وتغيّرها متى شئت من زر «⏱ مؤقت»</p>
+    ${xs.length ? `<div class="wr-plan-list">${xs.map((t) => `<button type="button" class="wr-plan-it" data-wp="${t.id}" aria-pressed="${cur === t}"><span>${esc(t.title)}</span><small>${planDueToday(t, d) ? 'لليوم | ' : ''}${esc(khWhenText(t))}${goalOf(t) ? ` | ${esc(goalOf(t))}` : ''}</small></button>`).join('')}</div>` : '<p>لا مهام لها أيام في «خطِّط» بعد</p>'}
+    <div class="chips wrap">${cur ? '<button type="button" class="chip" data-wp="-">لا تشطب شيئاً</button>' : ''}<button type="button" class="chip" data-wp="">ليس الآن</button></div></div>`;
+  ov.addEventListener('click', (e) => {
+    const bt = e.target.closest('[data-wp]');
+    if (!bt && e.target.closest('.daily-card')) return;
+    e.preventDefault(); e.stopPropagation();
+    wrPlanOff();
+    if (!bt || !bt.dataset.wp) return;
+    S.settings.wrPlan = { ...(S.settings.wrPlan || {}) };
+    S.settings.wrPlan[id] = bt.dataset.wp;
+    save();
+    const t = wrPlanOf(id);
+    if (!t) { toast('لا تشطب جلسته شيئاً من «خطِّط»'); wrTmShow(); return; }
+    const done = tick && planDueToday(t, d) && dailyDone(`w:${id}`) ? planTickTasks([t]) : [];
+    toast(done.length ? `شُطبت في «خطِّط»: ${t.title}` : `جلسة «${title || 'العمل'}» تشطب: ${t.title}`);
+    wrTmShow();
+  });
+  host.appendChild(ov);
 }
 function wrTmShow() {
   if (wrTmS && wrTmS.end && wrTmLeft() <= 0) wrTmDone(true);

@@ -2483,7 +2483,7 @@ function rdTm(v) {
     rdPrePop();
     return;
   }
-  wrTm(v, { what: 'القراءة', label: b ? b.title : '', daily: 'read' });
+  wrTm(v, { what: 'القراءة', label: b ? b.title : '', bk: b ? b.id : '', daily: 'read' });
   rdDuringShow();
 }
 
@@ -2511,7 +2511,7 @@ function rdPreSave() {
     s.pre = [0, 1].map((i) => ($(`rdPre${i}`) ? $(`rdPre${i}`).value.trim() : ''));
     const v = s.wait; delete s.wait; s.t = Date.now(); rdSess(s);
     const b = rdBook();
-    if (v && !wrTmS) wrTm(v, { what: 'القراءة', label: b ? b.title : '', daily: 'read' });
+    if (v && !wrTmS) wrTm(v, { what: 'القراءة', label: b ? b.title : '', bk: b ? b.id : '', daily: 'read' });
   }
   rdPopHide(true);
   rdDuringShow();
@@ -2596,7 +2596,7 @@ function rdExtend(v) {
   s.ans = [0, 1].map((i) => ($(`rdPost${i}`) ? $(`rdPost${i}`).value : '')); // (what was written waits for its end)
   delete s.end; delete s.full; rdSess(s);
   rdPopHide(true);
-  wrTm(String(m), { what: 'القراءة', label: b.title, daily: 'read' });
+  wrTm(String(m), { what: 'القراءة', label: b.title, bk: b.id, daily: 'read' });
   rdDuringShow();
   rdMsg(`مُدّدت الجلسة ${wrNum(m)} د.`);
 }
