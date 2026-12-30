@@ -2,6 +2,8 @@ package app.mohanndj.alwaei;
 
 import android.content.Context;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.os.PowerManager;
 import android.media.MediaPlayer;
 import android.util.Base64;
 
@@ -23,6 +25,9 @@ import java.net.URL;
 final class Voice {
     private static final String BOX = "https://firestore.googleapis.com/v1/projects/alwaei-75923/databases/(default)/documents/u/";
     private static MediaPlayer player;
+    // the key its words last started for (kept after they end), and why the last try did not start
+    private static String played = "";
+    private static String why = "";
 
     private Voice() {
     }
@@ -109,7 +114,7 @@ final class Voice {
     static synchronized boolean play(Context c, String key) {
         stop();
         File f = of(c, key);
-        if (f == null || f.length() == 0) return false;
+        if (f == null || f.length() == 0) { why = "no file"; return false; }
         try {
             MediaPlayer p = new MediaPlayer();
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
@@ -119,12 +124,65 @@ final class Voice {
             p.prepare();
             p.start();
             player = p;
+            played = key;
+            why = "";
             return true;
         } catch (Exception e) {
+            why = String.valueOf(e);
             android.util.Log.i("WaiVoice", "play failed " + e);
             stop();
             return false;
         }
+    }
+
+    /**
+     * His report (30 Dec 2026): «لم يظهر صوت بالبداية وظهر حين أعدت», and his choice «أ: نعم، أصلحه وانشره»: when the
+     * reminder's window shows and its words have not started for it, they start then; and a line goes to Claude with
+     * what was found (as his comments do), so the cause can be known.
+     */
+    static void ensure(Context c, String key) {
+        boolean go;
+        String w;
+        synchronized (Voice.class) {
+            go = has(c, key) && !key.equals(played);
+            w = why;
+        }
+        if (!go) return;
+        boolean ok = play(c, key);
+        String state = "";
+        try {
+            AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            state = " | alarm vol " + am.getStreamVolume(AudioManager.STREAM_ALARM) + "/" + am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                    + " | ringer " + am.getRingerMode() + " | screen " + (pm.isInteractive() ? "on" : "off");
+        } catch (Exception ignored) {
+        }
+        report(c, "تشخيص الصوت: لم يبدأ الكلام مع الرنين" + (w.isEmpty() ? "" : " (" + w + ")") + "، وبدأ مع النافذة: " + (ok ? "نعم" : "لا (" + why + ")") + state);
+    }
+
+    private static void report(Context c, String t) {
+        final String code = Store.claudeCode(c);
+        if (!code.matches("[A-Za-z0-9_-]{16,64}")) return;
+        new Thread(() -> {
+            try {
+                JSONObject f = new JSONObject()
+                        .put("t", new JSONObject().put("stringValue", t))
+                        .put("rt", new JSONObject().put("stringValue", "voice-diag"))
+                        .put("at", new JSONObject().put("integerValue", String.valueOf(System.currentTimeMillis())));
+                HttpURLConnection h = (HttpURLConnection) new URL(BOX + code + "/c").openConnection();
+                h.setRequestMethod("POST");
+                h.setConnectTimeout(15000);
+                h.setReadTimeout(15000);
+                h.setDoOutput(true);
+                h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (java.io.OutputStream o = h.getOutputStream()) {
+                    o.write(new JSONObject().put("fields", f).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                h.getResponseCode();
+                h.disconnect();
+            } catch (Exception ignored) {
+            }
+        }).start();
     }
 
     static synchronized void stop() {

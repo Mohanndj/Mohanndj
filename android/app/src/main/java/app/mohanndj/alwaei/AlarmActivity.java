@@ -244,6 +244,8 @@ public class AlarmActivity extends Activity {
             LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             ap.topMargin = (int) dp(10);
             root.addView(again, ap);
+            // his report «لم يظهر صوت بالبداية وظهر حين أعدت»: started here if the ring did not start them
+            if (!extra.optBoolean("silent") && Store.alarms(this).optBoolean("sound", true)) h.postDelayed(() -> { if (!isFinishing() && !commenting) Voice.ensure(this, tag); }, 700);
         }
 
         // v123, the owner's request: «قرأت النص» and «غفوة» only; v313, his choice after the picture: a reminder with a
