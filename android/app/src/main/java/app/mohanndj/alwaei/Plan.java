@@ -1,0 +1,129 @@
+package app.mohanndj.alwaei;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * His ask (30 Dec 2026), after the half-hourly reminder of what is left of his plans: «تجعل النافذة تلك تتضمن جميع المهام
+ * اليومية فإذا ضغطت على واحد منها خلاص يزول، ويتعدل من تلقاء نفسه في التذكير الذي بعده»، and his choice «أ: نعم، ابنها
+ * وانشرها» after the picture. Claude's plan reminder carries the day's tasks of «خطِّط» ({day, items: [{id, t}]}), each
+ * with its words spoken apart; its window lists those not done, a tap ticks one (as the widget «اليوم» does: in the page
+ * now or when it opens), and the next ring speaks only what is left. A task is done if it was ticked here, or the page's
+ * list of the day (sent for the widget after every save) no longer has it. And «كتم ساعة | ساعتين | ٣ ساعات» (his ask
+ * the same evening), then «أريد أنه يكون تطلع في مواعيدها، بس بدون صوت… لتذكير قادم أو تذكيرين أو 3» «وحد أقصى 3»:
+ * the next 1–3 plan reminders show at their times without a sound.
+ */
+final class Plan {
+    private Plan() {
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("wai-plan", Context.MODE_PRIVATE);
+    }
+
+    /** Kept when the reminder arrives (its id: the reminder's). */
+    static synchronized void keep(Context c, String rid, JSONObject plan) {
+        if (rid.isEmpty() || plan == null || plan.optJSONArray("items") == null) return;
+        SharedPreferences.Editor e = prefs(c).edit().putString("p:" + rid, plan.toString());
+        // plans of other days go
+        String day = plan.optString("day");
+        for (String k : prefs(c).getAll().keySet()) {
+            if (!k.startsWith("p:") && !k.startsWith("d:")) continue;
+            try {
+                String d = k.startsWith("d:") ? k.substring(2) : new JSONObject(prefs(c).getString(k, "{}")).optString("day");
+                if (d.compareTo(day) < 0) e.remove(k);
+            } catch (JSONException ex) {
+                e.remove(k);
+            }
+        }
+        e.apply();
+    }
+
+    static synchronized JSONObject of(Context c, String key) {
+        String rid = Voice.idOf(key);
+        if (rid.isEmpty()) return null;
+        try {
+            String s = prefs(c).getString("p:" + rid, "");
+            return s.isEmpty() ? null : new JSONObject(s);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    private static boolean tickedHere(Context c, String day, String id) {
+        return ("," + prefs(c).getString("d:" + day, "") + ",").contains("," + id + ",");
+    }
+
+    /** The page's item of that task in its list of the day, or null if not there; "none": no list of that day. */
+    private static JSONObject inDay(Context c, String day, String id, boolean[] none) {
+        JSONObject days = Store.widget(c).optJSONObject("days"), d = days == null ? null : days.optJSONObject(day);
+        JSONArray items = d == null ? null : d.optJSONArray("items");
+        if (items == null) { none[0] = true; return null; }
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject x = items.optJSONObject(i);
+            if (x != null && id.equals(x.optString("id"))) return x;
+        }
+        return null;
+    }
+
+    /** Its items not done yet, in its order: each {i (its place: its words), id, t, tick}. */
+    static List<JSONObject> left(Context c, JSONObject plan) {
+        List<JSONObject> out = new ArrayList<>();
+        String day = plan.optString("day");
+        JSONArray items = plan.optJSONArray("items");
+        if (items == null) return out;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject x = items.optJSONObject(i);
+            if (x == null) continue;
+            String id = x.optString("id");
+            if (tickedHere(c, day, id)) continue;
+            boolean[] none = {false};
+            JSONObject w = inDay(c, day, id, none);
+            if (w == null && !none[0]) continue;
+            try {
+                out.add(new JSONObject().put("i", i).put("id", id).put("t", x.optString("t"))
+                        .put("tick", w == null || w.optBoolean("tick", true)));
+            } catch (JSONException ignored) {
+            }
+        }
+        return out;
+    }
+
+    /** A tap in its window: done here, and in the page (now, or when it opens), as the widget's circle. */
+    static void tick(Context c, String day, String id) {
+        synchronized (Plan.class) {
+            String s = prefs(c).getString("d:" + day, "");
+            prefs(c).edit().putString("d:" + day, s.isEmpty() ? id : s + "," + id).apply();
+        }
+        Store.widgetTick(c, day, id);
+        TodayWidget.refresh(c);
+        try {
+            Store.addPending(c, new JSONObject().put("type", "widget").put("id", id).put("day", day).put("ts", System.currentTimeMillis()));
+        } catch (JSONException ignored) {
+        }
+        MainActivity.pull();
+    }
+
+    static synchronized void mute(Context c, int n) {
+        prefs(c).edit().putInt("mute", Math.max(0, Math.min(3, n))).apply();
+    }
+
+    static synchronized int muted(Context c) {
+        return prefs(c).getInt("mute", 0);
+    }
+
+    /** A plan reminder rings: true if it comes without a sound (one of those muted, counted off). */
+    static synchronized boolean takeMute(Context c) {
+        int n = prefs(c).getInt("mute", 0);
+        if (n <= 0) return false;
+        prefs(c).edit().putInt("mute", n - 1).apply();
+        return true;
+    }
+}

@@ -55,7 +55,34 @@ final class Voice {
 
     static boolean has(Context c, String key) {
         File f = of(c, key);
-        return f != null && f.length() > 0;
+        return f != null && f.length() > 0 || !parts(c, key).isEmpty();
+    }
+
+    /**
+     * A plan reminder (Plan): its words in parts, «<id>-h» first, then «<id>-<n>» for each task, then «<id>-t»; or
+     * «<id>-a» when nothing is left. What it speaks now: only the tasks not done. Empty if it has no parts here.
+     */
+    static java.util.List<File> parts(Context c, String key) {
+        java.util.List<File> out = new java.util.ArrayList<>();
+        String id = idOf(key);
+        org.json.JSONObject plan = id.isEmpty() ? null : Plan.of(c, key);
+        if (plan == null) return out;
+        File d = dir(c), head = new File(d, id + "-h.mp3");
+        if (head.length() == 0) return out;
+        java.util.List<org.json.JSONObject> left = Plan.left(c, plan);
+        if (left.isEmpty()) {
+            File all = new File(d, id + "-a.mp3");
+            if (all.length() > 0) out.add(all);
+            return out;
+        }
+        out.add(head);
+        for (org.json.JSONObject x : left) {
+            File f = new File(d, id + "-" + x.optInt("i") + ".mp3");
+            if (f.length() > 0) out.add(f);
+        }
+        File tail = new File(d, id + "-t.mp3");
+        if (tail.length() > 0) out.add(tail);
+        return out;
     }
 
     /** Called where the message arrives (a background thread): fetch, keep, delete there. */
@@ -101,6 +128,56 @@ final class Voice {
         }
     }
 
+    /**
+     * A plan reminder's words in parts (Plan), in one document u/<code>/v/<id>-p (one fetch, as the message gives little
+     * time): a field for each part ("h", "t", "a", "0", "1"…), kept as files/voice/<id>-<part>.mp3, then deleted there.
+     */
+    static boolean fetchParts(Context c, String code, String id) {
+        if (!id.matches("[A-Za-z0-9_-]{1,60}")) return false;
+        String url = BOX + code + "/v/" + id + "-p";
+        try {
+            HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
+            h.setConnectTimeout(10_000);
+            h.setReadTimeout(20_000);
+            if (h.getResponseCode() != 200) {
+                android.util.Log.i("WaiVoice", "parts " + id + " " + h.getResponseCode());
+                return false;
+            }
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            try (InputStream in = h.getInputStream()) {
+                byte[] buf = new byte[16384];
+                for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+            }
+            JSONObject f = new JSONObject(o.toString("UTF-8")).getJSONObject("fields");
+            File dir = dir(c);
+            if (!dir.isDirectory() && !dir.mkdirs()) return false;
+            tidy(dir);
+            int kept = 0;
+            for (java.util.Iterator<String> it = f.keys(); it.hasNext(); ) {
+                String k = it.next();
+                if (!k.matches("[hta]|[0-9]{1,2}")) continue;
+                byte[] mp3 = Base64.decode(f.getJSONObject(k).getString("stringValue"), Base64.DEFAULT);
+                File out = new File(dir, id + "-" + k + ".mp3"), tmp = new File(dir, id + "-" + k + ".part");
+                try (FileOutputStream fo = new FileOutputStream(tmp)) {
+                    fo.write(mp3);
+                }
+                if (tmp.renameTo(out)) kept++;
+            }
+            android.util.Log.i("WaiVoice", "kept parts " + id + " " + kept);
+            try {
+                HttpURLConnection del = (HttpURLConnection) new URL(url).openConnection();
+                del.setRequestMethod("DELETE");
+                del.setConnectTimeout(10_000);
+                del.getResponseCode();
+            } catch (Exception ignored) {
+            }
+            return kept > 0;
+        } catch (Exception e) {
+            android.util.Log.i("WaiVoice", "parts failed " + id + " " + e);
+            return false;
+        }
+    }
+
     // sounds of reminders long past go (60 days)
     private static void tidy(File dir) {
         File[] fs = dir.listFiles();
@@ -113,6 +190,8 @@ final class Voice {
     /** Its words, spoken (at the alarm's volume, so it is heard as an alarm is). */
     static synchronized boolean play(Context c, String key) {
         stop();
+        java.util.List<File> ps = parts(c, key);
+        if (!ps.isEmpty()) return playFrom(ps, 0, key);
         File f = of(c, key);
         if (f == null || f.length() == 0) { why = "no file"; return false; }
         try {
@@ -158,6 +237,34 @@ final class Voice {
         } catch (Exception ignored) {
         }
         report(c, "تشخيص الصوت: لم يبدأ الكلام مع الرنين" + (w.isEmpty() ? "" : " (" + w + ")") + "، وبدأ مع النافذة: " + (ok ? "نعم" : "لا (" + why + ")") + state);
+    }
+
+    // the parts one after the other
+    private static boolean playFrom(java.util.List<File> ps, int n, String key) {
+        try {
+            MediaPlayer p = new MediaPlayer();
+            p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            p.setDataSource(ps.get(n).getAbsolutePath());
+            p.setOnCompletionListener(mp -> {
+                synchronized (Voice.class) {
+                    if (player != mp) return;
+                    stop();
+                    if (n + 1 < ps.size()) playFrom(ps, n + 1, key);
+                }
+            });
+            p.prepare();
+            p.start();
+            player = p;
+            played = key;
+            why = "";
+            return true;
+        } catch (Exception e) {
+            why = String.valueOf(e);
+            android.util.Log.i("WaiVoice", "play failed " + e);
+            stop();
+            return false;
+        }
     }
 
     private static void report(Context c, String t) {

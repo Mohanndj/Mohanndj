@@ -30,6 +30,8 @@ public class AlarmReceiver extends BroadcastReceiver {
                     JSONObject a = Alarms.take(c, key);
                     if (a == null) return;
                     JSONObject cfg = Store.alarms(c);
+                    // his ask (30 Dec 2026): the next plan reminders he muted from its window come without a sound
+                    if (Plan.of(c, key) != null && Plan.takeMute(c)) a.put("silent", true);
                     Notifs.alarm(c, a, cfg, false);
                     Store.putRang(c, a);
                     Alarms.quietLater(c, key, cfg.optInt("ring", 5));

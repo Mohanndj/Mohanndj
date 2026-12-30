@@ -172,10 +172,16 @@ public class AlarmActivity extends Activity {
         text.setLineSpacing(0, 1.25f);
         text.setGravity(Gravity.START);
         text.setPadding(0, (int) dp(12), 0, (int) dp(8));
-        sv.addView(text, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        // his ask (30 Dec 2026, Plan): Claude's plan reminder lists the day's tasks not done; a tap ticks one
+        final JSONObject plan = locked ? null : Plan.of(this, tag);
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.addView(text, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        if (plan != null) planRows(inner, text, plan);
+        sv.addView(inner, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         int most = getResources().getDisplayMetrics().heightPixels / 2;
-        text.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-        LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.min(most, text.getMeasuredHeight()));
+        inner.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.min(most, inner.getMeasuredHeight()));
         root.addView(sv, svp);
         // «Claude مديرك» (29 Dec 2026, as in his picture): the word Claude wrote to inspire him, in an amber box under
         // the text (behind the secret number, once it is written)
@@ -227,8 +233,8 @@ public class AlarmActivity extends Activity {
                     pin.setVisibility(View.GONE);
                     if (go != null) go.setVisibility(View.VISIBLE);
                     if (ins != null) ins.setVisibility(View.VISIBLE);
-                    text.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-                    svp.height = Math.min(most, text.getMeasuredHeight());
+                    inner.measure(View.MeasureSpec.makeMeasureSpec(cardW - 2 * pad, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+                    svp.height = Math.min(most, inner.getMeasuredHeight());
                     sv.setLayoutParams(svp);
                 }
             });
@@ -247,6 +253,8 @@ public class AlarmActivity extends Activity {
             // his report «لم يظهر صوت بالبداية وظهر حين أعدت»: started here if the ring did not start them
             if (!extra.optBoolean("silent") && Store.alarms(this).optBoolean("sound", true)) h.postDelayed(() -> { if (!isFinishing() && !commenting) Voice.ensure(this, tag); }, 700);
         }
+
+        if (plan != null) planMute(root);
 
         // v123, the owner's request: «قرأت النص» and «غفوة» only; v313, his choice after the picture: a reminder with a
         // link has «↗ افتح» first (shown behind the secret number once it is written), which opens it and is «قرأت النص»
@@ -573,6 +581,104 @@ public class AlarmActivity extends Activity {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    // the tasks not done of the plan it carries, each with a circle; a tap ticks it in «خطِّط» (as the widget's circle)
+    // and it shows struck; a book's reading opens the app (its pages are asked there, as on the widget)
+    private void planRows(LinearLayout box, TextView text, JSONObject plan) {
+        java.util.List<JSONObject> left = Plan.left(this, plan);
+        final String day = plan.optString("day");
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        text.setText(left.isEmpty() ? "أنجزت ما عليك اليوم من خططك." : "باقٍ عليك اليوم من خططك:");
+        for (JSONObject x : left) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, (int) dp(9), 0, (int) dp(9));
+            GradientDrawable line = new GradientDrawable();
+            line.setColor(0x00000000);
+            r.setBackground(line);
+            TextView dot = new TextView(this);
+            dot.setGravity(Gravity.CENTER);
+            dot.setTextColor(Color.WHITE);
+            dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setStroke((int) dp(2), TEAL);
+            dot.setBackground(ring);
+            TextView t = new TextView(this);
+            t.setText(x.optString("t"));
+            t.setTextColor(0xFF1F2937);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            t.setGravity(Gravity.START);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            tp.setMarginStart((int) dp(10));
+            r.addView(dot, new LinearLayout.LayoutParams((int) dp(26), (int) dp(26)));
+            r.addView(t, tp);
+            final boolean tick = x.optBoolean("tick", true);
+            r.setContentDescription((tick ? "أنجزت: " : "افتح التطبيق: ") + x.optString("t"));
+            r.setOnClickListener(v -> {
+                if (!tick) {
+                    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    answer("done");
+                    return;
+                }
+                r.setOnClickListener(null);
+                Plan.tick(this, day, x.optString("id"));
+                ring.setColor(TEAL);
+                dot.setText("✓");
+                t.setTextColor(0xFF9CA3AF);
+                t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+            });
+            box.addView(r, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    // «بلا صوت» for the next one, two or three plan reminders (his words: «لتذكير قادم أو تذكيرين أو 3» «وحد أقصى 3»);
+    // they still show at their times. Pressed again: undone
+    private void planMute(LinearLayout root) {
+        TextView label = new TextView(this);
+        label.setTextColor(0xFF4B5563);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        label.setGravity(Gravity.START);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) dp(12);
+        root.addView(label, lp);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        row.setBaselineAligned(false);
+        String[] names = {"القادم", "القادمان", "٣ قادمة"};
+        Button[] bs = new Button[3];
+        Runnable paint = () -> {
+            int n = Plan.muted(this);
+            label.setText(n == 0 ? "🔕 بلا صوت للتذكيرات:" : n == 1 ? "🔕 التذكير القادم بلا صوت ✓" : n == 2 ? "🔕 التذكيران القادمان بلا صوت ✓" : "🔕 ٣ تذكيرات قادمة بلا صوت ✓");
+            for (int i = 0; i < 3; i++) {
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(12));
+                bg.setColor(n == i + 1 ? TEAL : 0xFFE6F4F1);
+                bs[i].setBackground(bg);
+                bs[i].setTextColor(n == i + 1 ? Color.WHITE : TEAL);
+            }
+        };
+        for (int i = 0; i < 3; i++) {
+            final int n = i + 1;
+            Button b = button(names[i], false, v -> {
+                Plan.mute(this, Plan.muted(this) == n ? 0 : n);
+                Voice.stop();
+                paint.run();
+            });
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            bs[i] = b;
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, (int) dp(44), 1f);
+            if (i > 0) p.setMarginStart((int) dp(8));
+            row.addView(b, p);
+        }
+        paint.run();
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rp.topMargin = (int) dp(6);
+        root.addView(row, rp);
     }
 
     private LinearLayout.LayoutParams buttonParams(boolean first) {
