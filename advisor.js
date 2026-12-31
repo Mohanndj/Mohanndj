@@ -12,7 +12,11 @@
 
 const ADV_MODEL = 'claude-opus-5-5';
 const advUi = { chat: '', draft: '', busy: '', err: '', list: false };
-const ADV_ACTS = ['days', 'time', 'date', 'title', 'prio', 'add', 'rem', 'shop', 'idea', 'done', 'del'];
+const ADV_ACTS = ['days', 'time', 'date', 'title', 'prio', 'add', 'rem', 'shop', 'idea', 'done', 'del', 'book', 'bkst', 'proj', 'goal', 'ygoal', 'note'];
+// (v335, his choice «أضف الكتب والمشاريع وأهداف خطِّط»: a reading book added or its state changed, a project added, a
+// goal of «خطِّط» renamed or closed or reopened, a new year goal under a vision, a note; never the text of «مؤلفاتي»)
+const ADV_COLL = { book: 'books', bkst: 'books', proj: 'projects', goal: 'kgoals', ygoal: 'kgoals', note: 'memos' };
+const ADV_NEW = ['book', 'proj', 'ygoal', 'note'];
 // (v331, his words: «دع له وصولاً… إلى بياناتي في التطبيق… بحيث يستطيع هو أن ينفّذ ما أطلب منه»: what he asks for
 // plainly (mode 'do') is done at once with «تراجع»; what the advisor suggests by itself waits for «طبّقه | لا»; a delete
 // always waits for his tap)
@@ -198,7 +202,8 @@ function viewAdvisor() {
   const busy = advUi.busy && (!c || advUi.busy === c.id || advUi.busy === 'new') ? '<div class="adv-m adv-a adv-wait"><span class="spin"></span> يفكّر مستشارك… قد يأخذ دقيقة.</div>' : '';
   const err = advUi.err ? `<p class="adv-err">${esc(advUi.err)}</p>` : '';
   return `${head}${noKey}<div class="adv-chat">${c ? `<span class="adv-day">${esc(advWeekName(c.week))}</span>` : ''}${intro}${c ? c.msgs.map((m) => advMsgHTML(c, m)).join('') : ''}${pend}${autoWait}${finWait}${busy}${err}</div>
-    <form class="adv-in" data-adv-form autocomplete="off"><textarea id="advText" rows="1" dir="rtl" placeholder="اكتب أو أملِ…">${esc(advUi.draft)}</textarea><button type="submit" class="primary adv-send" aria-label="أرسل"${advUi.busy ? ' disabled' : ''}>➤</button></form>`;
+    <form class="adv-in" data-adv-form autocomplete="off"><textarea id="advText" rows="1" dir="rtl" placeholder="اكتب أو أملِ…">${esc(advUi.draft)}</textarea><button type="submit" class="primary adv-send" aria-label="أرسل"${advUi.busy ? ' disabled' : ''}>➤</button></form>
+    <button type="button" id="advDown" class="adv-down" data-adv="down" hidden>↓ آخر الحوار</button>`;
 }
 
 // ---------- what he gets read: the week, the plan, «مؤلفاتي», what was agreed before ----------
@@ -284,7 +289,7 @@ const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّ�
 ٦ب- إن كان الأسبوع لم ينتهِ فقِس ما أنجزه بما مضى من أيامه لا بالأسبوع كله، وقل ذلك. ولا تحكم بتوقّف كتاب أو عمل من آخر تعديل في «مؤلفاتي» وحده: قد يعمل فيه خارجها، فاسأله. ومهمتان باسم واحد في فترتين مختلفتين ليستا تكراراً.
 ٦ج- أنت محصور في بيانات التطبيق، وClaude في مشروعه يعرف عنه ما خارجه (أعماله في تطبيقات أخرى، وظروفه، وقراراته) ويكتب لك منه ما تحتاجه في «ما يعرفه عنه Claude». فما لا تعرفه البيانات ولا هو، وهو من حياته خارج التطبيق، اكتب سؤالك عنه لـClaude في «claude» (سؤالان على الأكثر)، فيجيبك Claude فيه قبل حوارك التالي؛ وما يجيب عنه هو في سطر اسأله هو في questions.
 ٧- الأسبوع يبدأ بالأحد. أرقام الأيام: ٠ الأحد … ٦ السبت. التواريخ بصيغة YYYY-MM-DD والساعة HH:MM.
-أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة)، rem (تذكير في «التذكيرات»: title نصه، وdate وtime إن أراد أن يرنّ)، shop (بند في قائمة: title البند، وlist اسم القائمة)، idea (فكرة: title، وtext تفاصيلها)، done (شطب مهمة: task، وdate إن كان ليوم مضى)، del (حذف مهمة: task، بطلبه وحده). مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
+أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة)، rem (تذكير في «التذكيرات»: title نصه، وdate وtime إن أراد أن يرنّ)، shop (بند في قائمة: title البند، وlist اسم القائمة)، idea (فكرة: title، وtext تفاصيلها)، done (شطب مهمة: task، وdate إن كان ليوم مضى)، del (حذف مهمة: task، بطلبه وحده)، book (كتاب قراءة جديد: title، وtext مؤلفه، وlist حاله reading|want|read|stalled)، bkst (تغيير حال كتاب: task معرّف الكتاب، وlist حاله الجديد)، proj (مشروع جديد: title اسمه، وtext وصفه)، goal (هدف من «خطِّط»: task معرّفه، وtitle نصه الجديد، أو list حاله open|done|dropped بلا title)، ygoal (هدف سنة جديد: title، وwg معرّف الرؤية، وlist السنة من السنوات الممكنة، وtext لماذا يريده؛ ثم يكمل أشهره في «خطِّط»)، note (ملاحظة جديدة: title، وtext نصها). ولا تصل إلى نص «مؤلفاتي» ولا تكتب فيها. مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
 اكتب في الحقول نصاً عادياً بلا Markdown ولا نجوم، ولا تختم جملة برقم تليه نقطة (يُقرأ صفراً): اكتب «من أربع» أو أعد ترتيب الجملة. واترك الحقل فارغاً إن لم يكن له شيء.
 واترك changed فارغاً دائماً إلا في النسخة الأخيرة بعد ملاحظات Claude.
 كل ما تكتبه يُعرض في مربعات بعناوينها، فاكتب كل بند في done وmissed وcauses وsolutions وquestions جملة تامة واحدة أو جملتين مرتبتين، لا كلمات متناثرة، بلا ترقيم ولا شرطة في أوله؛ وفي text فقرة قصيرة أو فقرتين (سطر فارغ بينهما) تلخص الأسبوع أو تجيبه، بلا تكرار لما في المربعات.`;
@@ -330,6 +335,7 @@ async function advAsk(c, review, fin) {
     `## تقرير الأسبوع من التطبيق\n${reportExport(P)}`,
     `## إنجازه في أيام الأسبوع (عدد ما أُنجز، من الأحد إلى السبت)\n${advChartOf(c.week).join('، ')}`,
     `## مهامه في «خطِّط» وغيرها (بمعرّفاتها)\n${advTasksText(c.week)}`,
+    `## كتبه ومشاريعه وأهدافه (بمعرّفاتها)\n${advMoreText()}`,
     `## أهداف الأسابيع المفتوحة (لمهمة جديدة في السلسلة)\n${advGoalsText()}`,
     `## قوائمه (لـ shop)\n${S.lists.map((l) => `- ${l.name}`).join('\n') || 'لا قوائم'}`,
     `## أعماله في «مؤلفاتي» (العناوين والأرقام وحدها)\n${await advWritingText()}`,
@@ -403,6 +409,12 @@ function advActLabel(a) {
     case 'idea': return `فكرة: «${a.title}»`;
     case 'done': return `${n}: أُنجزت ${a.date && a.date !== today() ? dueLabel(a.date) : 'اليوم'}`;
     case 'del': return `حذف ${t && isGoal(t) ? 'الهدف' : 'مهمة'} ${n}`;
+    case 'book': return `كتاب جديد «${a.title}» في «${BOOK_STATUS[a.list] || BOOK_STATUS.want}»`;
+    case 'bkst': { const b = getBook(a.task); return `«${b ? b.title : 'الكتاب'}» يصير «${BOOK_STATUS[a.list] || ''}»`; }
+    case 'proj': return `مشروع جديد «${a.title}»`;
+    case 'goal': { const g = kgOf(a.task), gn = g ? `«${g.text}»` : 'الهدف'; return a.list ? `${gn}: ${KH_GSTAT[a.list] || ''}` : `${gn} يصير «${a.title}»`; }
+    case 'ygoal': { const v = kgOf(a.wg); return `هدف سنة جديد «${a.title}»${v ? ` تحت رؤية «${v.text}»` : ''} | ${khKeyLabel(advYk(a))}`; }
+    case 'note': return `ملاحظة جديدة «${a.title}»`;
     default: return `مهمة جديدة «${a.title}»${a.days ? ` في ${advDaysName(a.days)}` : a.date ? ` يوم ${a.date}` : ''}`;
   }
 }
@@ -413,7 +425,11 @@ function advShopList(a) {
 }
 function advActOk(a) {
   if (a.type === 'rem') return !!a.title.trim() && !(a.date && a.date < today()) && !(a.time && (a.date || today()) === today() && minutesOf(a.time) <= minutesOf(new Date().toTimeString().slice(0, 5)));
-  if (a.type === 'shop' || a.type === 'idea') return !!a.title.trim();
+  if (a.type === 'shop' || a.type === 'idea' || a.type === 'note' || a.type === 'proj') return !!a.title.trim();
+  if (a.type === 'book') return !!a.title.trim() && (!a.list || !!BOOK_STATUS[a.list]);
+  if (a.type === 'bkst') { const b = getBook(a.task); return !!b && !!BOOK_STATUS[a.list] && b.status !== a.list; }
+  if (a.type === 'goal') { const g = kgOf(a.task); return !!g && (a.list ? !!KH_GSTAT[a.list] && g.status !== a.list : !!a.title.trim() && a.title.trim() !== g.text); }
+  if (a.type === 'ygoal') { const v = kgOf(a.wg); return !!a.title.trim() && !!v && v.level === 'life' && v.status === 'open' && khYearChoices('').some(([k]) => k === advYk(a)) && advYk(a)[0] === khCt(); } // (the plan's own calendar: one of the other would turn the whole plan to it)
   if (a.type === 'add') {
     if (!a.title.trim() || (a.date && a.date < today())) return false;
     const wg = kgOf(a.wg), mg = wg && wg.level === 'week' ? kgOf(wg.parent) : null;
@@ -447,6 +463,7 @@ function advApply(a) {
     return '';
   }
   if (a.type === 'idea') { const x = normalizeIdea({ text: a.title.trim(), details: a.text || '', created: Date.now() }); S.ideas.push(x); a.made = x.id; return ''; }
+  if (ADV_COLL[a.type]) return advApplyMore(a);
   if (a.type !== 'add') { const t0 = getTask(a.task); a.prev = JSON.stringify(t0); }
   if (a.type === 'done') { toggle(a.task, a.date || today(), true); return doneOn(getTask(a.task), a.date || today()) ? '' : 'لم تُشطب.'; }
   if (a.type === 'del') { dropTask(a.task); return ''; }
@@ -485,6 +502,7 @@ function advUndo(v) {
   else if (a.type === 'idea') S.ideas = S.ideas.filter((x) => x.id !== a.made);
   else if (a.type === 'shop') { if (a.prev) { const i = S.shop.findIndex((x) => x.id === a.made); if (i >= 0) S.shop[i] = normalizeShop(JSON.parse(a.prev)); } else S.shop = S.shop.filter((x) => x.id !== a.made); }
   else if (a.type === 'add') dropTask(a.made);
+  else if (ADV_COLL[a.type]) advUndoMore(a);
   else if (a.prev) {
     const old = normalize(JSON.parse(a.prev)), i = S.tasks.findIndex((x) => x.id === old.id), cur = i >= 0 ? S.tasks[i] : null;
     const before = cur ? khTiming(cur) : null;
@@ -494,6 +512,62 @@ function advUndo(v) {
   a.undone = true; c.updated = Date.now();
   save(); render();
   toast('تراجعت عنه');
+}
+// (v335) the books, projects, goals of «خطِّط» and notes: added, or changed, by his ask or tap; «تراجع» takes it back
+const advYk = (a) => (/^[gh]\d{4}$/.test(a.list || '') ? a.list : khYrKey(today()));
+function advApplyMore(a) {
+  const col = ADV_COLL[a.type];
+  if (ADV_NEW.includes(a.type)) {
+    let x;
+    if (a.type === 'book') {
+      const st = BOOK_STATUS[a.list] ? a.list : 'want';
+      x = normalizeBook({ title: a.title.trim(), author: a.text.trim(), status: st, start: st === 'reading' ? today() : '' });
+    }
+    if (a.type === 'proj') x = normalizeProject({ name: a.title.trim(), desc: a.text.trim(), created: Date.now(), color: PROJECT_COLORS[S.projects.length % PROJECT_COLORS.length][0] });
+    if (a.type === 'ygoal') { const v = kgOf(a.wg); x = normalizeKGoal({ level: 'year', roleId: v.roleId, parent: v.id, text: a.title.trim(), why: a.text.trim(), period: advYk(a) }); }
+    if (a.type === 'note') x = normalizeMemo({ title: a.title.trim(), html: plainToNoteHTML(a.text.trim()) });
+    S[col].push(x); a.made = x.id;
+    return '';
+  }
+  if (a.type === 'bkst') {
+    const b = getBook(a.task);
+    a.prev = JSON.stringify(b);
+    const st = a.list;
+    if (st === 'reading') { b.start = b.start || today(); b.end = ''; }
+    if (st === 'read') b.end = b.start ? today() : '';
+    if (st === 'stalled') b.end = today();
+    if (st === 'want') { b.start = ''; b.end = ''; }
+    b.status = st;
+    return '';
+  }
+  if (a.type === 'goal') {
+    const g = kgOf(a.task);
+    a.prev = JSON.stringify(g);
+    if (a.list) { g.status = a.list; g.closedAt = a.list === 'open' ? '' : today(); } else g.text = a.title.trim();
+    if (!a.list && g.level === 'year') khNameProj(g); // (a project's name follows its year goal, v126)
+    return '';
+  }
+  return 'لا أعرف هذا التعديل.';
+}
+function advUndoMore(a) {
+  const col = ADV_COLL[a.type];
+  if (ADV_NEW.includes(a.type)) { S[col] = S[col].filter((x) => x.id !== a.made); if (col === 'kgoals') S.projects.forEach((p) => { if (p.ygoal === a.made) p.ygoal = ''; }); return; }
+  if (!a.prev) return;
+  const old = JSON.parse(a.prev), i = S[col].findIndex((x) => x.id === old.id);
+  const back = col === 'books' ? normalizeBook(old) : normalizeKGoal(old);
+  if (i >= 0) S[col][i] = back; else S[col].push(back);
+  if (col === 'kgoals' && back.level === 'year') khNameProj(back);
+}
+// what it gets read of them, with their ids
+function advMoreText() {
+  const bk = S.books.filter((b) => b.status !== 'read' || (b.end && b.end >= addDays(today(), -60))).slice(0, 80)
+    .map((b) => `- [${b.id}] «${b.title}»${b.author ? ` | ${b.author}` : ''} | ${BOOK_STATUS[b.status]}${b.pages ? ` | صفحة ${b.page || 0} من ${b.pages}` : ''}`);
+  const pj = S.projects.filter((p) => !p.doneAt).slice(0, 60).map((p) => { const g = kgOf(p.ygoal); return `- [${p.id}] «${p.name}»${g ? ` | هدف السنة «${g.text}»` : ' | ليس هدف سنة بعد'}`; });
+  const lv = { life: 'رؤية', year: 'هدف سنة', month: 'هدف شهر', week: 'هدف أسبوع' };
+  const gs = S.kgoals.filter((g) => g.level !== 'week' && (g.status === 'open' || (g.closedAt && g.closedAt >= addDays(today(), -30)))).slice(0, 80)
+    .map((g) => { const r = khRole(kgRoleId(g) || g.roleId); return `- [${g.id}] ${lv[g.level]} «${g.text}»${g.level === 'year' ? ` | ${khKeyLabel(g.period)}` : ''}${r ? ` | الدور: ${r.name}` : ''} | ${KH_GSTAT[g.status]}`; });
+  const yrs = khYearChoices('').filter(([k]) => k[0] === khCt()).map(([k, l]) => `${k} (${l})`).join('، ');
+  return `### كتب القراءة\n${bk.join('\n') || '(لا كتب)'}\n### المشاريع\n${pj.join('\n') || '(لا مشاريع)'}\n### أهداف «خطِّط» (الرؤى وأهداف السنة والشهر؛ وأهداف الأسابيع في القسم التالي)\n${gs.join('\n') || '(لا أهداف)'}\n### السنوات الممكنة لهدف سنة جديد (list)\n${yrs}`;
 }
 function advDecide(v, ok) {
   const [cid, mid, aid] = String(v).split('|');
@@ -546,6 +620,7 @@ document.addEventListener('click', (e) => {
   if (a === 'undo') advUndo(v);
   if (a === 'quote') advQuote(v);
   if (a === 'draft-now') advDraftNow(v);
+  if (a === 'down') { advToEnd(true); return; }
   if (a === 'list') { advUi.list = true; render(); window.scrollTo({ top: 0 }); }
   if (a === 'list-x') { advUi.list = false; render(); }
   if (a === 'open') { advUi.chat = v; advUi.list = false; if (ui.tab !== 'advisor') go('advisor'); else render(); advScroll(); }
@@ -645,7 +720,30 @@ function advBadge() {
   const n = S.advisor.filter((c) => c.unread).length;
   b.hidden = !n;
   b.textContent = n ? digitsOut(n) : '';
+  advOpenAtEnd();
+  if (ui.tab === 'advisor') advDownBtn();
 }
+// (v335, his words: «كل ما طلعت من مستشار ثم رجعت، بدأ بي من الأول… فأنزل لأرى آخر ما جرى»): coming to the page, or to
+// another chat, it opens at the last of the talk; and «↓ آخر الحوار» brings him back down when he goes up
+let advSeen = '';
+function advOpenAtEnd() {
+  const at = ui.tab === 'advisor' && !advUi.list ? `c:${advUi.chat}` : '';
+  if (at && at !== advSeen) setTimeout(() => { if (ui.tab === 'advisor') advToEnd(false); }, 80);
+  advSeen = at;
+}
+function advToEnd(smooth) {
+  const l = document.querySelector('.adv-chat > :last-child');
+  if (!l) return;
+  const form = document.querySelector('.adv-in'), pad = (form ? form.offsetHeight : 0) + 80;
+  window.scrollTo({ top: Math.max(0, l.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + pad), behavior: smooth ? 'smooth' : 'auto' });
+}
+function advDownBtn() {
+  const b = document.getElementById('advDown');
+  if (!b) return;
+  const l = document.querySelector('.adv-chat > :last-child');
+  b.hidden = !(l && l.getBoundingClientRect().bottom - window.innerHeight > window.innerHeight * 0.6);
+}
+window.addEventListener('scroll', () => { if (ui.tab === 'advisor') advDownBtn(); }, { passive: true });
 setTimeout(advAuto, 8000);
 setInterval(() => { if (document.visibilityState === 'visible') advAuto(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(advAuto, 3000); });

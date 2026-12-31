@@ -3678,3 +3678,6 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 }
 .kh-mmbar + small { white-space: normal; }
 .kh-mmsub { display: block; text-align: center; margin-top: 6px; color: var(--muted); }
+/* v335: «↓ آخر الحوار» in «مستشارك» */
+.adv-down { position: fixed; bottom: calc(var(--tabbar-h, 64px) + env(safe-area-inset-bottom, 0px) + 70px); inset-inline-start: 50%; transform: translateX(50%); z-index: 31; border-radius: 20px; padding: 6px 14px; font-size: .9rem; background: var(--accent); color: #fff; border: 0; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.adv-down[hidden] { display: none; }
