@@ -3533,7 +3533,8 @@ function lbTagsHTML(tags) {
     const name = cat.name, items = by.get(name) || [], deep = tpDeep(name, by), kids = benCatKids(cat.id), v = encodeURIComponent(name);
     const nh = deep.filter((x) => x.h).length, nf = deep.length - nh;
     const nb = new Set(deep.map((x) => (x.f ? benefitBookTitle(x.f) : x.b.title))).size;
-    const last = items.length - 1, mv = (x, i) => (items.length > 1 ? `<span class="lb-tg-mv">${i ? `<button type="button" class="ghost sm" data-action="lbt-up" data-v="${v}" data-k="${lbTgKey(x)}" aria-label="انقله فوق">▲</button>` : ''}${i < last ? `<button type="button" class="ghost sm" data-action="lbt-dn" data-v="${v}" data-k="${lbTgKey(x)}" aria-label="انقله تحت">▼</button>` : ''}</span>` : '');
+    // (v326, his words «ما يحتاج الترتيب، يكون في المنتج النهائي»): no ▲▼ on the items; the order he saved stays as it is
+    const mv = () => '';
     const ren = libShelf.tgRen === name ? `<div class="lb-tg-ren"><input type="text" id="lbTgName" dir="rtl" value="${esc(name)}" maxlength="40" autocomplete="off" data-novoice aria-label="اسم الموضوع"><button type="button" class="primary sm" data-action="lbt-rensave" data-v="${v}">احفظ الاسم</button><button type="button" class="ghost sm" data-action="lbt-renx" data-v="${v}">إلغاء</button></div>` : '';
     const add = libShelf.tgAdd === name ? `<div class="lb-tg-ren"><input type="text" id="lbTgAdd" dir="rtl" maxlength="40" autocomplete="off" data-novoice placeholder="فرع جديد تحت «${esc(name)}»" aria-label="فرع جديد"><button type="button" class="primary sm" data-action="lbt-addsave" data-v="${v}">أضفه</button><button type="button" class="ghost sm" data-action="lbt-addx" data-v="${v}">إلغاء</button></div>` : '';
     const open = openC && (openC.id === cat.id || benCatIn(openC.id, cat.id));
