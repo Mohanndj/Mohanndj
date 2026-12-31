@@ -421,9 +421,11 @@ function awareStats(P) {
   let planned = 0, ate = 0, tracked = 0, kcal = 0;
   const gcount = {}, hLines = [];
   const mealsOn = (d) => mealsOf(parse(d).getDay()).filter((x) => !x.created || dayOfTs(x.created) <= d);
-  const planDays = all.filter((d) => mealsOn(d).length);
+  const planDays = all.filter((d) => { const r = S.mealDone.find((x) => x.id === d); return r && r.plan ? r.plan.length : mealsOn(d).length; });
   for (const d of planDays) {
-    const items = mealsOn(d).flatMap((x) => x.items);
+    const rec = S.mealDone.find((x) => x.id === d);
+    // (v328) the plan of that day as kept when he ticked, if kept; else the plan as it is now
+    const items = rec && rec.plan ? rec.plan.map((y) => ({ id: y.i, kcal: y.k, groups: y.g, ...Object.fromEntries(NUTR.filter(([k]) => k !== 'kcal').map(([k]) => [k, 0])) })) : mealsOn(d).flatMap((x) => x.items);
     planned += items.length;
     const eaten = eatenOn(d);
     if (!eaten.length) continue;

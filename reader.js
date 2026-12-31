@@ -449,7 +449,7 @@ document.addEventListener('click', (e) => {
       const w = list.find((k) => k.id === x.wr.b), c = w && w.chapters.find((k) => k.id === x.wr.ch);
       if (!c) { toast('لم أجد فصله: لعلك حذفته من كتابك.'); delete x.wr; save(); render(); return; }
       if (a === 'lb-sum-open') { ui.tab = 'writing'; wrUi.tab = 'book'; wrUi.book = w.id; render(); wrEdit(w, c.id); return; }
-      if (lbPushArmed !== x.id) { lbPushArmed = x.id; el.textContent = 'متأكد؟ يحلّ محلّ نص فصله'; el.classList.add('armed'); setTimeout(() => { if (lbPushArmed === x.id) lbPushArmed = ''; if (el.isConnected) { el.textContent = 'انقل التعديل إلى فصله'; el.classList.remove('armed'); } }, 4000); return; }
+      if (lbPushArmed !== x.id) { lbPushArmed = x.id; const fn = new Set([...String(c.html || '').matchAll(/data-fn="([^"]+)"/g)].map((m) => m[1]).filter((id) => (c.notes || {})[id] !== undefined)).size; el.textContent = `متأكد؟ يحلّ محلّ نص فصله${fn ? `، ويمحو منه ${plural(fn, 'حاشية واحدة', 'حاشيتين', 'حواشٍ', 'حاشية')}` : ''}`; el.classList.add('armed'); setTimeout(() => { if (lbPushArmed === x.id) lbPushArmed = ''; if (el.isConnected) { el.textContent = 'انقل التعديل إلى فصله'; el.classList.remove('armed'); } }, 4000); return; }
       lbPushArmed = '';
       c.html = lbSumHTML(x); c.notes = {}; c.nhtml = {}; c.updated = Date.now();
       await wrSave(w);
@@ -1069,7 +1069,7 @@ async function rdXGo() {
     }
   } finally { st.xBusy = false; }
   if (rdState !== st) return;
-  const done = list.filter((h) => h.t);
+  const done = list.map(rdLiveHl).filter((h) => h.t);
   if (!done.length) { say('لا نص مقروء في هذه التظليلات بعد.', true); return; }
   const ar = (x) => digitsOut(String(x));
   const color = c ? (RD_COLORS.find(([k]) => k === c) || [])[2] : '';
@@ -1104,6 +1104,9 @@ async function rdXGo() {
 
 // ---------- highlights ----------
 const rdHl = (id) => { const b = rdBook(); return b ? b.hl.find((h) => h.id === id) : null; };
+// a sync may replace the books while Claude writes: what comes back is kept in the book and highlight as they are now
+const rdLiveHl = (h) => { if (!h) return h; for (const b of S.books) { const x = b.hl && b.hl.find((y) => y.id === h.id); if (x) return x; } return h; };
+const rdLiveBook = (b) => (b && getBook(b.id)) || b;
 function rdPaintHl(p) {
   const pg = rdPg(p), b = rdBook();
   if (!pg || !b) return;
@@ -1775,6 +1778,7 @@ async function rdRead(h, el, say = rdBusy) {
     // « », whatever the AI returned; the ornate brackets of a verse and square brackets stay
     const text = rdGuil(String((res && res.text) || '').trim().replace(/\u0627\u064B/g, '\u064B\u0627'));
     if (!text) { say('لم يجد الذكاء الاصطناعي نصاً مقروءاً فيما ظلّلته.', true); return null; }
+    h = rdLiveHl(h);
     h.t = text;
     const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim();
     if (tt) h.tt = tt.slice(0, 120); // (v243) its title, asked in the same reading
@@ -1817,7 +1821,9 @@ function rdChatHTML(h) {
     : '<button type="button" class="ghost rd-chat-on" data-rd="chaton">💬 حاوره عن النص</button>';
 }
 async function rdChatSend(el) {
-  const st = rdState, h = rdHl(st.ex), b = rdBook(), inp = $('rdChatIn');
+  const st = rdState;
+  let h = rdHl(st.ex);
+  const b = rdBook(), inp = $('rdChatIn');
   if (!h || !b || !inp) return;
   const q = inp.value.trim();
   if (!q) { inp.focus(); return; }
@@ -1835,6 +1841,7 @@ async function rdChatSend(el) {
     });
     const a = String((res && res.text) || '').trim();
     if (!a) throw new Error('empty');
+    h = rdLiveHl(h);
     h.q.push({ q, a, at: Date.now() });
     if (h.q.length > 30) h.q = h.q.slice(-30);
     save();
@@ -1848,10 +1855,12 @@ async function rdChatSend(el) {
   }
 }
 async function rdExplain(id, way, el) {
-  const st = rdState, h = rdHl(id), b = rdBook();
+  const st = rdState, b = rdBook();
+  let h = rdHl(id);
   if (!h || !b) return;
   const text = await rdRead(h, el);
   if (!text || rdState !== st) return;
+  h = rdLiveHl(h);
   if (st.ex !== h.id) st.chat = false;
   st.ex = h.id; st.exWay = way;
   rdBubbleHide(true);
@@ -1884,6 +1893,7 @@ async function rdExplain(id, way, el) {
     });
     const out = String((res && res.text) || '').trim();
     if (!out) throw new Error('empty');
+    h = rdLiveHl(h);
     h.x[way] = out; // kept with the highlight even if he closed the reader: not paid for again
     save();
     if (rdState !== st || st.ex !== h.id || st.exWay !== way || $('rdPop').hidden) return;
@@ -1935,7 +1945,7 @@ async function rdSumMake(el) {
   }
   const text = parts.map(([, t]) => t).join('\n\n');
   const sum = normalizeSum({ id: uid(), from: a, to: z, n: hls.length, text, at: Date.now() });
-  b.sums.push(sum);
+  rdLiveBook(b).sums.push(sum);
   save();
   if (el.isConnected) el.disabled = false;
   const m = $('rdSumMsg');
@@ -2090,7 +2100,7 @@ async function rdBenTitle(h, text, el) {
       prompt: `Give a short Arabic title (2 to 7 words) that names the main idea of this text, as a reader would title a note of a benefit he took from it; no quotation marks, no ending punctuation.\n\n${text.slice(0, 6000)}`,
     });
     const tt = String((res && res.title) || '').replace(/^[«"'\s]+|[»"'.،:\s]+$/g, '').trim().slice(0, 120);
-    if (tt && h) { h.tt = tt; save(); }
+    if (tt && h) { rdLiveHl(h).tt = tt; save(); }
     rdBusy('');
     return tt;
   } catch { rdBusy(''); return ''; } // no title: the benefit opens as before, his to title
@@ -2338,12 +2348,13 @@ async function rdAskSend(el) {
         prompt: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img } },
           { type: 'text', text: `${book}\nThe image is the page he is reading now (${rdPgName(b, p)}).${prev ? `\nHis earlier questions:\n${prev}\n` : ''}\nHis question: ${q}\n\nAnswer briefly. Answer from this page when it answers the question, and then say in a last short line which part of the page you relied on; when the page does not answer it, begin with «ليس في هذه الصفحة جوابه، ومن علمي:» and answer from your own knowledge.` }] });
       if (!String((res && res.text) || '').trim()) throw new Error('empty');
-      b.ask.q.push({ id: uid(), p, q, a: String(res.text).trim(), at: Date.now() });
-      if (b.ask.q.length > 60) b.ask.q = b.ask.q.slice(-60);
+      const lb = rdLiveBook(b);
+      lb.ask.q.push({ id: uid(), p, q, a: String(res.text).trim(), at: Date.now() });
+      if (lb.ask.q.length > 60) lb.ask.q = lb.ask.q.slice(-60);
     }
     const a = String((res && res.text) || '').trim();
     if (!a) throw new Error('empty');
-    if (x) { x.c.push({ q, a, at: Date.now() }); if (x.c.length > 30) x.c = x.c.slice(-30); }
+    if (x) { const lx = rdLiveBook(b).ask.r.find((m) => m.id === x.id) || x; lx.c.push({ q, a, at: Date.now() }); if (lx.c.length > 30) lx.c = lx.c.slice(-30); }
     save();
     if (rdState !== st) return;
     st.ask.toEnd = true;
@@ -2383,8 +2394,9 @@ async function rdAskRange(k, el) {
     const t = String((res && res.text) || '').trim();
     if (!t) throw new Error('empty');
     const x = { id: uid(), a, z, k, t, n: String(res.notes || '').trim(), at: Date.now(), c: [] };
-    b.ask.r.push(x);
-    if (b.ask.r.length > 30) b.ask.r = b.ask.r.slice(-30);
+    const lb = rdLiveBook(b);
+    lb.ask.r.push(x);
+    if (lb.ask.r.length > 30) lb.ask.r = lb.ask.r.slice(-30);
     save();
     if (rdState !== st) return;
     st.ask.open = x.id;

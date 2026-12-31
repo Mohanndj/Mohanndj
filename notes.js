@@ -85,6 +85,8 @@ function openMemo(id) {
   closePalettes();
   $('meRecBar').hidden = true;
   renderMemoAudios();
+  // (v328) the note as it opened: closing it unchanged does not bring it to the top nor change its date
+  mstate.snap = m ? memoSnap() : '';
   const d = medit();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
   try { document.execCommand('styleWithCSS', false, true); } catch {}
@@ -98,6 +100,7 @@ function memoStamp(m) {
 }
 function setMemoStatus(t) { $('meStatus').textContent = t; }
 
+const memoSnap = () => JSON.stringify([$('meTitle').value.trim(), cleanNoteHTML($('meBody').innerHTML), $('mePin').getAttribute('aria-pressed') === 'true']);
 function saveMemoNow() {
   if (!mstate) return;
   clearTimeout(mstate.timer);
@@ -106,8 +109,11 @@ function saveMemoNow() {
   const text = noteText(html);
   const old = getMemo(mstate.id);
   if (!old && !title && !text) return; // nothing written yet (recordings save the note themselves)
+  const pin = $('mePin').getAttribute('aria-pressed') === 'true';
+  if (old && ((mstate.snap && memoSnap() === mstate.snap) || (old.title === title && old.html === html && !!old.pinned === pin))) { mstate.dirty = false; return; }
   const m = normalizeMemo({ ...(old || {}), id: mstate.id, title, html, body: text, pinned: $('mePin').getAttribute('aria-pressed') === 'true', updated: Date.now() });
   if (old) Object.assign(old, m); else S.memos.push(m);
+  mstate.snap = memoSnap();
   mstate.isNew = false;
   mstate.dirty = false;
   $('meDel').hidden = false;

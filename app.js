@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 327;
+const APP_VERSION = 328;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2270,7 +2270,12 @@ function importData(file) {
       if (!Array.isArray(data.lists)) S.lists = DEFAULT_LISTS.map(normalizeList);
       // photos stay on this device; imported phrases are added to them
       S.inspire = [...S.inspire.filter((x) => x.type === 'image'), ...(Array.isArray(data.inspire) ? data.inspire : []).filter((x) => x.type !== 'image').map(normalizeInspire)];
-      if (data.settings) Object.assign(S.settings, data.settings);
+      if (data.settings) {
+        // the key of his writing cloud stays the one its files are locked with now (else they could not be opened)
+        const wk = S.settings.wrKey, keep = wk && typeof Sync !== 'undefined' && Sync.inCloud('wrKey');
+        Object.assign(S.settings, data.settings);
+        if (keep) S.settings.wrKey = wk;
+      }
       // the books he writes (v154): each one in the file is put back, the newer of the two kept; none here is removed
       if (Array.isArray(data.writing) && typeof WBooks !== 'undefined') {
         WBooks.all().then((have) => Promise.all(data.writing.map(normalizeWBook).filter((b) => { const h = have.find((x) => x.id === b.id); return !h || b.updated >= h.updated; }).map(WBooks.put)))

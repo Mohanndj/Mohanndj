@@ -204,7 +204,7 @@ function newEntry(tplId, d = today()) {
 
 function openJournal(id, tplId) {
   const j = id ? getJ(id) : newEntry(tplId);
-  jstate = { id: j.id, isNew: !id, timer: null, draft: id ? null : j };
+  jstate = { id: j.id, isNew: !id, timer: null, draft: id ? null : j, snap: id ? jSnap(j) : '' };
   renderJEditor(j);
   const d = jed();
   if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');
@@ -256,11 +256,14 @@ function readJ() {
   return j;
 }
 
+// (v328) what he wrote, without its date of change and the day's facts: opening an entry and closing it unchanged keeps it as it was
+const jSnap = (j) => JSON.stringify({ ...j, updated: 0, facts: 0 });
 function saveJNow() {
   if (!jstate) return;
   clearTimeout(jstate.timer);
   const j = readJ();
   if (!j) return;
+  if (!jstate.isNew && jstate.snap && jSnap(j) === jstate.snap) return;
   if (jstate.isNew) {
     if (jEmpty(j)) return; // nothing written yet: nothing to keep
     S.journal.push(j);
@@ -278,6 +281,7 @@ function saveJNow() {
   }
   j.updated = Date.now();
   j.facts = dayFacts(j.date);
+  jstate.snap = jSnap(j);
   save();
   setJStatus('حُفظت ✓');
 }

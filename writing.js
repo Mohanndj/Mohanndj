@@ -3696,6 +3696,7 @@ const WrCloud = (() => {
           const text = f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content;
           w = normalizeWBook(await open(text));
         } catch { bad++; continue; }
+        if (wrState && wrState.book.id === w.id) continue; // (opened while it read: what he writes is not replaced)
         const here = wrBook(w.id);
         if (!here) { wrUi.list.push(w); await WBooks.put(w); back++; st.sent[w.id] = w.updated; }
         else if (w.updated > here.updated) { Object.assign(here, w); await WBooks.put(here); back++; st.sent[w.id] = w.updated; }

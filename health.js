@@ -22,7 +22,13 @@ function normalizeMeal(m) {
   if (!items.length && m.name && (m.kcal || m.desc)) items = [normalizeItem({ name: m.name, qty: m.desc, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, fiber: m.fiber })];
   return { id: m.id || uid(), dow: Math.min(6, Math.max(0, Number(m.dow) || 0)), slot: SLOTS[m.slot] ? m.slot : 'lunch', name: String(m.name || ''), items, created: m.created || Date.now() };
 }
-function normalizeMealDone(x) { return { id: x.id || today(), ids: Array.isArray(x.ids) ? x.ids.map(String) : [] }; }
+function normalizeMealDone(x) {
+  const o = { id: x.id || today(), ids: Array.isArray(x.ids) ? x.ids.map(String) : [] };
+  // (v328) that day's plan as it was when he ticked «أكلته» (each item: id, calories, groups), so the report of a past month
+  // does not change when he replaces his meal plan
+  if (Array.isArray(x.plan)) o.plan = x.plan.filter((y) => y && y.i).map((y) => ({ i: String(y.i), k: Number(y.k) || 0, g: Array.isArray(y.g) ? y.g.filter((g) => GROUPS[g]) : [] }));
+  return o;
+}
 const hProfile = () => ({ goal: 'balance', kcal: 0, protein: 0, likes: '', avoid: '', snack: true, ...(S.settings.health || {}) });
 const SLOT_ORDER = Object.keys(SLOTS);
 const mealsOf = (dow) => S.meals.filter((m) => m.dow === dow).sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot));
@@ -396,6 +402,7 @@ document.addEventListener('click', (e) => {
       let rec = S.mealDone.find((x) => x.id === d);
       if (!rec) { rec = normalizeMealDone({ id: d }); S.mealDone.push(rec); }
       rec.ids = rec.ids.includes(v) ? rec.ids.filter((x) => x !== v) : [...rec.ids, v];
+      rec.plan = mealsOf(parse(d).getDay()).flatMap((m) => m.items).map((x) => ({ i: x.id, k: x.kcal, g: x.groups }));
       S.mealDone = S.mealDone.filter((x) => x.id >= addDays(d, -400)); // a year, for the monthly report
       save(); render();
       break;

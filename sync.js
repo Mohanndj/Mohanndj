@@ -82,7 +82,23 @@ const Sync = (() => {
     if ((idList(l) || idList(r)) && Array.isArray(l) && Array.isArray(r)) return mergeList(Array.isArray(b) ? b : [], l, r);
     // a list of plain values made on both sides at once (eaten items of the same day): both kept
     if (b === undefined && Array.isArray(l) && Array.isArray(r) && [...l, ...r].every((x) => !isObj(x))) return [...new Set([...l, ...r])];
+    // a list of day entries without ids (a book's reading log: one entry a day) changed on both sides: merged day by day,
+    // so the pages read on the other device in those days are not lost
+    if (Array.isArray(l) && Array.isArray(r) && (dayList(l) || dayList(r)) && [b, l, r].every((x) => !Array.isArray(x) || !x.length || dayList(x))) return mergeDays(Array.isArray(b) ? b : [], l, r);
     return l;
+  }
+  const dayList = (a) => Array.isArray(a) && a.length > 0 && a.every((x) => isObj(x) && typeof x.d === 'string' && !('id' in x)) && new Set(a.map((x) => x.d)).size === a.length;
+  function mergeDays(b, l, r) {
+    const B = new Map(b.map((x) => [x.d, x])), L = new Map(l.map((x) => [x.d, x])), R = new Map(r.map((x) => [x.d, x]));
+    const out = [];
+    for (const d of new Set([...L.keys(), ...R.keys()])) {
+      let v;
+      if (L.has(d) && R.has(d)) v = merge3(B.get(d), L.get(d), R.get(d));
+      else if (L.has(d)) v = B.has(d) && same(L.get(d), B.get(d)) ? undefined : L.get(d); // deleted there, unchanged here
+      else v = B.has(d) && same(R.get(d), B.get(d)) ? undefined : R.get(d);
+      if (v !== undefined) out.push(v);
+    }
+    return out.sort((x, y) => (x.d < y.d ? -1 : x.d > y.d ? 1 : 0));
   }
 
   // (v148) what this device recalculates by itself on every redraw (a linked science's, book's or plan's days, a reading task's

@@ -332,12 +332,14 @@ function rnQsSave(b, from, to, d) {
 }
 // (v194, his choice «أ: انقلها إلى التبويب») answers saved as a benefit by v192/v193 (and by a device still on
 // them) move to «بعد الجلسة»: the same id, the page saved as the page reached, no «from»
+const AFTER_BEN_UNTIL = new Date(2026, 10, 23).getTime();
 function afterFromBenefits() {
   const qs = RN_QS.map(([q]) => q);
   const keep = [];
   let moved = false;
   for (const f of S.benefits) {
-    const b = f.bookId && !f.lesson && !(f.voices || []).length ? getBook(f.bookId) : null;
+    // (v328, his yes) only what was written before v194 (22 November 2026): a benefit he writes in that form now stays a benefit
+    const b = f.bookId && !f.lesson && !(f.voices || []).length && f.created && f.created < AFTER_BEN_UNTIL ? getBook(f.bookId) : null;
     const parts = b ? f.text.split(/\n\n(?=(?:ماذا بقي في ذهني؟|هل أوافقه؟ ولماذا؟)\n)/) : [];
     const a = ['', ''];
     const ok = parts.length && parts.every((x) => { const i = qs.findIndex((q) => x.startsWith(`${q}\n`)); if (i < 0 || a[i]) return false; a[i] = x.slice(qs[i].length + 1).trim(); return true; });
