@@ -3593,3 +3593,39 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 @media (max-width: 767px) { .top-actions { gap: 0; } .head-btn { padding: 4px 3px; font-size: .66rem; } }
 .adv-bars i.later { background: var(--line); }
 .adv-qs { list-style: none; padding-inline-start: 4px; }
+/* (v330, his words: «بمربعات بصرياً تكون سهلة قراءتها… مثل أوشال») an advisor reply: each part a box, its heading in Ruqaa dark red */
+.adv-a { max-width: 100%; width: 100%; padding: 10px; background: #fbf7f1; border-color: #e7dccb; }
+.adv-lead p, .adv-box p { margin: 0 0 6px; }
+.adv-lead { padding: 2px 4px 6px; font-size: 1.02rem; }
+.adv-box { background: #fff; border: 1px solid #eadfce; border-inline-start: 4px solid #7f1d1d; border-radius: 10px; padding: 8px 12px 6px; margin: 0 0 10px; }
+.adv-box:last-child { margin-bottom: 0; }
+.adv-box h4 { margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid #eadfce; font-family: 'Aref Ruqaa', var(--font-display), serif; font-weight: 700; font-size: 1.08rem; color: #7f1d1d; }
+.adv-rows { display: flex; flex-direction: column; }
+.adv-row { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; line-height: 1.75; }
+.adv-row + .adv-row { border-top: 1px dashed #eadfce; }
+.adv-mk { flex: none; width: 24px; height: 24px; margin-top: 3px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 700; background: #f3ece2; color: #7f1d1d; }
+.adv-tx { flex: 1; min-width: 0; }
+.adv-k-good { border-inline-start-color: #15803d; } .adv-k-good .adv-mk { background: #dcfce7; color: #15803d; }
+.adv-k-bad { border-inline-start-color: #b91c1c; } .adv-k-bad .adv-mk { background: #fee2e2; color: #b91c1c; }
+.adv-k-why { border-inline-start-color: #b45309; } .adv-k-why .adv-mk { background: transparent; color: #b45309; font-size: .55rem; }
+.adv-k-ask { border-inline-start-color: #1d4ed8; } .adv-k-ask .adv-mk { background: #dbeafe; color: #1d4ed8; }
+.adv-k-sol .adv-mk { background: #7f1d1d; color: #fff; }
+.adv-box .adv-chart { border: 0; padding: 14px 0 0; margin: 0; }
+.adv-box .adv-act { background: #fbf7f1; border-color: #eadfce; }
+.adv-act-l { font-weight: 700; }
+.adv-why { color: var(--muted); font-size: .92rem; }
+:root[data-theme="dark"] .adv-a { background: var(--card); border-color: var(--line); }
+:root[data-theme="dark"] .adv-box { background: var(--bg); border-color: var(--line); border-inline-start-color: #fca5a5; }
+:root[data-theme="dark"] .adv-box h4 { color: #fca5a5; border-color: var(--line); }
+:root[data-theme="dark"] .adv-row + .adv-row { border-color: var(--line); }
+:root[data-theme="dark"] .adv-mk { background: var(--accent-soft); color: #fca5a5; }
+:root[data-theme="dark"] .adv-box .adv-act { background: var(--card); border-color: var(--line); }
+.apd-box { border: .6pt solid #e2d6c4; border-inline-start: 2.5pt solid #7f1d1d; border-radius: 4pt; padding: 4pt 9pt 3pt; margin: 0 0 8pt; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.apd-box h2 { margin: 0 0 3pt; font-size: 14pt; border-bottom: .5pt solid #e2d6c4; }
+.apd-box p { margin: 0 0 3pt; }
+.apd-row { display: flex; gap: 6pt; padding: 2pt 0; } .apd-row + .apd-row { border-top: .4pt dashed #e2d6c4; }
+.apd-mk { flex: none; width: 13pt; color: #7f1d1d; font-weight: 700; text-align: center; }
+.apd-good { border-inline-start-color: #15803d; } .apd-good .apd-mk { color: #15803d; }
+.apd-bad { border-inline-start-color: #b91c1c; } .apd-bad .apd-mk { color: #b91c1c; }
+.apd-why .apd-mk, .apd-said .apd-mk { font-size: 7pt; color: #b45309; }
+.apd-chart .apd-bars { margin-top: 20pt; }

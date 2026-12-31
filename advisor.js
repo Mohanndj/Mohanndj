@@ -33,13 +33,15 @@ function normalizeAdvAct(a) {
     made: typeof a.made === 'string' ? a.made : '', // the task an «add» made
   };
 }
-const advList = (x) => (Array.isArray(x) ? x.map((s) => String(s || '').trim()).filter(Boolean) : []);
+// (the model may write «- »/«١- »/«**…**» in an item: the boxes give their own marks, so these are taken off)
+const advClean = (s) => String(s || '').replace(/\*\*|__|`/g, '').replace(/^\s*(?:[-•*▪●◦]+|[0-9٠-٩]+\s*[-.)\u066B:]|\([0-9٠-٩]+\))\s*/, '').trim();
+const advList = (x) => (Array.isArray(x) ? x.map(advClean).filter(Boolean) : typeof x === 'string' && x.trim() ? x.split(/\n+/).map(advClean).filter(Boolean) : []);
 function normalizeAdvMsg(m) {
   m = m && typeof m === 'object' ? m : {};
   return {
     id: m.id || uid(),
     r: m.r === 'u' ? 'u' : 'a',
-    t: String(m.t || ''),
+    t: String(m.t || '').trim(),
     at: Number(m.at) || Date.now(),
     review: !!m.review,
     done: advList(m.done), missed: advList(m.missed), causes: advList(m.causes),
@@ -85,32 +87,38 @@ const ADV_DAYS = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خم�
 function advChartHTML(ch, wk) {
   const max = Math.max(1, ...ch), t0 = today();
   const cls = (n, i) => (n ? '' : wk && addDays(wk, i) >= t0 ? 'later' : 'zero'); // (today and the days to come, with nothing yet: grey, not red)
-  return `<div class="adv-chart"><div class="muted">إنجازك في أيام الأسبوع</div>
+  return `<div class="adv-chart">
     <div class="adv-bars">${ch.map((n, i) => `<i class="${cls(n, i)}" style="height:${n ? Math.max(8, Math.round((n / max) * 100)) : 4}%" title="${ADV_DAYS[i]}: ${n}"><b>${n || ''}</b></i>`).join('')}</div>
     <div class="adv-lbl">${ADV_DAYS.map((d) => `<span>${d}</span>`).join('')}</div></div>`;
 }
-const advUl = (head, l, cls = '') => (l.length ? `<b class="adv-h">${head}</b><ul class="adv-ul ${cls}">${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
+// (v330, his words: «بمربعات بصرياً تكون سهلة قراءتها والاطلاع عليها سريعاً»: each part of a reply in its own box with its heading)
+const ADV_NUM = (i) => String(i + 1);
+function advBox(kind, head, items, mark) {
+  if (!items.length) return '';
+  return `<section class="adv-box adv-k-${kind}"><h4>${head}</h4><div class="adv-rows">${items.map((x, i) => `<div class="adv-row"><span class="adv-mk">${mark(i)}</span><span class="adv-tx">${esc(x)}</span></div>`).join('')}</div></section>`;
+}
+const advParas = (t) => String(t || '').split(/\n+/).map((x) => x.replace(/\*\*|__|`/g, '').trim()).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join('');
 function advActHTML(c, m, a) {
   const v = `${c.id}|${m.id}|${a.id}`;
   const st = a.st === 'ok' ? '<span class="adv-ok">✓ طبّقته</span>' : a.st === 'no' ? '<span class="muted">تركته</span>' : '';
-  return `<div class="adv-act${a.st ? ' adv-act-' + a.st : ''}"><div>${esc(a.label || advActLabel(a))}</div>${a.why ? `<div class="muted sm">${esc(a.why)}</div>` : ''}
+  return `<div class="adv-act${a.st ? ' adv-act-' + a.st : ''}"><div class="adv-act-l">${esc(a.label || advActLabel(a))}</div>${a.why ? `<div class="adv-why">${esc(a.why)}</div>` : ''}
     ${st || `<div class="btn-row"><button type="button" class="primary sm" data-adv="ok" data-v="${v}">طبّقه</button><button type="button" class="ghost sm" data-adv="no" data-v="${v}">لا</button></div>`}</div>`;
 }
 function advMsgHTML(c, m) {
   if (m.r === 'u') return `<div class="adv-m adv-u">${esc(m.t).replace(/\n/g, '<br>')}</div>`;
+  const text = advParas(m.t);
   const body = [
-    m.review ? '<b class="adv-h adv-t">أسبوعك باختصار</b>' : '',
-    m.t ? `<p>${esc(m.t).replace(/\n/g, '<br>')}</p>` : '',
-    advUl('ما أنجزت', m.done, 'adv-good'),
-    advUl('ما أخفقت فيه', m.missed, 'adv-bad'),
-    advUl('السبب الذي أرجّحه', m.causes),
-    m.chart ? advChartHTML(m.chart, c.week) : '',
+    text ? (m.review ? `<section class="adv-box adv-k-sum"><h4>أسبوعك باختصار</h4>${text}</section>` : `<div class="adv-lead">${text}</div>`) : '',
+    advBox('good', 'ما أنجزت', m.done, () => '✓'),
+    advBox('bad', 'ما أخفقت فيه', m.missed, () => '✕'),
+    advBox('why', m.causes.length > 1 ? 'الأسباب التي أرجّحها' : 'السبب الذي أرجّحه', m.causes, () => '●'),
+    m.chart ? `<section class="adv-box adv-k-chart"><h4>إنجازك في أيام الأسبوع</h4>${advChartHTML(m.chart, c.week)}</section>` : '',
+    advBox('sol', 'الحلول الشاملة', m.solutions, ADV_NUM),
+    advBox('ask', m.questions.length > 1 ? 'أسئلتي لك' : 'سؤالي لك', m.questions, ADV_NUM),
+    m.acts.length ? `<section class="adv-box adv-k-act"><h4>ما أقترح تعديله في «خطِّط»</h4>${m.acts.map((a) => advActHTML(c, m, a)).join('')}</section>` : '',
     m.review ? `<button type="button" class="adv-att" data-adv="pdf" data-v="${c.id}"><span class="adv-pdf">PDF</span><span><b>تقرير أسبوعك كاملاً</b><small class="muted">بطراز «أوشال» | افتحه أو احفظه أو أرسله</small></span></button>` : '',
-    advUl('حلوله الشاملة', m.solutions),
-    m.questions.length ? `<b class="adv-h">${m.questions.length > 1 ? 'أسئلتي' : 'سؤالي'}</b><ul class="adv-ul adv-qs">${m.questions.map((q, i) => `<li>${i + 1}- ${esc(q)}</li>`).join('')}</ul>` : '',
-    m.acts.length ? `<b class="adv-h">ما أقترح تعديله في «خطِّط»</b>${m.acts.map((a) => advActHTML(c, m, a)).join('')}` : '',
   ].join('');
-  return `<div class="adv-m adv-a">${body}</div>`;
+  return `<div class="adv-m adv-a">${body || '<p class="muted">لم يصل من مستشارك ردّ مفهوم. أعد السؤال.</p>'}</div>`;
 }
 
 function viewAdvisor() {
@@ -211,7 +219,8 @@ const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّ�
 ٦- تبني على ما اتُّفق عليه في الأسابيع السابقة، وتذكّره بما وعد ولم يفعل.
 ٧- الأسبوع يبدأ بالأحد. أرقام الأيام: ٠ الأحد … ٦ السبت. التواريخ بصيغة YYYY-MM-DD والساعة HH:MM.
 أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة). مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
-اكتب في الحقول نصاً عادياً بلا Markdown ولا نجوم، ولا تختم جملة برقم تليه نقطة (يُقرأ صفراً): اكتب «من أربع» أو أعد ترتيب الجملة. واترك الحقل فارغاً إن لم يكن له شيء.`;
+اكتب في الحقول نصاً عادياً بلا Markdown ولا نجوم، ولا تختم جملة برقم تليه نقطة (يُقرأ صفراً): اكتب «من أربع» أو أعد ترتيب الجملة. واترك الحقل فارغاً إن لم يكن له شيء.
+كل ما تكتبه يُعرض في مربعات بعناوينها، فاكتب كل بند في done وmissed وcauses وsolutions وquestions جملة تامة واحدة أو جملتين مرتبتين، لا كلمات متناثرة، بلا ترقيم ولا شرطة في أوله؛ وفي text فقرة قصيرة أو فقرتين (سطر فارغ بينهما) تلخص الأسبوع أو تجيبه، بلا تكرار لما في المربعات.`;
 const ADV_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['text', 'done', 'missed', 'causes', 'solutions', 'questions', 'acts'],
@@ -262,10 +271,12 @@ async function advRun(c, review) {
   advUi.busy = c.id; advUi.err = '';
   if (ui.tab === 'advisor') render();
   try {
-    const r = await advAsk(c, review);
+    let r = await advAsk(c, review);
+    if (typeof r === 'string') { try { r = JSON.parse(r); } catch { r = { text: r }; } }
+    r = r && typeof r === 'object' ? r : {};
     const live = advChat(c.id);
     if (!live) return;
-    const acts = (r.acts || []).slice(0, 5).map((a) => normalizeAdvAct({ ...a, wg: a.wg, st: '' })).filter((a) => advActOk(a));
+    const acts = (Array.isArray(r.acts) ? r.acts : []).filter((a) => a && typeof a === 'object').slice(0, 5).map((a) => normalizeAdvAct({ ...a, wg: a.wg, st: '' })).filter((a) => advActOk(a));
     live.msgs.push(normalizeAdvMsg({ r: 'a', t: r.text, done: r.done, missed: r.missed, causes: r.causes, solutions: r.solutions, questions: r.questions, acts, review, chart: review ? advChartOf(live.week) : null }));
     live.updated = Date.now();
     save();
@@ -373,7 +384,7 @@ function advPdf(cid) {
   const sols = c.msgs.filter((m) => m.r === 'a').flatMap((m) => m.solutions);
   const acts = c.msgs.flatMap((m) => m.acts).filter((a) => a.st === 'ok');
   const qa = c.msgs.filter((m) => m.r === 'u');
-  const li = (l) => (l.length ? `<ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="apd-none">لا شيء</p>');
+  const sec = (k, h, l, mk) => `<section class="apd-box apd-${k}"><h2>${h}</h2>${l.length ? l.map((x, i) => `<div class="apd-row"><span class="apd-mk">${mk(i)}</span><span>${esc(x)}</span></div>`).join('') : '<p class="apd-none">لا شيء</p>'}</section>`;
   let box = document.getElementById('print');
   if (!box) { box = document.createElement('div'); box.id = 'print'; document.body.appendChild(box); }
   let pg = document.getElementById('pageSize');
@@ -381,10 +392,11 @@ function advPdf(cid) {
   pg.textContent = '@page{size:170mm 240mm;margin:16mm 15mm}';
   box.className = '';
   box.innerHTML = `<div class="apd" dir="rtl"><h1>تقرير أسبوعك</h1><p class="apd-meta">${esc(advWeekName(c.week))} | من «مستشارك» في «الوعي الشخصي»</p>
-    <h2>إنجازك في أيام الأسبوع</h2><div class="apd-bars">${ch.map((n, i) => `<div><span style="height:${n ? Math.max(6, Math.round((n / max) * 100)) : 2}%"></span><b>${n || ''}</b><small>${ADV_DAYS[i]}</small></div>`).join('')}</div>
-    <h2>ما أنجزت</h2>${li(rv.done)}<h2>ما أخفقت فيه</h2>${li(rv.missed)}<h2>الأسباب المرجّحة</h2>${li(rv.causes)}
-    ${qa.length ? `<h2>ما قلته</h2>${li(qa.map((m) => m.t))}` : ''}
-    <h2>الحلول الشاملة</h2>${li(sols)}<h2>ما طبّقته في خطتك</h2>${li(acts.map((a) => a.label || advActLabel(a)))}</div>`;
+    ${rv.t ? `<section class="apd-box apd-sum"><h2>أسبوعك باختصار</h2>${advParas(rv.t)}</section>` : ''}
+    <section class="apd-box apd-chart"><h2>إنجازك في أيام الأسبوع</h2><div class="apd-bars">${ch.map((n, i) => `<div><span style="height:${n ? Math.max(6, Math.round((n / max) * 100)) : 2}%"></span><b>${n || ''}</b><small>${ADV_DAYS[i]}</small></div>`).join('')}</div></section>
+    ${sec('good', 'ما أنجزت', rv.done, () => '✓')}${sec('bad', 'ما أخفقت فيه', rv.missed, () => '✕')}${sec('why', 'الأسباب المرجّحة', rv.causes, () => '●')}
+    ${qa.length ? sec('said', 'ما قلته', qa.map((m) => m.t), () => '●') : ''}
+    ${sec('sol', 'الحلول الشاملة', sols, ADV_NUM)}${sec('act', 'ما طبّقته في خطتك', acts.map((a) => a.label || advActLabel(a)), () => '✓')}</div>`;
   toast('اختر «حفظ PDF» من نافذة الطباعة، ثم افتحه أو أرسله');
   setTimeout(() => window.print(), 300);
 }
