@@ -146,7 +146,8 @@ final class Plan {
             boolean half = minHere(c, day, id);
             if (none[0]) half |= x.optBoolean("h");
             else if (w == null) {
-                if (!half && !inHalf(c, day, id)) continue;
+                // the page's own word wins: neither left nor half there (its maximum, or its minimum taken away) = done
+                if (!inHalf(c, day, id)) continue;
                 half = true;
             }
             try {

@@ -1928,7 +1928,8 @@ document.addEventListener('click', (e) => {
       const t = getTask(el.dataset.id), k = el.dataset.k, i = Number(el.dataset.i);
       if (!t || !t.repeat || !t.repeat.per) break;
       const got = khDays(k).filter((x) => t.completions[x]);
-      if (i < got.length) { toggle(t.id, got[got.length - 1]); break; }
+      // (v334) a box has no half: a ticked box is taken back at once, its minimum or its maximum
+      if (i < got.length) { const d0 = got[got.length - 1]; if (hasMin(t) && !isCounted(t)) t.full[d0] = true; toggle(t.id, d0); break; }
       const free = khDays(k).filter((x) => !t.completions[x] && x <= today()), day = free.includes(today()) ? today() : free[free.length - 1];
       if (!day) { toast('لم يأتِ هذا الأسبوع بعد.'); break; }
       toggle(t.id, day);
