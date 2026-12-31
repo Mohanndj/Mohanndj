@@ -52,6 +52,7 @@ import org.json.JSONObject;
  */
 public class AlarmActivity extends Activity {
     private static final int TEAL = 0xFF0F766E;
+    private static final long HOLD_MS = 600;
     private final Handler h = new Handler(Looper.getMainLooper());
     private String tag = "";
     private JSONObject extra = new JSONObject();
@@ -599,7 +600,20 @@ public class AlarmActivity extends Activity {
             GradientDrawable line = new GradientDrawable();
             line.setColor(0x00000000);
             r.setBackground(line);
-            TextView dot = new TextView(this);
+            // the circle fills while a finger is held on the row; full, the task is ticked
+            final float[] fill = {0};
+            TextView dot = new TextView(this) {
+                private final android.graphics.Paint pie = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+                @Override
+                protected void onDraw(android.graphics.Canvas cv) {
+                    if (fill[0] > 0) {
+                        pie.setColor(TEAL);
+                        cv.drawArc(new android.graphics.RectF(0, 0, getWidth(), getHeight()), -90, 360 * fill[0], true, pie);
+                    }
+                    super.onDraw(cv);
+                }
+            };
             dot.setGravity(Gravity.CENTER);
             dot.setTextColor(Color.WHITE);
             dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -618,20 +632,84 @@ public class AlarmActivity extends Activity {
             r.addView(t, tp);
             final boolean tick = x.optBoolean("tick", true);
             r.setContentDescription((tick ? "أنجزت: " : "افتح التطبيق: ") + x.optString("t"));
-            r.setOnClickListener(v -> {
-                if (!tick) {
-                    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    answer("done");
-                    return;
-                }
-                r.setOnClickListener(null);
-                Plan.tick(this, day, x.optString("id"));
-                ring.setColor(TEAL);
-                dot.setText("✓");
-                t.setTextColor(0xFF9CA3AF);
-                t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+            if (!tick) r.setOnClickListener(v -> {
+                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                answer("done");
             });
+            else {
+                // his ask (31 Dec 2026: two tasks ticked by a touch he did not mean): not a tap, but a finger held on
+                // the task while its circle fills (as the 🎙 button); lifted, moved or scrolled before: nothing ticked
+                final boolean[] done = {false};
+                final int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+                final float[] at = {0, 0};
+                final android.animation.ValueAnimator[] run = {null};
+                Runnable stop = () -> {
+                    if (run[0] != null) run[0].cancel();
+                    run[0] = null;
+                    if (!done[0]) {
+                        fill[0] = 0;
+                        dot.invalidate();
+                    }
+                };
+                r.setOnTouchListener((v, e) -> {
+                    if (done[0]) return true;
+                    int a = e.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        at[0] = e.getX();
+                        at[1] = e.getY();
+                        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, 1f).setDuration(HOLD_MS);
+                        va.addUpdateListener(an -> {
+                            fill[0] = (float) an.getAnimatedValue();
+                            dot.invalidate();
+                        });
+                        va.addListener(new android.animation.AnimatorListenerAdapter() {
+                            private boolean off;
+
+                            @Override
+                            public void onAnimationCancel(android.animation.Animator an) {
+                                off = true;
+                            }
+
+                            @Override
+                            public void onAnimationEnd(android.animation.Animator an) {
+                                if (off || done[0]) return;
+                                done[0] = true;
+                                fill[0] = 0;
+                                Plan.tick(AlarmActivity.this, day, x.optString("id"));
+                                ring.setColor(TEAL);
+                                dot.setText("✓");
+                                dot.invalidate();
+                                t.setTextColor(0xFF9CA3AF);
+                                t.setPaintFlags(t.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+                                r.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                            }
+                        });
+                        run[0] = va;
+                        va.start();
+                    } else if (a == MotionEvent.ACTION_MOVE) {
+                        if (Math.abs(e.getX() - at[0]) > slop || Math.abs(e.getY() - at[1]) > slop) stop.run();
+                    } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) stop.run();
+                    return true;
+                });
+            }
             box.addView(r, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        boolean any = false;
+        for (JSONObject x : left) any |= x.optBoolean("tick", true);
+        if (any) {
+            TextView tip = new TextView(this);
+            tip.setText("اضغط على المهمة مطوّلاً حتى تمتلئ دائرتها لتشطبها. اللمسة العابرة لا تشطب.");
+            tip.setTextColor(0xFF6B7280);
+            tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            tip.setGravity(Gravity.START);
+            tip.setPadding((int) dp(10), (int) dp(6), (int) dp(10), (int) dp(6));
+            GradientDrawable tb = new GradientDrawable();
+            tb.setCornerRadius(dp(10));
+            tb.setColor(0xFFF3F4F6);
+            tip.setBackground(tb);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = (int) dp(6);
+            box.addView(tip, lp);
         }
     }
 

@@ -102,7 +102,9 @@ x=open('$1.xml',encoding='utf-8').read()
 m=re.search(r'content-desc=\"أتممت: $2\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x) or re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"[^>]*content-desc=\"أتممت: $2\"', x)
 print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2))")
   [ -n "$B" ] || fail "no circle for «$2»"
+  # (31 Dec 2026, the owner: a circle ticks on its third press only, «خلّها 3 ضغطات»)
   adb shell input tap $B
+  if [ "$3" != "once" ]; then sleep 1; adb shell input tap $B; sleep 1; adb shell input tap $B; fi
 }
 look w1
 grep -q 'اجتماع الفريق' w1.xml && grep -q 'شرب الماء' w1.xml && grep -q 'المشي' w1.xml && grep -q 'شراء هدية' w1.xml || fail "today's tasks are not all shown"
@@ -110,7 +112,13 @@ grep -q 'لغد فقط' w1.xml && fail "tomorrow's task is shown today"
 # (v146, the owner: what passed its day is not in «اليوم» nor in this widget, and nothing is marked «متأخرة»)
 grep -q 'مراجعة التقرير' w1.xml && fail "a task whose day passed is shown"
 grep -q 'متأخرة' w1.xml && fail "a task is marked late"
-press w1 'شراء هدية'
+press w1 'شراء هدية' once
+sleep 2
+look w1b
+grep -q 'شراء هدية' w1b.xml || fail "one press ticked the task"
+[ "$(page "getTask('w5').done")" = "true" ] && fail "one press marked the task done in the page"
+sleep 5
+press w1b 'شراء هدية'
 sleep 5
 look w2
 grep -q 'شراء هدية' w2.xml && fail "the task ticked is still shown"
