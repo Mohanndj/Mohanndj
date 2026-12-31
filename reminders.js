@@ -806,7 +806,7 @@ async function ccdPull(live) {
       }
       await fetch(`https://firestore.googleapis.com/v1/${doc.name}`, { method: 'DELETE' }).catch(() => {});
     }
-    if (changed) { save(); render(); }
+    if (changed) { save(); render(); if (typeof advAuto === 'function') setTimeout(advAuto, 500); } // (Claude's notes on the week's review: the advisor writes its last version, v333)
     if (said.length) toast(`سجّل Claude: ${said.join(' | ')}`);
   } catch { /* again at the next opening */ } finally { ccdPulling = false; }
 }

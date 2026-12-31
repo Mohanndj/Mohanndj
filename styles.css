@@ -3642,3 +3642,13 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .adv-q:active { background: rgba(127, 29, 29, .07); }
 .adv-q .adv-tx { flex: 1; }
 .adv-pen { flex: none; color: #b8a58c; font-size: .85rem; margin-top: 4px; }
+
+/* (v333) Claude's review of the week's review */
+.adv-stamp { display: flex; gap: 8px; align-items: center; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 12px; padding: 8px 12px; font-weight: 700; margin-bottom: 10px; font-size: .95rem; }
+.adv-stamp-no { background: #f5f5f4; border-color: #e7e5e4; color: #57534e; font-weight: 600; }
+:root[data-theme="dark"] .adv-stamp { background: #0f2a20; border-color: #14532d; color: #a7f3d0; }
+:root[data-theme="dark"] .adv-stamp-no { background: #262626; border-color: #3f3f46; color: #d6d3d1; }
+.adv-k-cr { border-inline-start-color: #047857; } .adv-k-cr .adv-mk { background: #d1fae5; color: #047857; }
+.head-btn[data-tab="advisor"] { position: relative; }
+.adv-badge { position: absolute; top: 0; inset-inline-end: 2px; min-width: 18px; height: 18px; border-radius: 9px; background: #dc2626; color: #fff; font-size: 11px; font-style: normal; display: flex; align-items: center; justify-content: center; font-weight: 700; padding: 0 4px; line-height: 1; }
+.adv-badge[hidden] { display: none; }

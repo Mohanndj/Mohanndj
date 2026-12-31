@@ -56,6 +56,8 @@ function normalizeAdvMsg(m) {
     done: advList(m.done), missed: advList(m.missed), causes: advList(m.causes),
     questions: advList(m.questions), solutions: advList(m.solutions),
     claude: advList(m.claude), // (v332) what it asks Claude in his project about his life outside the app
+    // (v333) Claude's review of the week's review before it reaches him: 'ok' reviewed (crAt when), 'no' not yet; changed: what changed by it
+    cr: m.cr === 'ok' || m.cr === 'no' ? m.cr : '', crAt: Number(m.crAt) || 0, changed: advList(m.changed),
     acts: Array.isArray(m.acts) ? m.acts.map(normalizeAdvAct) : [],
     chart: Array.isArray(m.chart) && m.chart.length === 7 ? m.chart.map((n) => Math.max(0, Number(n) || 0)) : null,
   };
@@ -68,16 +70,18 @@ function normalizeAdvChat(c) {
     created: Number(c.created) || Date.now(),
     updated: Number(c.updated) || Date.now(),
     msgs: Array.isArray(c.msgs) ? c.msgs.map(normalizeAdvMsg) : [],
+    // (v333) the hidden draft of the week's review, waiting for Claude; crDone: the Claude review already written in; unread: the badge
+    draft: c.draft && typeof c.draft === 'object' ? normalizeAdvMsg(c.draft) : null,
+    draftAt: Number(c.draftAt) || 0, crDone: Number(c.crDone) || 0, unread: !!c.unread,
   };
 }
 
 const advChat = (id) => S.advisor.find((c) => c.id === id);
 const advOfWeek = (wk) => S.advisor.filter((c) => c.week === wk).sort((a, b) => b.updated - a.updated)[0];
 const advReviewed = (wk) => S.advisor.some((c) => c.week === wk && c.msgs.some((m) => m.review));
-// the week whose review is due: this week on Saturday; the week before on Sunday and Monday
+// the week whose review is due: the week before, on Sunday and Monday (v333, his choice: «الأحد، حلو بعد اكتمال الأسبوع»; it was Saturday too)
 function advDueWeek() {
   const t0 = today(), wd = parse(t0).getDay(), wk = weekStartOf(t0);
-  if (wd === 6) return wk;
   if (wd === 0 || wd === 1) return addDays(wk, -7);
   return '';
 }
@@ -86,8 +90,16 @@ const advWeekName = (wk) => `أسبوع ${fmtDate(wk, { day: 'numeric', month: '
 // ---------- what he sees ----------
 // «اليوم»: the card, while the due week's review has not started
 function advTodayHTML() {
+  const un = S.advisor.find((c) => c.unread);
+  if (un) return `<section class="adv-today"><h3>مستشارك: مراجعة أسبوعك جاهزة</h3>
+    <p class="muted">${esc(advWeekName(un.week))}: راجعها Claude في مشروعك قبل أن تصلك.</p>
+    <button type="button" class="primary sm" data-adv="open" data-v="${un.id}">اقرأها</button></section>`;
   const wk = advDueWeek();
   if (!wk || advReviewed(wk)) return '';
+  const c = advOfWeek(wk);
+  if ((c && c.draft) || advUi.auto === wk) return `<section class="adv-today"><h3>مستشارك: مراجعة أسبوعك عند Claude</h3>
+    <p class="muted">${esc(advWeekName(wk))}: ${c && c.draft ? 'كتبها مستشارك، ويراجعها Claude الآن مقابل بياناتك وما يعرفه عنك. تصلك بعد مراجعته.' : 'يكتبها مستشارك الآن، ثم يراجعها Claude قبل أن تصلك.'}</p>
+    <button type="button" class="ghost sm" data-adv="start" data-v="${wk}">افتح الحوار</button></section>`;
   return `<section class="adv-today"><h3>مستشارك: حان موعد مراجعة أسبوعك</h3>
     <p class="muted">${esc(advWeekName(wk))}: يقرأ أسبوعك، ويبيّن ما أخفقت فيه وسببه، ثم يقترح حلوله.</p>
     <button type="button" class="primary sm" data-adv="start" data-v="${wk}">افتح الحوار</button></section>`;
@@ -136,11 +148,20 @@ function advActsBox(c, m, f, kind, head) {
   const l = m.acts.filter(f);
   return l.length ? `<section class="adv-box adv-k-${kind}"><h4>${head}</h4>${l.map((a) => advActHTML(c, m, a)).join('')}</section>` : '';
 }
+function advCrWhen(at) { const d = new Date(at); return `${AR_DN[d.getDay()]} ${fmtMin(d.getHours() * 60 + d.getMinutes())}`; }
+function advStamp(c, m) {
+  if (!m.review || !m.cr) return '';
+  if (m.cr === 'no') return '<div class="adv-stamp adv-stamp-no">لم يراجعها Claude بعد. تصلك نسخته بعد مراجعته.</div>';
+  const first = c.msgs.find((x) => x.review) === m;
+  return `<div class="adv-stamp">✓ راجعها Claude في مشروعك${first ? ' قبل أن تصلك' : ''}${m.crAt ? ` (${advCrWhen(m.crAt)})` : ''}</div>`;
+}
 function advMsgHTML(c, m) {
   if (m.r === 'u') return `<div class="adv-m adv-u">${esc(m.t).replace(/\n/g, '<br>')}</div>`;
   const text = advParas(m.t);
   const body = [
+    advStamp(c, m),
     text ? (m.review ? `<section class="adv-box adv-k-sum"><h4>أسبوعك باختصار</h4>${text}</section>` : `<div class="adv-lead">${text}</div>`) : '',
+    advBox('cr', 'ما تغيّر بمراجعة Claude', m.changed, ADV_NUM, true),
     advBox('good', 'ما أنجزت', m.done, () => '✓', true),
     advBox('bad', 'ما أخفقت فيه', m.missed, () => '✕', true),
     advBox('why', m.causes.length > 1 ? 'الأسباب التي أرجّحها' : 'السبب الذي أرجّحه', m.causes, () => '●', true),
@@ -163,14 +184,20 @@ function viewAdvisor() {
       ${l.length ? `<ul class="list adv-chats">${l.map((c) => `<li><button type="button" class="adv-chat-go" data-adv="open" data-v="${c.id}"><b>${esc(advWeekName(c.week))}</b><small class="muted">${plural(c.msgs.length, 'رسالة واحدة', 'رسالتان', 'رسائل', 'رسالة')}${c.msgs.some((m) => m.review) ? ' | فيها مراجعة الأسبوع' : ''}</small></button></li>`).join('')}</ul>` : emptyHTML('لا حوارات بعد', 'حين تحاور مستشارك يُحفظ هنا كل حوار بأسبوعه.')}`;
   }
   let c = advChat(advUi.chat);
-  if (!c) { c = advOfWeek(weekStartOf(today())); advUi.chat = c ? c.id : ''; }
+  if (!c) { const dw = advDueWeek(); c = S.advisor.find((x) => x.unread) || (dw && advOfWeek(dw) && advOfWeek(dw).draft ? advOfWeek(dw) : null) || advOfWeek(weekStartOf(today())); advUi.chat = c ? c.id : ''; }
+  if (c && c.unread) { c.unread = false; setTimeout(save, 0); setTimeout(advBadge, 0); }
+  const pend = c && c.draft && !c.msgs.some((m) => m.review)
+    ? `<div class="adv-m adv-a"><div class="adv-stamp adv-stamp-no">مراجعة أسبوعك عند Claude</div><p>كتبها مستشارك، ويراجعها Claude الآن في مشروعك مقابل بياناتك وما يعرفه عنك، ثم تصلك وعليها «راجعها Claude».</p>
+      <div class="btn-row"><button type="button" class="ghost sm" data-adv="draft-now" data-v="${c.id}">أرنيها الآن قبل مراجعته</button></div></div>` : '';
+  const finWait = c && advUi.fin === c.id ? '<div class="adv-m adv-a adv-wait"><span class="spin"></span> يكتب مستشارك النسخة الأخيرة بعد مراجعة Claude… قد يأخذ دقيقة.</div>' : '';
+  const autoWait = c && advUi.auto === c.week && !c.draft ? '<div class="adv-m adv-a adv-wait"><span class="spin"></span> يكتب مستشارك مراجعة أسبوعك… قد يأخذ دقيقة.</div>' : '';
   const head = `<div class="adv-head"><h2>مستشارك</h2><span class="spacer"></span>${S.advisor.length ? '<button type="button" class="ghost sm" data-adv="list">حواراتي السابقة</button>' : ''}${c && c.week !== weekStartOf(today()) ? '<button type="button" class="ghost sm" data-adv="now">حوار هذا الأسبوع</button>' : ''}</div>`;
   const noKey = !AI.cfg().key ? `<p class="adv-err">مستشارك يعمل بـClaude Opus. أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».</p>` : '';
-  const intro = !c || !c.msgs.length ? `<div class="adv-m adv-a"><p>أنا مستشارك. أقرأ أسبوعك كله: خططك ومهامك وقراءتك وكتابتك وفوائدك، فأبيّن ما أخفقت فيه وسببه، وأسألك إن احتجت، ثم أقترح حلولاً تعالج الجذور، وتعديلات في «خطِّط» لا يُطبَّق منها شيء إلا بضغطتك.</p>
+  const intro = (!c || !c.msgs.length) && !pend && !autoWait ? `<div class="adv-m adv-a"><p>أنا مستشارك. أقرأ أسبوعك كله: خططك ومهامك وقراءتك وكتابتك وفوائدك، فأبيّن ما أخفقت فيه وسببه، وأسألك إن احتجت، ثم أقترح حلولاً تعالج الجذور، وتعديلات في «خطِّط» لا يُطبَّق منها شيء إلا بضغطتك.</p>
       <div class="btn-row"><button type="button" class="primary sm" data-adv="start" data-v="${weekStartOf(today())}">راجع أسبوعي الآن</button>${advDueWeek() && advDueWeek() !== weekStartOf(today()) && !advReviewed(advDueWeek()) ? `<button type="button" class="ghost sm" data-adv="start" data-v="${advDueWeek()}">راجع الأسبوع الماضي</button>` : ''}</div></div>` : '';
   const busy = advUi.busy && (!c || advUi.busy === c.id || advUi.busy === 'new') ? '<div class="adv-m adv-a adv-wait"><span class="spin"></span> يفكّر مستشارك… قد يأخذ دقيقة.</div>' : '';
   const err = advUi.err ? `<p class="adv-err">${esc(advUi.err)}</p>` : '';
-  return `${head}${noKey}<div class="adv-chat">${c ? `<span class="adv-day">${esc(advWeekName(c.week))}</span>` : ''}${intro}${c ? c.msgs.map((m) => advMsgHTML(c, m)).join('') : ''}${busy}${err}</div>
+  return `${head}${noKey}<div class="adv-chat">${c ? `<span class="adv-day">${esc(advWeekName(c.week))}</span>` : ''}${intro}${c ? c.msgs.map((m) => advMsgHTML(c, m)).join('') : ''}${pend}${autoWait}${finWait}${busy}${err}</div>
     <form class="adv-in" data-adv-form autocomplete="off"><textarea id="advText" rows="1" dir="rtl" placeholder="اكتب أو أملِ…">${esc(advUi.draft)}</textarea><button type="submit" class="primary adv-send" aria-label="أرسل"${advUi.busy ? ' disabled' : ''}>➤</button></form>`;
 }
 
@@ -259,10 +286,11 @@ const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّ�
 ٧- الأسبوع يبدأ بالأحد. أرقام الأيام: ٠ الأحد … ٦ السبت. التواريخ بصيغة YYYY-MM-DD والساعة HH:MM.
 أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة)، rem (تذكير في «التذكيرات»: title نصه، وdate وtime إن أراد أن يرنّ)، shop (بند في قائمة: title البند، وlist اسم القائمة)، idea (فكرة: title، وtext تفاصيلها)، done (شطب مهمة: task، وdate إن كان ليوم مضى)، del (حذف مهمة: task، بطلبه وحده). مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
 اكتب في الحقول نصاً عادياً بلا Markdown ولا نجوم، ولا تختم جملة برقم تليه نقطة (يُقرأ صفراً): اكتب «من أربع» أو أعد ترتيب الجملة. واترك الحقل فارغاً إن لم يكن له شيء.
+واترك changed فارغاً دائماً إلا في النسخة الأخيرة بعد ملاحظات Claude.
 كل ما تكتبه يُعرض في مربعات بعناوينها، فاكتب كل بند في done وmissed وcauses وsolutions وquestions جملة تامة واحدة أو جملتين مرتبتين، لا كلمات متناثرة، بلا ترقيم ولا شرطة في أوله؛ وفي text فقرة قصيرة أو فقرتين (سطر فارغ بينهما) تلخص الأسبوع أو تجيبه، بلا تكرار لما في المربعات.`;
 const ADV_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['text', 'done', 'missed', 'causes', 'solutions', 'questions', 'claude', 'acts'],
+  required: ['text', 'done', 'missed', 'causes', 'solutions', 'questions', 'claude', 'changed', 'acts'],
   properties: {
     text: { type: 'string' },
     done: { type: 'array', items: { type: 'string' } },
@@ -271,6 +299,7 @@ const ADV_SCHEMA = {
     solutions: { type: 'array', items: { type: 'string' } },
     questions: { type: 'array', items: { type: 'string' } },
     claude: { type: 'array', items: { type: 'string' } },
+    changed: { type: 'array', items: { type: 'string' } },
     acts: {
       type: 'array',
       items: {
@@ -290,7 +319,7 @@ const ADV_SCHEMA = {
   },
 };
 
-async function advAsk(c, review) {
+async function advAsk(c, review, fin) {
   const P = periodOf('week', c.week);
   const rules = String(S.settings.advRules || '').trim();
   const about = String(S.settings.advAbout || '').trim();
@@ -306,7 +335,10 @@ async function advAsk(c, review) {
     `## أعماله في «مؤلفاتي» (العناوين والأرقام وحدها)\n${await advWritingText()}`,
     `## ما اتُّفق عليه في الأسابيع السابقة\n${advPastText(c)}`,
     c.msgs.length ? `## الحوار حتى الآن\n${advTranscript(c)}` : '',
-    review ? 'المطلوب الآن: مراجعة هذا الأسبوع: ما أنجز، وما أخفق فيه، والأسباب المرجّحة، وأسئلتك إن احتجت. وإن لم تحتج إلى سؤال فأعطه حلولك الشاملة وتعديلاتك الآن.' : 'المطلوب الآن: أجبه عن رسالته الأخيرة بما يخدم غايته، وإن كفتك أجوبته فأعطه حلولك الشاملة وتعديلاتك.',
+    fin ? `## مسودتك لمراجعة هذا الأسبوع (كتبتها قبلُ، ${fin.shown ? 'وقرأها هو قبل مراجعة Claude' : 'ولم يرها هو بعد'})\n${advTranscript({ msgs: [fin.base] })}` : '',
+    fin ? `## ملاحظات Claude عليها (راجعها في مشروعه مقابل بياناته وما يعرفه عنه، وأجاب عن أسئلتك له)\n${fin.notes.map((x) => `- ${x}`).join('\n')}` : '',
+    fin ? 'المطلوب الآن: اكتب له النسخة الأخيرة من مراجعة هذا الأسبوع كاملة بمربعاتها، آخذاً بملاحظات Claude، فهو أعرف به منك بما خارج التطبيق؛ وإن رأيت ملاحظة تخالف البيانات مخالفة بيّنة فاتركها وقل ذلك. وفي changed اكتب ما تغيّر عن مسودتك بمراجعة Claude، كل تغيير جملة تامة، ولا تذكر فيه ما لم يتغير. ولا تقل في text إن Claude راجعها: التطبيق يكتب ذلك.'
+    : review ? 'المطلوب الآن: مراجعة هذا الأسبوع: ما أنجز، وما أخفق فيه، والأسباب المرجّحة، وأسئلتك إن احتجت. وإن لم تحتج إلى سؤال فأعطه حلولك الشاملة وتعديلاتك الآن.' : 'المطلوب الآن: أجبه عن رسالته الأخيرة بما يخدم غايته، وإن كفتك أجوبته فأعطه حلولك الشاملة وتعديلاتك.',
   ].filter(Boolean).join('\n\n');
   return AI.ask({ system: ADV_SYSTEM, prompt, schema: ADV_SCHEMA, effort: 'high', maxTokens: 12000, model: ADV_MODEL });
 }
@@ -328,7 +360,7 @@ async function advRun(c, review) {
       if (!advActOk(a) || advApply(a)) continue; // (could not: it stays as a suggestion)
       a.st = 'ok'; a.auto = true; a.at = Date.now(); did++;
     }
-    live.msgs.push(normalizeAdvMsg({ r: 'a', t: r.text, done: r.done, missed: r.missed, causes: r.causes, solutions: r.solutions, questions: r.questions, claude: r.claude, acts, review, chart: review ? advChartOf(live.week) : null }));
+    live.msgs.push(normalizeAdvMsg({ r: 'a', t: r.text, done: r.done, missed: r.missed, causes: r.causes, solutions: r.solutions, questions: r.questions, claude: r.claude, acts, review, chart: review ? advChartOf(live.week) : null, cr: review && live.week < weekStartOf(today()) ? 'no' : '' }));
     live.updated = Date.now();
     save();
   } catch (e) { advUi.err = AI.friendly(e); }
@@ -341,7 +373,7 @@ function advStart(wk) {
   if (!c) { c = normalizeAdvChat({ week: wk }); S.advisor.push(c); save(); }
   advUi.chat = c.id; advUi.list = false;
   if (ui.tab !== 'advisor') go('advisor');
-  if (!advUi.busy && !c.msgs.some((m) => m.review)) advRun(c, true);
+  if (!advUi.busy && !c.msgs.some((m) => m.review) && !c.draft && advUi.auto !== wk) advRun(c, true);
   else { render(); advScroll(); }
 }
 function advSend() {
@@ -481,7 +513,7 @@ function advDecide(v, ok) {
 function advPdf(cid) {
   const c = advChat(cid);
   if (!c) return;
-  const rv = c.msgs.find((m) => m.review) || normalizeAdvMsg({});
+  const rv = [...c.msgs].reverse().find((m) => m.review && m.cr === 'ok') || c.msgs.find((m) => m.review) || normalizeAdvMsg({});
   const ch = rv.chart || advChartOf(c.week), max = Math.max(1, ...ch);
   const sols = c.msgs.filter((m) => m.r === 'a').flatMap((m) => m.solutions);
   const acts = c.msgs.flatMap((m) => m.acts).filter((a) => a.st === 'ok');
@@ -513,9 +545,10 @@ document.addEventListener('click', (e) => {
   if (a === 'pdf') advPdf(v);
   if (a === 'undo') advUndo(v);
   if (a === 'quote') advQuote(v);
+  if (a === 'draft-now') advDraftNow(v);
   if (a === 'list') { advUi.list = true; render(); window.scrollTo({ top: 0 }); }
   if (a === 'list-x') { advUi.list = false; render(); }
-  if (a === 'open') { advUi.chat = v; advUi.list = false; render(); advScroll(); }
+  if (a === 'open') { advUi.chat = v; advUi.list = false; if (ui.tab !== 'advisor') go('advisor'); else render(); advScroll(); }
   if (a === 'now') { const c = advOfWeek(weekStartOf(today())); advUi.chat = c ? c.id : ''; render(); }
 });
 document.addEventListener('submit', (e) => {
@@ -529,3 +562,90 @@ document.addEventListener('input', (e) => {
   e.target.style.height = 'auto';
   e.target.style.height = Math.min(160, e.target.scrollHeight) + 'px';
 });
+
+// ---------- (v333) the week's review goes to Claude first ----------
+// His words: «المستشار إذا طلبناه الجلسة الأسبوعية… يتواصل معك ويسألك، يعني يعطيك هو الخلاصة قبل أن يعطيني إياها، ثم أنت
+// تقرأها ثم تتناقش أنت وإياه، ثم يكتب لي بناء على ما صار منك، مع إيضاح أنك راجعتها»؛ and the time «الأحد، حلو بعد اكتمال الأسبوع».
+// On Sunday or Monday, the first opening writes the week before's review as a hidden draft (c.draft, synced). Claude's weekly
+// session in his project reads it and writes its notes in S.settings.advCR = {wk, at, notes} (and its answers in advAbout).
+// Then the advisor writes the last version with «راجعها Claude» and «ما تغيّر بمراجعة Claude», the badge on its button and,
+// when the app is out of sight, a notification. Before Claude's review he may read the draft, marked «لم يراجعها Claude بعد».
+const advCRFor = (wk) => { const r = S.settings.advCR; return r && typeof r === 'object' && r.wk === wk && Array.isArray(r.notes) && r.notes.length ? r : null; };
+let advAutoFail = 0;
+function advMsgOf(r, review, wk, extra) {
+  const acts = (Array.isArray(r.acts) ? r.acts : []).filter((a) => a && typeof a === 'object').slice(0, 12)
+    .map((a) => normalizeAdvAct({ ...a, mode: 'suggest', st: '', auto: false, prev: '', made: '', undone: false })).filter((a) => advActOk(a)); // (nobody asked: all wait for his tap)
+  return normalizeAdvMsg({ r: 'a', t: r.text, done: r.done, missed: r.missed, causes: r.causes, solutions: r.solutions, questions: r.questions, claude: r.claude, changed: r.changed, acts, review, chart: review ? advChartOf(wk) : null, ...extra });
+}
+async function advAuto() {
+  if (typeof S === 'undefined' || !Array.isArray(S.advisor) || advUi.busy || advUi.auto || advUi.fin || !navigator.onLine || !AI.cfg().key) return;
+  const wk = advDueWeek();
+  if (!wk) return;
+  let c = advOfWeek(wk);
+  const rv = c ? c.msgs.filter((m) => m.review) : [];
+  const cr = advCRFor(wk);
+  if (c && cr && cr.at > c.crDone && !rv.some((m) => m.cr === 'ok')) {
+    const base = c.draft || [...rv].reverse().find((m) => m.cr === 'no');
+    if (base) return advFinal(c, cr, base, !!rv.length);
+  }
+  if (rv.length || (c && c.draft) || Date.now() - advAutoFail < 30 * 60000) return;
+  advUi.auto = wk;
+  if (ui.tab === 'advisor' || ui.tab === 'today') render();
+  try {
+    let r = await advAsk(c || normalizeAdvChat({ week: wk }), true);
+    if (typeof r === 'string') { try { r = JSON.parse(r); } catch { r = { text: r }; } }
+    r = r && typeof r === 'object' ? r : {};
+    c = advOfWeek(wk);
+    if (c && (c.draft || c.msgs.some((m) => m.review))) return; // (made meanwhile, here or on his other device)
+    if (!c) { c = normalizeAdvChat({ week: wk }); S.advisor.push(c); }
+    c.draft = advMsgOf(r, true, wk, { cr: 'no' });
+    c.draftAt = Date.now(); c.updated = Date.now();
+    save();
+    if (typeof ccdSend === 'function') ccdSend(); // (Claude reads it at once, not in 15 seconds)
+  } catch { advAutoFail = Date.now(); }
+  finally { advUi.auto = ''; if (ui.tab === 'advisor' || ui.tab === 'today') render(); }
+}
+async function advFinal(c, cr, base, shown) {
+  advUi.fin = c.id;
+  if (ui.tab === 'advisor' || ui.tab === 'today') render();
+  try {
+    let r = await advAsk(c, true, { base, notes: cr.notes.map(String), shown });
+    if (typeof r === 'string') { try { r = JSON.parse(r); } catch { r = { text: r }; } }
+    r = r && typeof r === 'object' ? r : {};
+    const live = advChat(c.id);
+    if (!live || live.msgs.some((m) => m.review && m.cr === 'ok')) return;
+    live.msgs.push(advMsgOf(r, true, live.week, { cr: 'ok', crAt: cr.at }));
+    live.crDone = cr.at; live.draft = null; live.updated = Date.now();
+    const seen = document.visibilityState === 'visible' && ui.tab === 'advisor' && advUi.chat === live.id && !advUi.list;
+    live.unread = !seen;
+    save();
+    if (document.visibilityState !== 'visible') advNotify();
+  } catch { advAutoFail = Date.now(); }
+  finally { advUi.fin = ''; if (ui.tab === 'advisor' || ui.tab === 'today') { render(); if (ui.tab === 'advisor') advScroll(); } advBadge(); }
+}
+function advDraftNow(id) {
+  const c = advChat(id);
+  if (!c || !c.draft || c.msgs.some((m) => m.review)) return;
+  c.msgs.push(normalizeAdvMsg({ ...c.draft, id: uid(), cr: 'no' }));
+  c.updated = Date.now();
+  save(); render(); advScroll();
+}
+async function advNotify() {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const o = { body: 'راجعها Claude. اضغط لتقرأها.', tag: 'adv', lang: 'ar', dir: 'rtl', icon: 'icons/icon-192.png', badge: 'icons/badge-96.png' };
+  try {
+    const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) await reg.showNotification('مستشارك | مراجعة أسبوعك جاهزة', o); else new Notification('مستشارك | مراجعة أسبوعك جاهزة', o);
+  } catch {}
+}
+// the badge on «مستشارك»: how many reviews he has not read
+function advBadge() {
+  const b = document.getElementById('advBadge');
+  if (!b || typeof S === 'undefined' || !Array.isArray(S.advisor)) return;
+  const n = S.advisor.filter((c) => c.unread).length;
+  b.hidden = !n;
+  b.textContent = n ? digitsOut(n) : '';
+}
+setTimeout(advAuto, 8000);
+setInterval(() => { if (document.visibilityState === 'visible') advAuto(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(advAuto, 3000); });

@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 332;
+const APP_VERSION = 333;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1141,6 +1141,7 @@ function render() {
     $(active).focus({ preventScroll: true });
     try { if (caret != null) $(active).setSelectionRange(caret, caret); } catch {}
   }
+  if (typeof advBadge === 'function') advBadge();
   const navTab = MORE_TABS.includes(ui.tab) ? 'more' : ui.tab;
   for (const b of document.querySelectorAll('[data-tab]')) {
     if (b.closest('#view') || b.closest('dialog')) continue;
@@ -2889,7 +2890,7 @@ document.addEventListener('click', (e) => {
     case 'wipe':
       if (confirm(Sync.connected() ? 'سيُحذف كل شيء نهائياً من هذا الجهاز ومن نسختك السحابية وكل أجهزتك المزامنة. هل أنت متأكد؟' : 'سيُحذف كل شيء نهائياً من هذا الجهاز. هل أنت متأكد؟')) {
         S.tasks = []; S.projects = []; S.sessions = []; S.memos = []; S.books = []; S.benefits = []; S.inspire = []; S.archive = []; S.ideas = []; S.journal = []; S.jtemplates = DEFAULT_TEMPLATES.map(normalizeJTemplate); S.hifz = []; S.hplans = []; S.finPlans = []; S.finDebts = []; S.finRights = []; S.finProjects = []; S.finTx = []; S.cvs = []; S.meals = []; S.mealDone = []; S.shop = []; S.lists = DEFAULT_LISTS.map(normalizeList); S.fines = []; S.reports = []; S.subs = []; S.later = []; S.weeks = []; S.people = []; S.decisions = []; S.quits = []; S.reminders = []; S.study = []; S.kunnasha = []; S.wrIdeas = []; S.advisor = []; S.roles = khWithSaw([]); S.kgoals = []; S.fired = {}; S.snoozed = {}; S.timer = null;
-        for (const k of ['health', 'readingGoal', 'payDay', 'closed', 'closeSkip', 'finActive', 'decTpl', 'benCats', 'wrKey', 'affTabs', 'lbShelves', 'aiRules', 'wrPlan', 'advRules', 'advAbout']) delete S.settings[k];
+        for (const k of ['health', 'readingGoal', 'payDay', 'closed', 'closeSkip', 'finActive', 'decTpl', 'benCats', 'wrKey', 'affTabs', 'lbShelves', 'aiRules', 'wrPlan', 'advRules', 'advAbout', 'advCR']) delete S.settings[k];
         try { indexedDB.deleteDatabase('mahami-media'); } catch {}
         try { RdFiles.forget(); indexedDB.deleteDatabase('mahami-reader'); } catch {} // (v219) the books' files of «القارئ»
         try { if (typeof WBooks !== 'undefined') { WrCloud.wipe(); WBooks.forget(); indexedDB.deleteDatabase('mahami-writing'); wrUi.list = null; wrUi.book = ''; } } catch {}
