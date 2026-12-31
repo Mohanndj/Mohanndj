@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 326;
+const APP_VERSION = 327;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';

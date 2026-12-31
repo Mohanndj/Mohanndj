@@ -2322,12 +2322,14 @@ function wrTmDone(full) {
   wrTmStore();
   // (v325) the day's half hour done whole: today's task in «خطِّط» is ticked (the reader's book's; a work's, picked once)
   let line = '', pick = null;
+  // (v327) the task of the day it began: 11:45 pm to 12:15 ticks that day's, not the next's (the owner: «ينبني على أوله»)
+  const d0 = iso(new Date(end - ms));
   if (full && was.daily && ms >= DAILY_MIN * 60000 && iso(new Date(end)) === today()) { // (one that ended on a day gone by, the app closed: not today's)
-    if (was.daily === 'read') { const b = getBook(was.bk); if (b) line = planTickedLine(planTickTasks(bookPlanToday(b))); }
+    if (was.daily === 'read') { const b = getBook(was.bk); if (b) line = planTickedLine(planTickTasks(bookPlanToday(b, d0), d0)); }
     else if (was.daily.startsWith('w:')) {
       const id = was.daily.slice(2), t = wrPlanOf(id);
       if (!t && (S.settings.wrPlan || {})[id] !== '-') pick = () => wrPlanPick(id, was.label, true); // (none picked, or its task deleted)
-      else if (t) line = planDueToday(t, today()) ? planTickedLine(planTickTasks([t])) : ` | مهمته «${t.title}» ليست لليوم`;
+      else if (t) line = planDueOn(t, d0) ? planTickedLine(planTickTasks([t], d0)) : ` | مهمته «${t.title}» ليست لليوم`;
     }
   }
   if (full) { try { beep(); } catch {} try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch {} toast(`انتهى وقت التركيز: ${fmtDur(ms)}${line}`); }

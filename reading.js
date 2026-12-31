@@ -151,6 +151,10 @@ function bookChainDone(b) {
 // («خلي المؤقت أحسن»); «القراءة والكتابة» only (not the tasks' timer); and «كل مهمة لها يوم واضح… مهمة اليوم ذاتها عبر
 // تسلسل خطة». Ticked quietly: no «كم استغرقت؟» nor pages asked (the reader keeps its page); taken back by hand as ever
 const planDueToday = (t, d) => !t.left && !doneOn(t, d) && (isRepeat(t) ? occursOn(t, d) : dueNow(t, d));
+// (v327) a day gone by (a session begun before midnight): a reading project's book task has moved on to its next reading
+// day by then, so on that day it counts if the day is one of its book's reading days
+const planDueOn = (t, d) => planDueToday(t, d) || (d < today() && !!t.bookId && !!t.projectId && !isRepeat(t) && !t.done && !t.left
+  && !(t.completions || {})[d] && ((getBook(t.bookId) || {}).rdays || []).includes(parse(d).getDay()));
 function planTick(t, d) {
   if (t.bookId) { // a book's own session (its reading goal, or its reading project's task): no pages added by it
     t.completions[d] = t.completions[d] || Date.now();
@@ -162,16 +166,16 @@ function planTick(t, d) {
   if (typeof checkGraduation === 'function') checkGraduation(t);
 }
 // a book's tasks for today: those of its year goal's days, and its own reading session if it is due today
-function bookPlanToday(b) {
-  const d = today(), g = bookGoal(b);
-  const chain = g ? khGoalTasks(g).filter((t) => !t.bookId && planDueToday(t, d)) : [];
-  const own = S.tasks.filter((t) => t.bookId === b.id && planDueToday(t, d) && (isRepeat(t) ? !t.repeat.until || t.repeat.until >= d : !!t.projectId && bookSessions(b)));
+function bookPlanToday(b, d = today()) {
+  const g = bookGoal(b);
+  const chain = g ? khGoalTasks(g).filter((t) => !t.bookId && planDueOn(t, d)) : [];
+  const own = S.tasks.filter((t) => t.bookId === b.id && planDueOn(t, d) && (isRepeat(t) ? !t.repeat.until || t.repeat.until >= d : !!t.projectId && bookSessions(b)));
   return [...chain, ...own];
 }
 // ticks them; returns what was ticked, for the message
-function planTickTasks(list) {
-  const d = today(), out = [];
-  for (const t of list) if (t && planDueToday(t, d)) { planTick(t, d); out.push(t); }
+function planTickTasks(list, d = today()) {
+  const out = [];
+  for (const t of list) if (t && planDueOn(t, d)) { planTick(t, d); out.push(t); }
   if (out.length) { save(); if (typeof render === 'function') render(); }
   return out;
 }
