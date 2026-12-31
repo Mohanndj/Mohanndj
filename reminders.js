@@ -781,18 +781,25 @@ function ccdApplyOp(o) {
   return false;
 }
 let ccdPulling = false;
-async function ccdPull() {
-  if (!ccdOn() || ccdPulling || SAY || !navigator.onLine || typeof S === 'undefined') return;
+async function ccdPull(live) {
+  if (typeof S === 'undefined' || !ccdOn() || ccdPulling || SAY || !navigator.onLine) return; // (S first: this file loads before app.js, v329)
   ccdPulling = true;
   try {
-    const res = await fetch(`${ccdUrl('q')}?pageSize=100`);
+    const res = await fetch(`${ccdUrl('q')}?pageSize=100`, live && typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? { signal: AbortSignal.timeout(10000) } : {});
     if (!res.ok) return;
     const docs = ((await res.json()).documents || []).sort((a, b) => (a.name < b.name ? -1 : 1));
-    const said = [];
-    let changed = false;
+    if (!docs.length) return;
+    const opened = [];
     for (const doc of docs) {
       let req = null;
       try { req = await ccdOpen(ccdUn64(((doc.fields || {}).b || {}).bytesValue || '')); } catch { req = null; }
+      opened.push({ doc, req });
+    }
+    // (v329) the live check: if he began writing or opened a window meanwhile, nothing is applied now; the next check takes it
+    if (live && (document.visibilityState !== 'visible' || !ccdIdle())) return;
+    const said = [];
+    let changed = false;
+    for (const { doc, req } of opened) {
       if (req) {
         for (const o of req.ops || []) if (ccdApplyOp(o)) changed = true;
         if (req.say) said.push(String(req.say));
@@ -829,5 +836,19 @@ document.addEventListener('change', async (e) => {
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(ccdPull, 800); });
+// (v329, his «نعم ابنها لي» and «اقل ثواني، اريد اقل ثواني»: what Claude records shows up within seconds while the app is
+// open, not only when he opens it) every 2 seconds, while the page is on the screen, the box is asked again; but only while
+// he is not writing or choosing: no field or editor in use, and no window open (a sheet, the alarm, the reader…), so a
+// change from Claude never lands under what he is doing; it waits until he closes it. (An empty box costs one read.)
+function ccdIdle() {
+  const a = document.activeElement;
+  if (a && a !== document.body && (a.isContentEditable || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'
+    || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|color|file)$/.test(a.type)))) return false;
+  if (document.querySelector('dialog[open], #alarm:not([hidden])')) return false;
+  try { if (typeof mstate !== 'undefined' && mstate) return false; if (typeof jstate !== 'undefined' && jstate) return false; if (typeof hzs !== 'undefined' && hzs) return false;
+    if (typeof wrState !== 'undefined' && wrState) return false; if (typeof rdState !== 'undefined' && rdState) return false; if (typeof piState !== 'undefined' && piState) return false; } catch {}
+  return true;
+}
+setInterval(() => { if (typeof S !== 'undefined' && document.visibilityState === 'visible' && ccdOn() && ccdIdle()) ccdPull(true); }, 2000);
 window.addEventListener('online', () => { ccdSoon(); ccdPull(); });
 setTimeout(() => { if (typeof S !== 'undefined') { ccdPull(); ccdSend(); } }, 4000);
