@@ -101,11 +101,12 @@ const AI = (() => {
   }
 
   // one request; returns parsed JSON when a schema is given, else text
-  async function ask({ system, prompt, schema, effort = 'medium', maxTokens = 16000 }) {
+  async function ask({ system, prompt, schema, effort = 'medium', maxTokens = 16000, model: only }) {
     system = withRules(system);
-    if (gem()) return askGemini({ system, prompt, schema, maxTokens });
+    // (v330) «مستشارك» names its model (Claude Opus, his choice): Claude answers it even when Gemini answers the rest
+    if (gem() && !(only && cfg.key)) return askGemini({ system, prompt, schema, maxTokens });
     const c = await getClient();
-    const model = cfg.model || AI_MODELS[0][0];
+    const model = only || cfg.model || AI_MODELS[0][0];
     const params = {
       model,
       max_tokens: maxTokens,

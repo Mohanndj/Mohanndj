@@ -3535,3 +3535,61 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .bc-par select { flex: 1; min-width: 0; }
 .bc-list > .bc-row { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .lb-node .btn-row button { padding: 5px 10px; font-size: .88em; }
+
+/* «مستشارك» (v330, advisor.js): his weekly advisor, a chat page */
+.adv-today { border: 2px solid #f59e0b; background: #fffbeb; border-radius: 14px; padding: 10px 14px; margin: 0 0 12px; }
+.adv-today h3 { margin: 0; font-family: var(--font-display); color: var(--accent); font-size: 1.05rem; }
+.adv-today p { margin: 2px 0 6px; }
+:root[data-theme="dark"] .adv-today { background: #2a2312; }
+.adv-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; flex-wrap: wrap; }
+.adv-head h2 { margin: 0; }
+.adv-head .spacer { flex: 1; }
+.adv-chat { display: flex; flex-direction: column; gap: 10px; padding-bottom: 96px; }
+.adv-day { align-self: center; font-size: .8rem; color: var(--muted); background: var(--accent-soft); border-radius: 10px; padding: 0 10px; }
+.adv-m { max-width: 92%; border-radius: 14px; padding: 8px 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.adv-a { align-self: flex-start; background: var(--card); border: 1px solid var(--line); border-start-start-radius: 4px; }
+.adv-u { align-self: flex-end; background: var(--accent-soft); border-start-end-radius: 4px; white-space: normal; }
+.adv-m p { margin: 0 0 4px; }
+.adv-h { display: block; margin-top: 6px; color: var(--accent); }
+.adv-t { font-family: var(--font-display); font-weight: normal; font-size: 1.05rem; margin-top: 0; }
+.adv-ul { margin: 2px 0 4px; padding-inline-start: 20px; }
+.adv-ul li { margin: 1px 0; }
+.adv-good li { color: #15803d; } .adv-bad li { color: #b91c1c; }
+:root[data-theme="dark"] .adv-good li { color: #4ade80; } :root[data-theme="dark"] .adv-bad li { color: #f87171; }
+.adv-chart { margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+.adv-bars { display: flex; gap: 6px; align-items: flex-end; height: 70px; margin-top: 4px; }
+.adv-bars i { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; position: relative; }
+.adv-bars i.zero { background: #b91c1c; }
+.adv-bars b { position: absolute; top: -17px; inset-inline: 0; text-align: center; font-size: .7rem; color: var(--muted); font-weight: normal; }
+.adv-lbl { display: flex; gap: 6px; font-size: .68rem; color: var(--muted); }
+.adv-lbl span { flex: 1; text-align: center; }
+.adv-att { display: flex; gap: 10px; align-items: center; width: 100%; text-align: start; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; margin: 6px 0; background: var(--card); color: var(--fg); }
+.adv-att b, .adv-att small { display: block; }
+.adv-pdf { flex: none; width: 34px; height: 44px; border: 1px solid #7f1d1d; border-radius: 3px; color: #7f1d1d; display: flex; align-items: center; justify-content: center; font-size: .72rem; background: #fdf8f3; }
+.adv-act { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; margin-top: 6px; }
+.adv-act .btn-row { margin-top: 4px; }
+.adv-act-ok { border-color: #15803d; }
+.adv-act-no { opacity: .7; }
+.adv-ok { color: #15803d; font-size: .9rem; }
+.adv-wait { color: var(--muted); }
+.adv-err { color: #b91c1c; margin: 6px 0; }
+.adv-in { position: fixed; bottom: calc(var(--tabbar-h, 64px) + env(safe-area-inset-bottom, 0px)); inset-inline: 0; z-index: 30; display: flex; gap: 8px; align-items: flex-end; padding: 8px 10px; background: var(--card); border-top: 1px solid var(--line); max-width: 860px; margin: 0 auto; }
+.adv-in textarea { flex: 1; resize: none; min-height: 40px; max-height: 160px; border-radius: 20px; padding: 8px 14px; }
+.adv-send { flex: none; width: 42px; height: 42px; border-radius: 50%; padding: 0; font-size: 1.1rem; }
+.adv-chats .adv-chat-go { display: block; width: 100%; text-align: start; background: none; border: 0; padding: 8px 4px; color: var(--fg); }
+.adv-chats small { display: block; }
+.apd { font-family: 'Amiri', 'Traditional Arabic', serif; color: #1a1a1a; font-size: 12.5pt; line-height: 1.85; }
+.apd h1 { font-family: 'Aref Ruqaa', serif; color: #7f1d1d; font-size: 26pt; margin: 0; text-align: center; }
+.apd-meta { text-align: center; color: #555; font-size: 10.5pt; margin: 0 0 10pt; }
+.apd h2 { font-family: 'Aref Ruqaa', serif; color: #7f1d1d; font-size: 15pt; margin: 14pt 0 4pt; padding-bottom: 2pt; border-bottom: .8pt solid #7f1d1d; break-after: avoid; }
+.apd ul { margin: 0; padding-inline-start: 16pt; } .apd li { margin: 0 0 2pt; break-inside: avoid; }
+.apd-none { color: #777; margin: 0; }
+.apd-bars { display: flex; gap: 8pt; align-items: flex-end; height: 90pt; margin-top: 18pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.apd-bars div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; text-align: center; position: relative; }
+.apd-bars span { background: #7f1d1d; border-radius: 2pt 2pt 0 0; display: block; }
+.apd-bars b { font-weight: normal; font-size: 9.5pt; position: absolute; top: -16pt; inset-inline: 0; }
+.apd-bars small { font-size: 9pt; color: #555; }
+/* (v330) five buttons at the top on a phone («مستشارك» added): a little tighter, so the title keeps its two lines */
+@media (max-width: 767px) { .top-actions { gap: 0; } .head-btn { padding: 4px 3px; font-size: .66rem; } }
+.adv-bars i.later { background: var(--line); }
+.adv-qs { list-style: none; padding-inline-start: 4px; }

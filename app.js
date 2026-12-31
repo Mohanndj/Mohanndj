@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 329;
+const APP_VERSION = 330;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -247,6 +247,7 @@ function load() {
   s.study = (Array.isArray(s.study) ? s.study : []).filter((x) => x && typeof x === 'object').map(normalizeScience);
   s.kunnasha = (Array.isArray(s.kunnasha) ? s.kunnasha : []).filter((x) => x && typeof x === 'object').map(normalizeKun);
   s.wrIdeas = (Array.isArray(s.wrIdeas) ? s.wrIdeas : []).filter((x) => x && typeof x === 'object').map(normalizeWrIdea);
+  s.advisor = (Array.isArray(s.advisor) ? s.advisor : []).filter((x) => x && typeof x === 'object').map(normalizeAdvChat); // «مستشارك» (v330)
   s.roles = khWithSaw((Array.isArray(s.roles) ? s.roles : []).filter((x) => x && typeof x === 'object').map(normalizeRole));
   s.kgoals = (Array.isArray(s.kgoals) ? s.kgoals : []).filter((x) => x && typeof x === 'object').map(normalizeKGoal);
   s.settings.khMfrom = /^\d{4}-\d{2}-\d{2}$/.test(s.settings.khMfrom || '') ? s.settings.khMfrom : today(); // «فاتك يومها» asks about days from the first opening on
@@ -716,6 +717,7 @@ function viewToday() {
   const open = items.length - done;
   const summary = items.length ? (open ? `باقٍ ${open} من ${items.length}` : 'أنجزت كل ما لديك اليوم') : 'لا شيء مجدول لليوم';
   const parts = {
+    advisor: advTodayHTML, // «مستشارك» (v330): his week's review, on Saturday
     readmin: readMindHTML,
     close: closeTodayHTML,
     quote: dailyQuoteHTML,
@@ -1113,7 +1115,7 @@ function viewSettings() {
 }
 
 const VIEWS = {
-  today: viewToday, tasks: viewTasks, timer: () => viewTimer(), calendar: () => moreCrumb() + viewCalendar(), habits: viewHabits, plan: viewPlan,
+  today: viewToday, tasks: viewTasks, timer: () => viewTimer(), advisor: viewAdvisor, calendar: () => moreCrumb() + viewCalendar(), habits: viewHabits, plan: viewPlan,
   settings: viewSettings, ...LibraryViews,
 };
 const MORE_TABS = ['more', 'reminders', 'calendar', 'habits', 'health', 'shop', 'finance', 'cv', 'ideas', 'journal', 'hifz', 'people', 'decisions', 'study', 'notes', 'books', 'benefits', 'inspire', 'archive', 'report', 'youtube', 'twitter', 'writing'];
@@ -2210,7 +2212,7 @@ async function exportData() {
   // the books he writes (v154) are in this device's big store, not in S
   let writing = [];
   try { if (typeof WBooks !== 'undefined') writing = await WBooks.all(); } catch { toast('تنبيه: تعذّرت قراءة «مؤلفاتي»، فلم تدخل في هذه النسخة'); }
-  const data = JSON.stringify({ app: 'mahami', version: APP_VERSION, exported: new Date().toISOString(), tasks: S.tasks, projects: S.projects, sessions: S.sessions, memos: S.memos, books: S.books, benefits: S.benefits, inspire: S.inspire.filter((x) => x.type !== 'image'), archive: S.archive, ideas: S.ideas, journal: S.journal, jtemplates: S.jtemplates, hifz: S.hifz, hplans: S.hplans, finPlans: S.finPlans, finDebts: S.finDebts, finRights: S.finRights, finProjects: S.finProjects, finTx: S.finTx, cvs: S.cvs, meals: S.meals, mealDone: S.mealDone, shop: S.shop, lists: S.lists, fines: S.fines, reports: S.reports, subs: S.subs, later: S.later, weeks: S.weeks, people: S.people, decisions: S.decisions, quits: S.quits, reminders: S.reminders, study: S.study, kunnasha: S.kunnasha, wrIdeas: S.wrIdeas, roles: S.roles, kgoals: S.kgoals, writing, settings: S.settings }, null, 2);
+  const data = JSON.stringify({ app: 'mahami', version: APP_VERSION, exported: new Date().toISOString(), tasks: S.tasks, projects: S.projects, sessions: S.sessions, memos: S.memos, books: S.books, benefits: S.benefits, inspire: S.inspire.filter((x) => x.type !== 'image'), archive: S.archive, ideas: S.ideas, journal: S.journal, jtemplates: S.jtemplates, hifz: S.hifz, hplans: S.hplans, finPlans: S.finPlans, finDebts: S.finDebts, finRights: S.finRights, finProjects: S.finProjects, finTx: S.finTx, cvs: S.cvs, meals: S.meals, mealDone: S.mealDone, shop: S.shop, lists: S.lists, fines: S.fines, reports: S.reports, subs: S.subs, later: S.later, weeks: S.weeks, people: S.people, decisions: S.decisions, quits: S.quits, reminders: S.reminders, study: S.study, kunnasha: S.kunnasha, wrIdeas: S.wrIdeas, advisor: S.advisor, roles: S.roles, kgoals: S.kgoals, writing, settings: S.settings }, null, 2);
   downloadFile(`mahami-${today()}.json`, data, 'application/json');
 }
 // the Android app's file (v112): from the site itself, saved as a backup is (a link to GitHub stopped at «جارٍ التنزيل»)
@@ -2265,7 +2267,7 @@ function importData(file) {
       S.ideas = (Array.isArray(data.ideas) ? data.ideas : []).map(normalizeIdea);
       S.journal = (Array.isArray(data.journal) ? data.journal : []).map(normalizeJournal);
       if (Array.isArray(data.jtemplates)) S.jtemplates = data.jtemplates.map(normalizeJTemplate);
-      for (const [k, f] of [['hifz', normalizeHifz], ['hplans', normalizeHPlan], ['finPlans', normalizeFinPlan], ['finDebts', normalizeDebt], ['finRights', normalizeRight], ['finProjects', normalizeFinProject], ['finTx', normalizeTx], ['cvs', normalizeCV], ['meals', normalizeMeal], ['mealDone', normalizeMealDone], ['shop', normalizeShop], ['lists', normalizeList], ['fines', normalizeFine], ['reports', normalizeReport], ['subs', normalizeSub], ['later', normalizeLater], ['weeks', normalizeWeek], ['people', normalizePerson], ['decisions', normalizeDecision], ['quits', normalizeQuit], ['reminders', normalizeReminder], ['study', normalizeScience], ['kunnasha', normalizeKun], ['wrIdeas', normalizeWrIdea], ['roles', normalizeRole], ['kgoals', normalizeKGoal]]) S[k] = (Array.isArray(data[k]) ? data[k] : []).map(f);
+      for (const [k, f] of [['hifz', normalizeHifz], ['hplans', normalizeHPlan], ['finPlans', normalizeFinPlan], ['finDebts', normalizeDebt], ['finRights', normalizeRight], ['finProjects', normalizeFinProject], ['finTx', normalizeTx], ['cvs', normalizeCV], ['meals', normalizeMeal], ['mealDone', normalizeMealDone], ['shop', normalizeShop], ['lists', normalizeList], ['fines', normalizeFine], ['reports', normalizeReport], ['subs', normalizeSub], ['later', normalizeLater], ['weeks', normalizeWeek], ['people', normalizePerson], ['decisions', normalizeDecision], ['quits', normalizeQuit], ['reminders', normalizeReminder], ['study', normalizeScience], ['kunnasha', normalizeKun], ['wrIdeas', normalizeWrIdea], ['advisor', normalizeAdvChat], ['roles', normalizeRole], ['kgoals', normalizeKGoal]]) S[k] = (Array.isArray(data[k]) ? data[k] : []).map(f);
       S.roles = khWithSaw(S.roles);
       if (!Array.isArray(data.lists)) S.lists = DEFAULT_LISTS.map(normalizeList);
       // photos stay on this device; imported phrases are added to them
@@ -2886,8 +2888,8 @@ document.addEventListener('click', (e) => {
     case 'import': $('importFile').click(); break;
     case 'wipe':
       if (confirm(Sync.connected() ? 'سيُحذف كل شيء نهائياً من هذا الجهاز ومن نسختك السحابية وكل أجهزتك المزامنة. هل أنت متأكد؟' : 'سيُحذف كل شيء نهائياً من هذا الجهاز. هل أنت متأكد؟')) {
-        S.tasks = []; S.projects = []; S.sessions = []; S.memos = []; S.books = []; S.benefits = []; S.inspire = []; S.archive = []; S.ideas = []; S.journal = []; S.jtemplates = DEFAULT_TEMPLATES.map(normalizeJTemplate); S.hifz = []; S.hplans = []; S.finPlans = []; S.finDebts = []; S.finRights = []; S.finProjects = []; S.finTx = []; S.cvs = []; S.meals = []; S.mealDone = []; S.shop = []; S.lists = DEFAULT_LISTS.map(normalizeList); S.fines = []; S.reports = []; S.subs = []; S.later = []; S.weeks = []; S.people = []; S.decisions = []; S.quits = []; S.reminders = []; S.study = []; S.kunnasha = []; S.wrIdeas = []; S.roles = khWithSaw([]); S.kgoals = []; S.fired = {}; S.snoozed = {}; S.timer = null;
-        for (const k of ['health', 'readingGoal', 'payDay', 'closed', 'closeSkip', 'finActive', 'decTpl', 'benCats', 'wrKey', 'affTabs', 'lbShelves', 'aiRules', 'wrPlan']) delete S.settings[k];
+        S.tasks = []; S.projects = []; S.sessions = []; S.memos = []; S.books = []; S.benefits = []; S.inspire = []; S.archive = []; S.ideas = []; S.journal = []; S.jtemplates = DEFAULT_TEMPLATES.map(normalizeJTemplate); S.hifz = []; S.hplans = []; S.finPlans = []; S.finDebts = []; S.finRights = []; S.finProjects = []; S.finTx = []; S.cvs = []; S.meals = []; S.mealDone = []; S.shop = []; S.lists = DEFAULT_LISTS.map(normalizeList); S.fines = []; S.reports = []; S.subs = []; S.later = []; S.weeks = []; S.people = []; S.decisions = []; S.quits = []; S.reminders = []; S.study = []; S.kunnasha = []; S.wrIdeas = []; S.advisor = []; S.roles = khWithSaw([]); S.kgoals = []; S.fired = {}; S.snoozed = {}; S.timer = null;
+        for (const k of ['health', 'readingGoal', 'payDay', 'closed', 'closeSkip', 'finActive', 'decTpl', 'benCats', 'wrKey', 'affTabs', 'lbShelves', 'aiRules', 'wrPlan', 'advRules']) delete S.settings[k];
         try { indexedDB.deleteDatabase('mahami-media'); } catch {}
         try { RdFiles.forget(); indexedDB.deleteDatabase('mahami-reader'); } catch {} // (v219) the books' files of «القارئ»
         try { if (typeof WBooks !== 'undefined') { WrCloud.wipe(); WBooks.forget(); indexedDB.deleteDatabase('mahami-writing'); wrUi.list = null; wrUi.book = ''; } } catch {}
