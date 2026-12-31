@@ -104,7 +104,7 @@ print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.g
   [ -n "$B" ] || fail "no circle for «$2»"
   # (31 Dec 2026, the owner: a circle ticks on its third press only, «خلّها 3 ضغطات»)
   adb shell input tap $B
-  if [ "$3" != "once" ]; then sleep 1; adb shell input tap $B; sleep 1; adb shell input tap $B; fi
+  if [ "${3:-}" != "once" ]; then sleep 1; adb shell input tap $B; sleep 1; adb shell input tap $B; fi
 }
 look w1
 grep -q 'اجتماع الفريق' w1.xml && grep -q 'شرب الماء' w1.xml && grep -q 'المشي' w1.xml && grep -q 'شراء هدية' w1.xml || fail "today's tasks are not all shown"
