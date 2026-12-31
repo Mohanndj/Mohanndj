@@ -1,0 +1,46 @@
+# «ذكاء المطوّرين» (his ask, 31 Dec 2026): the plan reminders and the daily review run here instead of Claude's sessions.
+# TRIAL for three days: the scripts in bot/ send nothing to his phone and change nothing in his data; they keep what they
+# would have sent, locked, in his Firestore space, and Claude compares it with what its sessions sent.
+# Secrets (he puts them himself, none passes through a chat): FIREBASE_KEY (a key he makes in Firebase) and
+# ANTHROPIC_API_KEY (his developer key for the bot).
+# This repository is public, and so are these logs: the scripts print no data, only «ok» or the kind of error.
+name: Bot (trial)
+
+on:
+  schedule:            # UTC; Riyadh is UTC+3. Five minutes before the runs it shadows, to see their last reminder before it is pruned.
+    - cron: '38 4 * * *'    # plan 08:00–11:30 (m)
+    - cron: '51 7 * * *'    # daily review (sent for 11:15)
+    - cron: '38 8 * * *'    # plan 12:00–15:30 (n)
+    - cron: '38 12 * * *'   # plan 16:00–19:30 (e)
+    - cron: '38 16 * * *'   # plan 20:00–23:00 (l)
+  workflow_dispatch:
+    inputs:
+      job: {description: 'm | n | e | l | review', required: true, default: 'review'}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: bot}
+      - run: pip install --quiet cryptography
+      - name: Run
+        env:
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SCHED: ${{ github.event.schedule }}
+          JOB: ${{ github.event.inputs.job }}
+        run: |
+          case "$SCHED" in
+            '38 4 * * *') JOB=m;; '38 8 * * *') JOB=n;; '38 12 * * *') JOB=e;; '38 16 * * *') JOB=l;; '51 7 * * *') JOB=review;;
+          esac
+          cd bot
+          if [ "$JOB" = review ]; then python3 review.py; else python3 plan.py "$JOB"; fi
