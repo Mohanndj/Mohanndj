@@ -58,13 +58,35 @@ final class Plan {
     }
 
     /**
-     * The page sent its true lists of the days (after it took the window's ticks): the ticks kept here go, so a task
-     * unticked in the page since (31 Dec 2026: two ticked by a touch he did not mean, then unticked by Claude) comes back
-     * in the window that same day, and a goal counted shows again until it is full.
+     * The page sent its true lists of the days (after it took the window's ticks). A tick kept here goes when the page
+     * says it is undone (31 Dec 2026: two ticked by a touch he did not mean, then unticked by Claude, stayed out of the
+     * window all day): its task back in the day's list not counted, or counted at none. A goal counted that the tick
+     * moved (in the list with some count) stays out of the window that day, as he asked of a tap («خلاص يزول»).
      */
     static synchronized void pageSent(Context c) {
+        JSONObject days = Store.widget(c).optJSONObject("days");
         SharedPreferences.Editor e = prefs(c).edit();
-        for (String k : prefs(c).getAll().keySet()) if (k.startsWith("d:")) e.remove(k);
+        for (java.util.Map.Entry<String, ?> en : prefs(c).getAll().entrySet()) {
+            String k = en.getKey();
+            if (!k.startsWith("d:")) continue;
+            String day = k.substring(2);
+            JSONObject d = days == null ? null : days.optJSONObject(day);
+            JSONArray items = d == null ? null : d.optJSONArray("items");
+            if (items == null) continue;
+            StringBuilder keep = new StringBuilder();
+            for (String id : String.valueOf(en.getValue()).split(",")) {
+                if (id.isEmpty()) continue;
+                JSONObject x = null;
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject y = items.optJSONObject(i);
+                    if (y != null && id.equals(y.optString("id"))) x = y;
+                }
+                boolean undone = x != null && (x.optInt("of") <= 0 || x.optInt("n") <= 0);
+                if (!undone) keep.append(keep.length() == 0 ? "" : ",").append(id);
+            }
+            if (keep.length() == 0) e.remove(k);
+            else e.putString(k, keep.toString());
+        }
         e.apply();
     }
 
