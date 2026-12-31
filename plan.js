@@ -183,10 +183,37 @@ function normalizeKGoal(g) {
     from: day(g.from), status: KH_GSTAT[g.status] ? g.status : 'open', closedAt: day(g.closedAt),
     ticks: g.ticks && typeof g.ticks === 'object' ? g.ticks : {}, created: g.created || Date.now(), tpl: g.tpl || '', // (tpl: made by a template, v109)
     prev: g.prev || '', // v126: a year goal carried on from the year before («امدده إلى السنة التالية»)
+    min: String(g.min || '').slice(0, 80), max: String(g.max || '').slice(0, 80), // (v336) a goal's minimum and maximum: the year's, then its months' and weeks' from it
     bk: g.bk || '', bkAt: /^\d{4}-\d{2}-\d{2}$/.test(g.bkAt || '') ? g.bkAt : '', // (v325) a book's chain the app made under it, and the day its finishing achieved it
   };
 }
 const kgOf = (id) => (id ? S.kgoals.find((g) => g.id === id) : null);
+// (v336, the owner: «الحد… ينسجم مع الأهداف السنوية، وتباعاً لذلك الشهري والأسبوعي… فأريد الحد الأعلى حتى للسنة»)
+const khGMM = (g) => (g && (g.min || g.max) ? `<div class="meta kh-mm kh-gmm">${g.min ? `<span class="mm lo">الأدنى: ${esc(g.min)}</span>` : ''}${g.max ? `<span class="mm hi">الأعلى: ${esc(g.max)}</span>` : ''}</div>` : '');
+// [one, two, three to ten, eleven and more]
+const KH_NOUNS = [['ساعة', 'ساعتان', 'ساعات', 'ساعة'], ['صفحة', 'صفحتان', 'صفحات', 'صفحة'], ['دقيقة', 'دقيقتان', 'دقائق', 'دقيقة'], ['وجه', 'وجهان', 'أوجه', 'وجهاً', 'وجها'],
+  ['مقالة', 'مقالتان', 'مقالات', 'مقالة'], ['منشور', 'منشوران', 'منشورات', 'منشوراً', 'منشورا'], ['جلسة', 'جلستان', 'جلسات', 'جلسة'], ['درس', 'درسان', 'دروس', 'درساً', 'درسا'], ['كتاب', 'كتابان', 'كتب', 'كتاباً', 'كتابا'], ['فائدة', 'فائدتان', 'فوائد', 'فائدة']];
+// a limit divided by a number (months of the year, weeks of the month): its first number divided, its words kept
+function khDivMM(s, n) {
+  let src = String(s || ''); if (!src || !(n > 1)) return src;
+  // «ساعة» or «ساعتان» written without a number: one, or two
+  if (!/[0-9٠-٩]/.test(src)) for (const [one, two] of KH_NOUNS) { if (src.startsWith(two)) { src = '2 ' + one + src.slice(two.length); break; } if (src.startsWith(one)) { src = '1 ' + src; break; } }
+  const toEn = (x) => x.replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/٫/g, '.');
+  let any = false;
+  // every number in it divided, and the counted word after it by the number: «ساعة»، «ساعتان»، «٤ ساعات»، «١٢ ساعة» (a word not known is kept)
+  const out = src.replace(/([0-9٠-٩]+(?:[.٫][0-9٠-٩]+)?)(\s*([\u0621-\u0652]+))?/g, (all, num, sp, word) => {
+    let v = Number(toEn(num)) / n; v = v >= 10 ? Math.round(v) : Math.round(v * 2) / 2;
+    if (!v) return all; any = true;
+    const ar = /[٠-٩]/.test(num); let d = String(v); if (ar) d = d.replace(/\d/g, (x) => '٠١٢٣٤٥٦٧٨٩'[x]).replace('.', '٫');
+    const bare = word && word.replace(/[\u064B-\u0652]/g, ''), noun = bare && KH_NOUNS.find((x) => x.some((y) => y.replace(/[\u064B-\u0652]/g, '') === bare));
+    if (!noun) return d + (sp || '');
+    const [one, two, few, many] = noun;
+    return v === 0.5 ? `نصف ${one}` : v === 1 ? one : v === 2 ? two : Number.isInteger(v) && v <= 10 ? `${d} ${few}` : `${d} ${Number.isInteger(v) ? many : one}`;
+  });
+  return any ? out : '';
+}
+// the two fields of a step, with where they come from
+const khMMFields = (lv, lo, hi, from) => `<div class="mm-fields kh-mmf lv-${lv}"><label class="field mm-lo"><span>الحد الأدنى (اختياري)</span><input id="khw${lv}Min" value="${esc(lo)}" placeholder="مثلاً: ٣٢ ساعة"></label><label class="field mm-hi"><span>الحد الأعلى (اختياري)</span><input id="khw${lv}Max" value="${esc(hi)}" placeholder="مثلاً: ٦٤ ساعة"></label>${from ? `<p class="note-text">${from}</p>` : ''}</div>`;
 const kgKids = (g, lv) => S.kgoals.filter((x) => x.parent === g.id && x.level === lv);
 const kgTasks = (g) => S.tasks.filter((t) => t.kgoal === g.id);
 function kgSub(g) { const out = [g]; for (let i = 0; i < out.length; i++) out.push(...S.kgoals.filter((x) => x.parent === out[i].id)); return out; }
@@ -1115,7 +1142,7 @@ function khMonthNode(g, m) {
   // «a number of any months»: it shows in every month until its number is reached, and says so
   const why = !g.months.length && g.moN ? khWhyBtn(`يظهر كل شهر لأنك لم تحدد أشهره: يتحقق في ${KH_UNIT.month(g.moN)} من السنة أيًّا كانت، فإذا تحقق عددها لم يظهر بقية السنة.`) : '';
   return `<div class="kh-node lv-month">
-    <button type="button" class="kh-nh" data-action="kh-edit-mg" data-v="${g.id}"><small>هدف الشهر${khStat(g)}</small><b>${esc(g.text)}</b></button>${why}
+    <button type="button" class="kh-nh" data-action="kh-edit-mg" data-v="${g.id}"><small>هدف الشهر${khStat(g)}</small><b>${esc(g.text)}</b>${khGMM(g)}</button>${why}
     ${yg ? `<small class="kh-serve kh-ygl">${esc(yg.text)}</small>` : ''}
     ${khProg(x, 'week', 'هذا الشهر')}
     ${g.status === 'open' && full ? khDoneBadge('تحقّق هذا الشهر') : ''}
@@ -1163,7 +1190,7 @@ function khBookDaysText(t) {
 // a week goal of the chain with its tasks (a year, or a month, gone by is shown, not built on)
 function khChainWeek(w, y, live, keep, yl) {
   const ts = keep ? kgTasks(w).filter(keep) : kgTasks(w);
-  return `<div class="kh-node lv-week"><button type="button" class="kh-nh" data-action="kh-edit-wg" data-v="${w.id}"><small>${esc(khWeeksText(w))}${khStat(w)}</small><b>${esc(w.text)}</b>${yl || ''}</button>
+  return `<div class="kh-node lv-week"><button type="button" class="kh-nh" data-action="kh-edit-wg" data-v="${w.id}"><small>${esc(khWeeksText(w))}${khStat(w)}</small><b>${esc(w.text)}</b>${khGMM(w)}${yl || ''}</button>
     ${ts.map((t) => khChainDay(t, y, !!yl)).join('')}
     ${live && !kgClosedOf(w) && mgAhead(kgOf(w.parent)) ? khCont('day', ts.length ? 'مهمة أخرى لهذا الهدف' : 'أكمل: ثم أيامك', ` data-step="3" data-week="${w.id}"`) : ''}</div>`;
 }
@@ -1172,13 +1199,13 @@ function khChainHTML(yg, y) {
   const weekNode = (w) => khChainWeek(w, y, live);
   const monthNode = (m) => {
     const ws = kgKids(m, 'week'), mx = mgYear(m, y);
-    return `<div class="kh-node lv-month"><button type="button" class="kh-nh" data-action="kh-edit-mg" data-v="${m.id}"><small>${esc(khMonthsText(m))}${khStat(m)}</small><b>${esc(m.text)}</b></button>
+    return `<div class="kh-node lv-month"><button type="button" class="kh-nh" data-action="kh-edit-mg" data-v="${m.id}"><small>${esc(khMonthsText(m))}${khStat(m)}</small><b>${esc(m.text)}</b>${khGMM(m)}</button>
       ${mx.target ? `<small class="kh-serve">${mx.done ? `تحقّق في ${khN(mx.done)}` : KH_ZERO.month} من ${KH_UNIT.month(mx.target)}</small>` : ''}
       ${ws.map(weekNode).join('')}
       ${!ws.length && live && mgAhead(m) ? khCont('week', 'أكمل: ثم أسابيعك', ` data-step="2" data-month="${m.id}"`) : ''}</div>`;
   };
   const ms = kgKids(yg, 'month'), x = ygShare(yg, y), v = kgOf(yg.parent), nx = khNextOf(yg);
-  return `<div class="kh-node lv-year"><button type="button" class="kh-nh" data-action="kh-edit-goal" data-v="${yg.id}"><small>هدف السنة${khStat(yg)}</small><b>${esc(yg.text)}</b></button>
+  return `<div class="kh-node lv-year"><button type="button" class="kh-nh" data-action="kh-edit-goal" data-v="${yg.id}"><small>هدف السنة${khStat(yg)}</small><b>${esc(yg.text)}</b>${khGMM(yg)}</button>
     ${v ? `<small class="kh-serve">يخدم رؤيتك: ${esc(v.text)}</small>` : ''}
     ${khProg(x, 'month')}${x.target && x.done >= x.target ? khDoneBadge('تحقّق في أشهره كلها') : ''}
     ${ms.map(monthNode).join('')}
@@ -1321,6 +1348,7 @@ function khWizard(o = {}) {
     hzSel: o.hz || (yg ? (hpOfGoal(yg) || {}).id || '' : ''),
     yearId: yg ? yg.id : '', monthId: mg ? mg.id : '', weekId: wg ? wg.id : '',
     vision: yg ? yg.parent : o.vision || (khVisions(roleId)[0] || {}).id || '', vText: '',
+    yMin: yg ? yg.min : '', yMax: yg ? yg.max : '', mMin: mg ? mg.min : '', mMax: mg ? mg.max : '', wMin: wg ? wg.min : '', wMax: wg ? wg.max : '',
     yText: yg ? yg.text : o.yText || '', why: yg ? yg.why : '', laws: { ...(yg ? yg.laws : {}) }, yk: (yg && yg.period) || o.yk || khYearOpts()[0][0],
     moMode: mg && mg.moN ? 'count' : 'pick', months: mg ? [...mg.months] : [], moN: (mg && mg.moN) || 3, mText: mg ? mg.text : '',
     wkMode: wg && wg.wkN ? 'count' : 'pick', wk: wg ? [...wg.wk] : [], wkN: (wg && wg.wkN) || 2, wText: wg ? wg.text : '',
@@ -1397,6 +1425,16 @@ function khWizShares() {
   if (w.moMode === 'count') year = Math.min(year, [...ms.map(inMonth)].sort((a, b) => b - a).slice(0, w.moN).reduce((a, b) => a + b, 0));
   return `<div class="kh-shares"><span class="lv-day"><b>${per}</b>في الأسبوع</span><span class="lv-month"><b>${lo === hi ? hi : `${lo} أو ${hi}`}</b>في الشهر</span><span class="lv-year"><b>${year}</b>حتى آخر السنة</span></div>${lo !== hi ? '<p class="note-text explain">أكثر الأشهر أربعة أسابيع، وبعضها خمسة: فالأسبوع يُحسب للشهر الذي يبدأ فيه.</p>' : ''}`;
 }
+function khMMStep(w, lv) {
+  const yg = kgOf(w.yearId), mg = kgOf(w.monthId);
+  const upLo = lv === 'M' ? (yg ? yg.min : w.yMin) : (mg ? mg.min : w.mMin), upHi = lv === 'M' ? (yg ? yg.max : w.yMax) : (mg ? mg.max : w.mMax);
+  const n = lv === 'M' ? (w.moMode === 'count' ? w.moN : w.months.length) : (w.wkMode === 'count' ? w.wkN : w.wk.length || 4);
+  const lo = lv === 'M' ? 'mMin' : 'wMin', hi = lv === 'M' ? 'mMax' : 'wMax';
+  // (filled from above while empty or as filled before: a change of the months or weeks recounts it, a value written stays)
+  for (const [k, up] of [[lo, upLo], [hi, upHi]]) if (up && (!w[k] || w[k] === w[k + 'A'])) w[k] = w[k + 'A'] = khDivMM(up, n);
+  const from = upLo || upHi ? `من حد ${lv === 'M' ? 'السنة' : 'الشهر'} (${[upLo, upHi].filter(Boolean).map(esc).join(' | ')}) على ${lv === 'M' ? KH_UNIT.month(n) : KH_UNIT.week(n)}، ولك أن تعدّله.` : '';
+  return khMMFields(lv, w[lo], w[hi], n > 0 ? from : '');
+}
 function khWizDraw() { return khIn((ldraft.yk || '')[0], khWizDraw0); }
 function khWizDraw0() {
   const w = ldraft, edit = w.edit;
@@ -1422,6 +1460,7 @@ function khWizDraw0() {
       <div class="seg kh-yrs" role="group" aria-label="أيّ سنة؟">${khYearChoices(yg ? yg.period : w.yk).map(([k, l]) => khWBtn('yk', k, esc(l), k === w.yk)).join('')}</div>
       ${khMoveNote(yg, w.yk)}
       <label class="field kh-q lv-year"><span>اكتب جوابك</span><textarea id="khwY" rows="2">${esc(w.yText)}</textarea></label>
+      ${khMMFields('Y', w.yMin, w.yMax, '')}
       ${khLawsHTML(w.laws)}
       <label class="field"><span>لماذا تريده؟ (المعنى، اختياري)</span><textarea id="khwWhy" rows="2">${esc(w.why)}</textarea></label>
       <div class="field"><span>حاله</span><div class="seg" role="group" aria-label="حاله">${Object.entries(KH_GSTAT).map(([k, l]) => khWBtn('gst', k, l, w.status === k)).join('')}</div></div>
@@ -1442,6 +1481,7 @@ function khWizDraw0() {
       <p class="kh-qt lv-year">هذه السنة، ما الذي تراه يقرّبك من رؤيتك؟</p>
       ${yg ? `<div class="seg kh-yrs" role="group" aria-label="أيّ سنة؟">${khYearChoices(yg.period).map(([k, l]) => khWBtn('yk', k, esc(l), k === w.yk)).join('')}</div>${khMoveNote(yg, w.yk)}` : `<div class="seg kh-yrs" role="group" aria-label="أيّ سنة؟">${khYearChoices(w.yk).map(([k, l]) => khWBtn('yk', k, esc(l), k === w.yk)).join('')}</div>`}
       <label class="field kh-q lv-year"><span>اكتب جوابك</span><textarea id="khwY" rows="2">${esc(w.yText)}</textarea></label>
+      ${khMMFields('Y', w.yMin, w.yMax, '')}
       ${khLawsHTML(w.laws)}
       <label class="field"><span>لماذا تريده؟ (المعنى، اختياري)</span><textarea id="khwWhy" rows="2">${esc(w.why)}</textarea></label>
       ${khExtBtn(yg)}
@@ -1459,6 +1499,7 @@ function khWizDraw0() {
           <button type="button" class="ghost sm" data-action="kh-w" data-op="allmo">كل الأشهر الباقية</button><p class="note-text explain">ما مضى من أشهر السنة لا يُختار.</p>`
         : `<span class="kh-al">كم شهراً من السنة؟</span><div class="seg kh-nseg" role="group">${Array.from({ length: left }, (_, i) => khWBtn('mon', i + 1, i + 1, w.moN === i + 1)).join('')}</div><p class="note-text explain">يظهر لك كل شهر حتى يكتمل عددها، ثم يختفي بقية السنة.</p>`}</div>
       <label class="field kh-q lv-month"><span>اكتب جوابك</span><textarea id="khwM" rows="3">${esc(w.mText)}</textarea></label>
+      ${khMMStep(w, 'M')}
       ${btns('التالي: الأسابيع')}`;
   } else if (w.step === 2) {
     body = `${edit ? '<h3 class="kh-wh">هدف الأسبوع</h3>' : `${khWizBar(2)}<h3 class="kh-wh">ثم أسابيعك</h3>`}
@@ -1470,6 +1511,7 @@ function khWizDraw0() {
           <p class="note-text explain">كل الأسابيع، أو أسابيع بعينها من كل شهر (والخامس في الأشهر التي فيها خمسة أسابيع).</p>`
         : `<span class="kh-al">كم أسبوعاً في الشهر؟</span><div class="seg kh-nseg" role="group">${[1, 2, 3, 4].map((n) => khWBtn('wkn', n, n, w.wkN === n)).join('')}</div><p class="note-text explain">يظهر لك كل أسبوع حتى يكتمل عددها، ثم يختفي بقية الشهر.</p>`}</div>
       <label class="field kh-q lv-week"><span>اكتب جوابك</span><textarea id="khwW" rows="2">${esc(w.wText)}</textarea></label>
+      ${khMMStep(w, 'W')}
       ${btns('التالي: الأيام')}`;
   } else {
     const wg = kgOf(w.weekId), days = w.book ? [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(today(), i)) : khDays(w.k).filter((d) => d >= today());
@@ -1507,11 +1549,11 @@ function khWizKeep() {
     if (v('khwSci') !== null) w.sciSel = v('khwSci');
     if (v('khwBook') !== null) w.bookSel = v('khwBook');
     if (v('khwHz') !== null) w.hzSel = v('khwHz');
-    w.yText = v('khwY') ?? w.yText; w.why = v('khwWhy') ?? w.why;
+    w.yText = v('khwY') ?? w.yText; w.why = v('khwWhy') ?? w.why; w.yMin = v('khwYMin') ?? w.yMin; w.yMax = v('khwYMax') ?? w.yMax;
     document.querySelectorAll('#libForm [data-kh-law]').forEach((c) => { w.laws[c.dataset.khLaw] = c.checked; });
   }
-  if (w.step === 1) w.mText = v('khwM') ?? w.mText;
-  if (w.step === 2) w.wText = v('khwW') ?? w.wText;
+  if (w.step === 1) { w.mText = v('khwM') ?? w.mText; w.mMin = v('khwMMin') ?? w.mMin; w.mMax = v('khwMMax') ?? w.mMax; }
+  if (w.step === 2) { w.wText = v('khwW') ?? w.wText; w.wMin = v('khwWMin') ?? w.wMin; w.wMax = v('khwWMax') ?? w.wMax; }
   if (w.step === 3) { w.dText = v('khwD') ?? w.dText; khWizCards(); }
 }
 const khNeed = (id, msg) => { toast(msg); if ($(id)) $(id).focus(); return false; };
@@ -1525,7 +1567,7 @@ function khWizCommit0() {
     if (!yg) { toast('هذا الهدف لم يعد موجوداً.'); return false; }
     if (khBookKeepNeed(w)) return false;
     if (yg.status !== w.status) yg.closedAt = w.status === 'open' ? '' : today();
-    Object.assign(yg, { roleId: w.roleId, text: w.yText.trim(), why: w.why.trim(), laws: { ...w.laws }, parent: w.vision || '', status: w.status });
+    Object.assign(yg, { roleId: w.roleId, text: w.yText.trim(), why: w.why.trim(), laws: { ...w.laws }, parent: w.vision || '', status: w.status, min: w.yMin.trim(), max: w.yMax.trim() });
     khMoveYear(yg, w.yk);
     khSetProj(yg, w.projSel, w.roleId);
     khSetSci(yg, w.sciSel);
@@ -1544,7 +1586,7 @@ function khWizCommit0() {
       const vg = normalizeKGoal({ level: 'life', roleId: w.roleId, text: w.vText.trim() });
       S.kgoals.push(vg); vid = w.vision = vg.id; w.vText = '';
     }
-    const v = { roleId: w.roleId, text: w.yText.trim(), why: w.why.trim(), laws: { ...w.laws }, parent: vid || '', period: w.yk };
+    const v = { roleId: w.roleId, text: w.yText.trim(), why: w.why.trim(), laws: { ...w.laws }, parent: vid || '', period: w.yk, min: w.yMin.trim(), max: w.yMax.trim() };
     const yg = kgOf(w.yearId);
     if (yg) { const { period, ...rest } = v; Object.assign(yg, rest); khMoveYear(yg, period); const mg = kgOf(w.monthId); if (mg) w.months = [...mg.months]; } else { const g = normalizeKGoal({ level: 'year', ...v }); S.kgoals.push(g); w.yearId = g.id; } // (a moved goal's months step shows them where they went)
     // a project's own year goal (v126): the project takes its role
@@ -1557,14 +1599,14 @@ function khWizCommit0() {
   if (w.step === 1) {
     if (w.moMode === 'pick' && !w.months.length) { toast('اختر شهراً واحداً على الأقل.'); return false; }
     if (!w.mText.trim()) return khNeed('khwM', 'اكتب جوابك: كيف يرتبط هدف السنة بأشهرك؟');
-    const v = { parent: w.yearId, text: w.mText.trim(), months: w.moMode === 'pick' ? [...w.months] : [], moN: w.moMode === 'count' ? w.moN : 0 };
+    const v = { parent: w.yearId, text: w.mText.trim(), months: w.moMode === 'pick' ? [...w.months] : [], moN: w.moMode === 'count' ? w.moN : 0, min: w.mMin.trim(), max: w.mMax.trim() };
     const mg = kgOf(w.monthId);
     if (mg) { Object.assign(mg, v); khSyncStart(mg); } else { const g = normalizeKGoal({ level: 'month', from: weekStartOf(today()), ...v }); S.kgoals.push(g); w.monthId = g.id; }
   }
   if (w.step === 2) {
     if (w.wkMode === 'pick' && w.wk.length === 5) w.wk = [];
     if (!w.wText.trim()) return khNeed('khwW', 'اكتب جوابك: كيف يتحقق الهدف في أسابيعك؟');
-    const v = { parent: w.monthId, text: w.wText.trim(), wk: w.wkMode === 'pick' ? [...w.wk] : [], wkN: w.wkMode === 'count' ? w.wkN : 0 };
+    const v = { parent: w.monthId, text: w.wText.trim(), wk: w.wkMode === 'pick' ? [...w.wk] : [], wkN: w.wkMode === 'count' ? w.wkN : 0, min: w.wMin.trim(), max: w.wMax.trim() };
     const wg = kgOf(w.weekId);
     if (wg) { Object.assign(wg, v); khSyncStart(wg); } else { const g = normalizeKGoal({ level: 'week', from: weekStartOf(today()), ...v }); S.kgoals.push(g); w.weekId = g.id; }
   }
@@ -1612,13 +1654,17 @@ function khWizCommit0() {
       t.alarms = khCardAl(c, when);
       return end();
     }
+    // (v336) a new task takes its share of its week goal's limits: «اليوم انعكاس لها»
+    const perWk = w.once ? 1 : w.cards.reduce((n, c) => n + (c.mode === 'count' ? c.per : c.days.length), 0) || 1;
+    const mm = { min: wg.min ? khDivMM(wg.min, perWk) || wg.min : '', max: wg.max ? khDivMM(wg.max, perWk) || wg.max : '' };
+    if (!mm.min) mm.max = ''; // (a maximum alone means nothing)
     for (const c of w.cards) {
       const when = { time: c.tm === 'clock' ? c.time : '', prayer: c.tm && c.tm !== 'clock' ? { name: c.tm, offset: 0 } : null };
       // once: on a day of the week, or on any day of it (shown from its first day until its last)
       const rep = c.mode === 'count' ? { days: [...DAY_ORDER].sort(), start, until, per: c.per } : { days: [...c.days].sort(), start, until };
       S.tasks.push(normalize(w.once
-        ? { kind: 'task', title: c.text, due: w.day || addDays(w.k, 6), from: w.day ? '' : w.k, kgoal: wg.id, roleId: kgRoleId(wg), area: c.area, priority: c.imp ? 'high' : 'mid', ...when, alarms: khCardAl(c, when) }
-        : { kind: 'goal', title: c.text, repeat: rep, kgoal: wg.id, roleId: kgRoleId(wg), area: c.area, priority: c.imp ? 'high' : 'mid', ...when, alarms: khCardAl(c, when) }));
+        ? { kind: 'task', title: c.text, due: w.day || addDays(w.k, 6), from: w.day ? '' : w.k, kgoal: wg.id, roleId: kgRoleId(wg), area: c.area, priority: c.imp ? 'high' : 'mid', ...when, alarms: khCardAl(c, when), ...mm }
+        : { kind: 'goal', title: c.text, repeat: rep, kgoal: wg.id, roleId: kgRoleId(wg), area: c.area, priority: c.imp ? 'high' : 'mid', ...when, alarms: khCardAl(c, when), ...mm }));
     }
     if (w.cards.some((c) => c.tm && (c.al || []).length)) ensureNotifPermission();
   }
@@ -1663,7 +1709,7 @@ function khPlanPick(k, day) {
 function khWeekNode(g, k, rows) {
   const x = wgShare(g, k), full = x.target > 0 && x.done >= x.target, act = wgActive(g, k);
   return `<div class="kh-node lv-week">
-    <button type="button" class="kh-nh" data-action="kh-edit-wg" data-v="${g.id}"><small>هدف الأسبوع${khStat(g)}</small><b>${esc(g.text)}</b></button>${(() => { let y = kgOf(g.parent); y = y && kgOf(y.parent); return y && y.level === 'year' ? `<small class="kh-serve kh-ygl">${esc(y.text)}</small>` : ''; })()}${g.wkN && !g.wk.length ? khWhyBtn(`يظهر كل أسبوع لأنك لم تحدد أسابيعه: يتحقق في ${KH_UNIT.week(g.wkN)} من الشهر أيًّا كانت، فإذا تحقق عددها لم يظهر بقية الشهر.`) : ''}
+    <button type="button" class="kh-nh" data-action="kh-edit-wg" data-v="${g.id}"><small>هدف الأسبوع${khStat(g)}</small><b>${esc(g.text)}</b>${khGMM(g)}</button>${(() => { let y = kgOf(g.parent); y = y && kgOf(y.parent); return y && y.level === 'year' ? `<small class="kh-serve kh-ygl">${esc(y.text)}</small>` : ''; })()}${g.wkN && !g.wk.length ? khWhyBtn(`يظهر كل أسبوع لأنك لم تحدد أسابيعه: يتحقق في ${KH_UNIT.week(g.wkN)} من الشهر أيًّا كانت، فإذا تحقق عددها لم يظهر بقية الشهر.`) : ''}
     ${act ? khProg(x, 'times', 'هذا الأسبوع') : g.wkN ? `<small class="kh-serve">تحقّق في ${KH_UNIT.week(g.wkN)} هذا الشهر، فلا شيء له في بقيته</small>` : ''}
     ${act && g.status === 'open' && full ? khDoneBadge('تحقّق هذا الأسبوع') : ''}
     ${rows.length ? `<div class="kh-rows">${rows.join('')}</div>` : ''}
