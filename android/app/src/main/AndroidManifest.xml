@@ -8,6 +8,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 31 Dec 2026: the 30 seconds between the bell and the spoken words, with the screen off -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- the city for the prayer times, when asked -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- saving a file to «التنزيلات» on Android 9 and before -->

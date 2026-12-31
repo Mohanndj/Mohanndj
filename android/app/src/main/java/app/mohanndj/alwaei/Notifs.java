@@ -210,7 +210,7 @@ final class Notifs {
         }
         boolean showing0 = speak && showing(c, tag); // shown again by the page: not spoken twice
         nm(c).notify(idOf(tag), b.build());
-        if (speak && !showing0) Voice.play(c, tag);
+        if (speak && !showing0) Voice.ring(c, tag);
         if (sn != null) popUp(c, tag, extra, sn);
     }
 
@@ -243,7 +243,7 @@ final class Notifs {
         Notification n = b.build();
         if (!late && !silent && !soft && !speak) n.flags |= Notification.FLAG_INSISTENT;
         nm(c).notify(idOf(key), n);
-        if (speak) Voice.play(c, key);
+        if (speak) Voice.ring(c, key);
         if (rem && !late) popUp(c, key, extra, snooze);
     }
 

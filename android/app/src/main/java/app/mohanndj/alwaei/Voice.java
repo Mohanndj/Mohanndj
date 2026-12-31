@@ -187,6 +187,64 @@ final class Voice {
             f.delete();
     }
 
+    /**
+     * His ask (31 Dec 2026): «تضع قبل أن يتكلم جرس… نغمة واضحة واحدة ثم يجلس تقريبا 30 ثانية ثم يتكلم», because he may
+     * be among people or at prayer and wants to silence it before the words. So when its alarm rings: one bell, then
+     * the words 30 seconds later, unless the window is answered (or muted, or the words asked for again) before that.
+     * «↻ أعد سماعه» (play) speaks at once.
+     */
+    static final long WAIT_MS = 30_000;
+    private static final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static Runnable pending;
+    private static PowerManager.WakeLock wake;
+
+    static synchronized boolean ring(Context c, String key) {
+        stop();
+        if (!has(c, key)) { why = "no file"; return false; }
+        final Context app = c.getApplicationContext();
+        played = key;
+        why = "";
+        try {
+            MediaPlayer p = MediaPlayer.create(app, R.raw.voice_bell, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(), 0);
+            if (p != null) {
+                p.setOnCompletionListener(mp -> { synchronized (Voice.class) { if (player == mp) { player = null; mp.release(); } } });
+                p.start();
+                player = p;
+            }
+        } catch (Exception e) {
+            android.util.Log.i("WaiVoice", "bell failed " + e);
+        }
+        try {
+            PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "alwaei:voice");
+            wake.acquire(WAIT_MS + 10_000);
+        } catch (Exception ignored) {
+            wake = null;
+        }
+        final Runnable[] me = new Runnable[1];
+        me[0] = () -> {
+            synchronized (Voice.class) {
+                if (pending != me[0]) return;
+                pending = null;
+                play(app, key);
+                release();
+            }
+        };
+        pending = me[0];
+        main.postDelayed(me[0], WAIT_MS);
+        android.util.Log.i("WaiVoice", "bell " + key);
+        return true;
+    }
+
+    private static void release() {
+        try {
+            if (wake != null && wake.isHeld()) wake.release();
+        } catch (Exception ignored) {
+        }
+        wake = null;
+    }
+
     /** Its words, spoken (at the alarm's volume, so it is heard as an alarm is). */
     static synchronized boolean play(Context c, String key) {
         stop();
@@ -227,7 +285,7 @@ final class Voice {
             w = why;
         }
         if (!go) return;
-        boolean ok = play(c, key);
+        boolean ok = ring(c, key);
         String state = "";
         try {
             AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
@@ -293,6 +351,11 @@ final class Voice {
     }
 
     static synchronized void stop() {
+        if (pending != null) {
+            main.removeCallbacks(pending);
+            pending = null;
+            release();
+        }
         if (player == null) return;
         try {
             player.stop();
