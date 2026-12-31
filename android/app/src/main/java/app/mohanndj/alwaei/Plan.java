@@ -44,6 +44,7 @@ final class Plan {
             }
         }
         e.apply();
+        flush(c);
     }
 
     static synchronized JSONObject of(Context c, String key) {
@@ -142,6 +143,68 @@ final class Plan {
         } catch (JSONException ignored) {
         }
         MainActivity.pull();
+        tell(c, day, id);
+    }
+
+    private static final String BOX = "https://firestore.googleapis.com/v1/projects/alwaei-75923/databases/(default)/documents/u/";
+
+    /**
+     * His ask (31 Dec 2026): a tick in the window reached his data only when he opened the app, so the next plan reminder,
+     * written from his data, still named it; «ارسالها فورا». The tick (its day and task id, no words) goes at once to
+     * Claude's box u/<code>/k, which Claude reads before writing the next reminder; his data is untouched (the page takes
+     * the tick when it opens, as before). Without internet it waits here and goes with the next tick or reminder.
+     */
+    static void tell(Context c, String day, String id) {
+        final Context a = c.getApplicationContext();
+        synchronized (Plan.class) {
+            String q = prefs(a).getString("kq", "");
+            String one = day + "|" + id + "|" + System.currentTimeMillis();
+            prefs(a).edit().putString("kq", q.isEmpty() ? one : q + "," + one).apply();
+        }
+        flush(a);
+    }
+
+    static void flush(Context c) {
+        final Context a = c.getApplicationContext();
+        final String code = Store.claudeCode(a);
+        if (!code.matches("[A-Za-z0-9_-]{16,64}")) return;
+        final String q;
+        synchronized (Plan.class) {
+            q = prefs(a).getString("kq", "");
+        }
+        if (q.isEmpty()) return;
+        new Thread(() -> {
+            List<String> sent = new ArrayList<>();
+            for (String one : q.split(",")) {
+                String[] p = one.split("\\|");
+                if (p.length != 3) { sent.add(one); continue; }
+                try {
+                    String body = new JSONObject().put("fields", new JSONObject()
+                            .put("d", new JSONObject().put("stringValue", p[0]))
+                            .put("i", new JSONObject().put("stringValue", p[1]))
+                            .put("at", new JSONObject().put("integerValue", p[2]))).toString();
+                    java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(BOX + code + "/k").openConnection();
+                    h.setRequestMethod("POST");
+                    h.setConnectTimeout(15000);
+                    h.setReadTimeout(15000);
+                    h.setDoOutput(true);
+                    h.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    try (java.io.OutputStream o = h.getOutputStream()) {
+                        o.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    int r = h.getResponseCode();
+                    h.disconnect();
+                    if (r / 100 == 2 || r / 100 == 4) sent.add(one);  // a refusal is not retried for ever
+                } catch (Exception e) {
+                    break;
+                }
+            }
+            synchronized (Plan.class) {
+                List<String> rest = new ArrayList<>();
+                for (String one : prefs(a).getString("kq", "").split(",")) if (!one.isEmpty() && !sent.contains(one)) rest.add(one);
+                prefs(a).edit().putString("kq", android.text.TextUtils.join(",", rest)).apply();
+            }
+        }).start();
     }
 
     static synchronized void mute(Context c, int n) {
