@@ -590,7 +590,9 @@ public class AlarmActivity extends Activity {
         java.util.List<JSONObject> left = Plan.left(this, plan);
         final String day = plan.optString("day");
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        text.setText(left.isEmpty() ? "أنجزت ما عليك اليوم من خططك." : "باقٍ عليك اليوم من خططك:");
+        boolean open = false;
+        for (JSONObject x : left) open |= !x.optBoolean("half");
+        text.setText(!open ? "أنجزت ما عليك اليوم من خططك." : "باقٍ عليك اليوم من خططك:");
         for (JSONObject x : left) {
             LinearLayout r = new LinearLayout(this);
             r.setOrientation(LinearLayout.HORIZONTAL);
@@ -602,11 +604,19 @@ public class AlarmActivity extends Activity {
             r.setBackground(line);
             // the circle fills while a finger is held on the row; full, the task is ticked
             final float[] fill = {0};
+            // v334: a task with a minimum: its first hold is its minimum (the circle's right half amber, the row stays),
+            // the next its maximum
+            final boolean mm = x.optBoolean("m");
+            final boolean[] half = {x.optBoolean("half")};
             TextView dot = new TextView(this) {
                 private final android.graphics.Paint pie = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
                 @Override
                 protected void onDraw(android.graphics.Canvas cv) {
+                    if (half[0]) {
+                        pie.setColor(AMBER);
+                        cv.drawArc(new android.graphics.RectF(0, 0, getWidth(), getHeight()), -90, 180, true, pie);
+                    }
                     if (fill[0] > 0) {
                         pie.setColor(TEAL);
                         cv.drawArc(new android.graphics.RectF(0, 0, getWidth(), getHeight()), -90, 360 * fill[0], true, pie);
@@ -619,10 +629,10 @@ public class AlarmActivity extends Activity {
             dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             GradientDrawable ring = new GradientDrawable();
             ring.setShape(GradientDrawable.OVAL);
-            ring.setStroke((int) dp(2), TEAL);
+            ring.setStroke((int) dp(2), half[0] ? AMBER_DARK : TEAL);
             dot.setBackground(ring);
             TextView t = new TextView(this);
-            t.setText(x.optString("t"));
+            t.setText(half[0] ? halfTitle(x.optString("t")) : x.optString("t"));
             t.setTextColor(0xFF1F2937);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
             t.setGravity(Gravity.START);
@@ -673,9 +683,20 @@ public class AlarmActivity extends Activity {
                             @Override
                             public void onAnimationEnd(android.animation.Animator an) {
                                 if (off || done[0]) return;
-                                done[0] = true;
                                 fill[0] = 0;
-                                Plan.tick(AlarmActivity.this, day, x.optString("id"));
+                                if (mm && !half[0]) {
+                                    // its minimum: the row stays, half amber, for its maximum
+                                    half[0] = true;
+                                    Plan.tick(AlarmActivity.this, day, x.optString("id"), 1);
+                                    ring.setStroke((int) dp(2), AMBER_DARK);
+                                    t.setText(halfTitle(x.optString("t")));
+                                    dot.invalidate();
+                                    r.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                                    return;
+                                }
+                                done[0] = true;
+                                half[0] = false;
+                                Plan.tick(AlarmActivity.this, day, x.optString("id"), mm ? 2 : 0);
                                 ring.setColor(TEAL);
                                 dot.setText("✓");
                                 dot.invalidate();
@@ -694,11 +715,12 @@ public class AlarmActivity extends Activity {
             }
             box.addView(r, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
-        boolean any = false;
-        for (JSONObject x : left) any |= x.optBoolean("tick", true);
+        boolean any = false, mms = false;
+        for (JSONObject x : left) { any |= x.optBoolean("tick", true); mms |= x.optBoolean("m"); }
         if (any) {
             TextView tip = new TextView(this);
-            tip.setText("اضغط على المهمة مطوّلاً حتى تمتلئ دائرتها لتشطبها. اللمسة العابرة لا تشطب.");
+            tip.setText("اضغط على المهمة مطوّلاً حتى تمتلئ دائرتها لتشطبها. اللمسة العابرة لا تشطب."
+                    + (mms ? "\nوالتي لها حد أدنى: الضغطة الأولى لحدها الأدنى فيمتلئ نصف دائرتها، والثانية للأعلى." : ""));
             tip.setTextColor(0xFF6B7280);
             tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             tip.setGravity(Gravity.START);
@@ -711,6 +733,18 @@ public class AlarmActivity extends Activity {
             lp.topMargin = (int) dp(6);
             box.addView(tip, lp);
         }
+    }
+
+    private static final int AMBER = 0xFFF59E0B, AMBER_DARK = 0xFFD97706;
+
+    /** v334: a task whose minimum is reached: its name, then «✓ بلغت الحد الأدنى» small in amber. */
+    private CharSequence halfTitle(String name) {
+        String sub = "✓ بلغت الحد الأدنى";
+        android.text.SpannableString sp = new android.text.SpannableString(name + "\n" + sub);
+        int a = name.length() + 1;
+        sp.setSpan(new android.text.style.RelativeSizeSpan(0.75f), a, sp.length(), 0);
+        sp.setSpan(new android.text.style.ForegroundColorSpan(0xFF92400E), a, sp.length(), 0);
+        return sp;
     }
 
     // «بلا صوت» for the next one, two or three plan reminders (his words: «لتذكير قادم أو تذكيرين أو 3» «وحد أقصى 3»);

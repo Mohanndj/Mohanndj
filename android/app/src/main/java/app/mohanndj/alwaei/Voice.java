@@ -69,7 +69,9 @@ final class Voice {
         if (plan == null) return out;
         File d = dir(c), head = new File(d, id + "-h.mp3");
         if (head.length() == 0) return out;
-        java.util.List<org.json.JSONObject> left = Plan.left(c, plan);
+        java.util.List<org.json.JSONObject> left = new java.util.ArrayList<>();
+        // (v334) a task whose minimum is reached stays written in the window and is not spoken
+        for (org.json.JSONObject x : Plan.left(c, plan)) if (!x.optBoolean("half")) left.add(x);
         if (left.isEmpty()) {
             File all = new File(d, id + "-a.mp3");
             if (all.length() > 0) out.add(all);

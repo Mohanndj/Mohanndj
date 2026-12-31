@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=333">
+<link rel="stylesheet" href="styles.css?v=334">
 </head>
 <body>
 <header class="top">
@@ -100,6 +100,11 @@
       <span>العنوان</span>
       <input type="text" id="fTitle" autocomplete="off" placeholder="مثال: حجز تذاكر السفر" required>
     </label>
+    <div class="grid2 mm-fields" id="fMM">
+      <label class="field mm-lo"><span>الحد الأدنى (اختياري)</span><input type="text" id="fMin" autocomplete="off" placeholder="مثال: ٥ صفحات"></label>
+      <label class="field mm-hi"><span>الحد الأعلى</span><input type="text" id="fMax" autocomplete="off" placeholder="مثال: ١٥ صفحة"></label>
+    </div>
+    <p class="hint explain" id="fMMNote">الحد الأدنى ما لا يسقط مهما كان يومك؛ بلوغه يُحسب يوماً منجزاً، والأعلى علامة فوقه. للهدف المعدود: الحد الأدنى رقم أقل من عدده.</p>
     <p class="hint" id="fBookNote" hidden>عنوانها وأيامها وتاريخها تُعدَّل من صفحة الكتاب.</p>
     <div class="field" id="fChainNote" hidden><span>موعدها في «خطِّط»</span><p class="note-text" id="fChainWhen"></p><button type="button" class="ghost sm" data-action="kh-chain-go">عدّل يومها ووقتها</button></div>
     <p class="hint" id="fSciNote" hidden>عنوانها وأيامها تُعدَّل من صفحة العلم في «الدراسة»، وتُنجز بإتمام دروس يومها ومراجعاته.</p>
@@ -486,67 +491,67 @@
   <form id="libForm" novalidate></form>
 </dialog>
 
-<script src="native.js?v=333"></script>
-<script src="timer-shared.js?v=333"></script>
-<script src="prayer.js?v=333"></script>
-<script src="nlp.js?v=333"></script>
-<script src="xlsx.js?v=333"></script>
-<script src="docx.js?v=333"></script>
-<script src="library.js?v=333"></script>
-<script src="reader.js?v=333"></script>
-<script src="bookcam.js?v=333"></script>
-<script src="notes.js?v=333"></script>
-<script src="inspire.js?v=333"></script>
-<script src="archive.js?v=333"></script>
-<script src="ideas.js?v=333"></script>
-<script src="journal.js?v=333"></script>
-<script src="hifz.js?v=333"></script>
-<script src="people.js?v=333"></script>
-<script src="decisions.js?v=333"></script>
-<script src="quits.js?v=333"></script>
-<script src="reminders.js?v=333"></script>
-<script src="youtube.js?v=333"></script>
-<script src="x.js?v=333"></script>
-<script src="writing.js?v=333"></script>
-<script src="wredits.js?v=333"></script>
-<script src="postimg.js?v=333"></script>
-<script src="wordin.js?v=333"></script>
-<script src="wrideas.js?v=333"></script>
-<script src="advisor.js?v=333"></script>
-<script src="wrstruct.js?v=333"></script>
-<script src="study.js?v=333"></script>
-<script src="quiz.js?v=333"></script>
-<script src="kunnasha.js?v=333"></script>
-<script src="benplus.js?v=333"></script>
-<script src="benvoice.js?v=333"></script>
-<script src="plan.js?v=333"></script>
-<script src="planprint.js?v=333"></script>
-<script src="remind.js?v=333"></script>
-<script src="xlsx-read.js?v=333"></script>
-<script src="finance.js?v=333"></script>
-<script src="cv.js?v=333"></script>
-<script src="bills.js?v=333"></script>
-<script src="health.js?v=333"></script>
-<script src="shop.js?v=333"></script>
-<script src="layout.js?v=333"></script>
-<script src="links.js?v=333"></script>
-<script src="route.js?v=333"></script>
-<script src="savings.js?v=333"></script>
-<script src="reading.js?v=333"></script>
-<script src="fines.js?v=333"></script>
-<script src="week.js?v=333"></script>
-<script src="aware.js?v=333"></script>
-<script src="sync.js?v=333"></script>
-<script src="ai.js?v=333"></script>
-<script src="habits.js?v=333"></script>
-<script src="report.js?v=333"></script>
-<script src="voice.js?v=333"></script>
-<script src="app.js?v=333"></script>
+<script src="native.js?v=334"></script>
+<script src="timer-shared.js?v=334"></script>
+<script src="prayer.js?v=334"></script>
+<script src="nlp.js?v=334"></script>
+<script src="xlsx.js?v=334"></script>
+<script src="docx.js?v=334"></script>
+<script src="library.js?v=334"></script>
+<script src="reader.js?v=334"></script>
+<script src="bookcam.js?v=334"></script>
+<script src="notes.js?v=334"></script>
+<script src="inspire.js?v=334"></script>
+<script src="archive.js?v=334"></script>
+<script src="ideas.js?v=334"></script>
+<script src="journal.js?v=334"></script>
+<script src="hifz.js?v=334"></script>
+<script src="people.js?v=334"></script>
+<script src="decisions.js?v=334"></script>
+<script src="quits.js?v=334"></script>
+<script src="reminders.js?v=334"></script>
+<script src="youtube.js?v=334"></script>
+<script src="x.js?v=334"></script>
+<script src="writing.js?v=334"></script>
+<script src="wredits.js?v=334"></script>
+<script src="postimg.js?v=334"></script>
+<script src="wordin.js?v=334"></script>
+<script src="wrideas.js?v=334"></script>
+<script src="advisor.js?v=334"></script>
+<script src="wrstruct.js?v=334"></script>
+<script src="study.js?v=334"></script>
+<script src="quiz.js?v=334"></script>
+<script src="kunnasha.js?v=334"></script>
+<script src="benplus.js?v=334"></script>
+<script src="benvoice.js?v=334"></script>
+<script src="plan.js?v=334"></script>
+<script src="planprint.js?v=334"></script>
+<script src="remind.js?v=334"></script>
+<script src="xlsx-read.js?v=334"></script>
+<script src="finance.js?v=334"></script>
+<script src="cv.js?v=334"></script>
+<script src="bills.js?v=334"></script>
+<script src="health.js?v=334"></script>
+<script src="shop.js?v=334"></script>
+<script src="layout.js?v=334"></script>
+<script src="links.js?v=334"></script>
+<script src="route.js?v=334"></script>
+<script src="savings.js?v=334"></script>
+<script src="reading.js?v=334"></script>
+<script src="fines.js?v=334"></script>
+<script src="week.js?v=334"></script>
+<script src="aware.js?v=334"></script>
+<script src="sync.js?v=334"></script>
+<script src="ai.js?v=334"></script>
+<script src="habits.js?v=334"></script>
+<script src="report.js?v=334"></script>
+<script src="voice.js?v=334"></script>
+<script src="app.js?v=334"></script>
 <script>
   // Self-repair: if the page and its scripts come from different versions (an old offline copy),
   // clear the offline copy and reload once.
   (function () {
-    var ok = typeof APP_VERSION !== 'undefined' && APP_VERSION === 333 && typeof bookChain !== 'undefined' && typeof advPdf !== 'undefined' && typeof advAuto !== 'undefined' && typeof wrPlanPick !== 'undefined' && typeof benCatTree !== 'undefined' && typeof sayParse !== 'undefined' && typeof ccTake !== 'undefined' && typeof ccdPull !== 'undefined' && typeof Tm !== 'undefined' && typeof remUrlOk !== 'undefined' && typeof bookBoxShow !== 'undefined' && typeof bcPdf !== 'undefined' && typeof piAiWrap !== 'undefined' && typeof rdPimOpen !== 'undefined' && typeof remByApp !== 'undefined' && typeof remEdRead !== 'undefined' && typeof remPrText !== 'undefined' && typeof wsTree !== 'undefined' && typeof wsDelDo !== 'undefined' && typeof wsBookAimHTML !== 'undefined' && typeof benBoxes !== 'undefined' && typeof wrZoomTo !== 'undefined' && typeof rdGatherOrd !== 'undefined' && typeof rdFPanel !== 'undefined' && typeof rdHandShow !== 'undefined' && typeof rdIdeaPop !== 'undefined' && typeof rdOpen !== 'undefined' && typeof viewLibrary !== 'undefined' && typeof rdExplain !== 'undefined' && typeof rdSumMake !== 'undefined' && typeof lbSumBody !== 'undefined' && typeof rdChatSend !== 'undefined' && typeof piStep !== 'undefined' && typeof piPaint !== 'undefined' && typeof wrHkOn !== 'undefined' && typeof piDraw !== 'undefined' && typeof wrRestoreScan !== 'undefined' && typeof wrToc !== 'undefined' && typeof wrChHead !== 'undefined' && typeof readMindHTML !== 'undefined' && typeof wrPaperSet !== 'undefined' && typeof wrPdfOpen !== 'undefined' && typeof wrBmkPaint !== 'undefined' && typeof wrIdeasHTML !== 'undefined' && typeof awareStats !== 'undefined' && typeof importMealPlan !== 'undefined' && typeof viewHealth !== 'undefined' && typeof viewShop !== 'undefined' && typeof finBillsHTML !== 'undefined' && typeof openLayout !== 'undefined' && typeof normalizeList !== 'undefined' && typeof LEDGERS !== 'undefined' && typeof planForDate !== 'undefined' && typeof parseFineMsg !== 'undefined' && typeof pinNotify !== 'undefined' && typeof periodOf !== 'undefined' && typeof normalizeReport !== 'undefined' && typeof normalizeFine !== 'undefined' && typeof askReadingNote !== 'undefined' && typeof reportDocx !== 'undefined' && typeof bookAdvancePast !== 'undefined' && typeof rowRemain !== 'undefined' && typeof readingSession !== 'undefined' && typeof syncReading !== 'undefined' && typeof saveCalc !== 'undefined' && typeof syncPlanLinks !== 'undefined' && typeof routeSmart !== 'undefined' && typeof planActual !== 'undefined' && typeof projCalc !== 'undefined' && typeof finWorkbook !== 'undefined' && typeof viewFinance !== 'undefined' && typeof viewCV !== 'undefined' && typeof XlsxRead !== 'undefined' && typeof startPlan !== 'undefined' && typeof viewHifz !== 'undefined' && typeof viewPeople !== 'undefined' && typeof viewDecisions !== 'undefined' && typeof decCompare !== 'undefined' && typeof decDecideHTML !== 'undefined' && typeof quitsSectionHTML !== 'undefined' && typeof viewReminders !== 'undefined' && typeof viewYoutube !== 'undefined' && typeof viewTwitter !== 'undefined' && typeof viewWriting !== 'undefined' && typeof WrCloud !== 'undefined' && typeof wrFromDocx !== 'undefined' && typeof viewStudy !== 'undefined' && typeof qzParse !== 'undefined' && typeof viewKunnasha !== 'undefined' && typeof benParse !== 'undefined' && typeof viewPlan !== 'undefined' && typeof khWizard !== 'undefined' && typeof khStatsHTML !== 'undefined' && typeof khPrint !== 'undefined' && typeof WaiBridge !== 'undefined' && typeof viewHabits !== 'undefined' && typeof bvRender !== 'undefined' && typeof routeRemind !== 'undefined' && typeof hifzTodayHTML !== 'undefined' && typeof viewJournal !== 'undefined' && typeof viewIdeas !== 'undefined' && typeof Docx !== 'undefined' && typeof viewArchive !== 'undefined' && typeof Voice !== 'undefined' && typeof todayHabitsHTML !== 'undefined' && typeof habitStats !== 'undefined' && typeof Sync !== 'undefined' && typeof AI !== 'undefined' && typeof viewReport !== 'undefined' && typeof openMemo !== 'undefined' && typeof viewInspire !== 'undefined' && typeof TimerShared !== 'undefined' && typeof SmartParse !== 'undefined' && typeof Xlsx !== 'undefined' && typeof LibraryViews !== 'undefined';
+    var ok = typeof APP_VERSION !== 'undefined' && APP_VERSION === 334 && typeof mmHTML !== 'undefined' && typeof bookChain !== 'undefined' && typeof advPdf !== 'undefined' && typeof advAuto !== 'undefined' && typeof wrPlanPick !== 'undefined' && typeof benCatTree !== 'undefined' && typeof sayParse !== 'undefined' && typeof ccTake !== 'undefined' && typeof ccdPull !== 'undefined' && typeof Tm !== 'undefined' && typeof remUrlOk !== 'undefined' && typeof bookBoxShow !== 'undefined' && typeof bcPdf !== 'undefined' && typeof piAiWrap !== 'undefined' && typeof rdPimOpen !== 'undefined' && typeof remByApp !== 'undefined' && typeof remEdRead !== 'undefined' && typeof remPrText !== 'undefined' && typeof wsTree !== 'undefined' && typeof wsDelDo !== 'undefined' && typeof wsBookAimHTML !== 'undefined' && typeof benBoxes !== 'undefined' && typeof wrZoomTo !== 'undefined' && typeof rdGatherOrd !== 'undefined' && typeof rdFPanel !== 'undefined' && typeof rdHandShow !== 'undefined' && typeof rdIdeaPop !== 'undefined' && typeof rdOpen !== 'undefined' && typeof viewLibrary !== 'undefined' && typeof rdExplain !== 'undefined' && typeof rdSumMake !== 'undefined' && typeof lbSumBody !== 'undefined' && typeof rdChatSend !== 'undefined' && typeof piStep !== 'undefined' && typeof piPaint !== 'undefined' && typeof wrHkOn !== 'undefined' && typeof piDraw !== 'undefined' && typeof wrRestoreScan !== 'undefined' && typeof wrToc !== 'undefined' && typeof wrChHead !== 'undefined' && typeof readMindHTML !== 'undefined' && typeof wrPaperSet !== 'undefined' && typeof wrPdfOpen !== 'undefined' && typeof wrBmkPaint !== 'undefined' && typeof wrIdeasHTML !== 'undefined' && typeof awareStats !== 'undefined' && typeof importMealPlan !== 'undefined' && typeof viewHealth !== 'undefined' && typeof viewShop !== 'undefined' && typeof finBillsHTML !== 'undefined' && typeof openLayout !== 'undefined' && typeof normalizeList !== 'undefined' && typeof LEDGERS !== 'undefined' && typeof planForDate !== 'undefined' && typeof parseFineMsg !== 'undefined' && typeof pinNotify !== 'undefined' && typeof periodOf !== 'undefined' && typeof normalizeReport !== 'undefined' && typeof normalizeFine !== 'undefined' && typeof askReadingNote !== 'undefined' && typeof reportDocx !== 'undefined' && typeof bookAdvancePast !== 'undefined' && typeof rowRemain !== 'undefined' && typeof readingSession !== 'undefined' && typeof syncReading !== 'undefined' && typeof saveCalc !== 'undefined' && typeof syncPlanLinks !== 'undefined' && typeof routeSmart !== 'undefined' && typeof planActual !== 'undefined' && typeof projCalc !== 'undefined' && typeof finWorkbook !== 'undefined' && typeof viewFinance !== 'undefined' && typeof viewCV !== 'undefined' && typeof XlsxRead !== 'undefined' && typeof startPlan !== 'undefined' && typeof viewHifz !== 'undefined' && typeof viewPeople !== 'undefined' && typeof viewDecisions !== 'undefined' && typeof decCompare !== 'undefined' && typeof decDecideHTML !== 'undefined' && typeof quitsSectionHTML !== 'undefined' && typeof viewReminders !== 'undefined' && typeof viewYoutube !== 'undefined' && typeof viewTwitter !== 'undefined' && typeof viewWriting !== 'undefined' && typeof WrCloud !== 'undefined' && typeof wrFromDocx !== 'undefined' && typeof viewStudy !== 'undefined' && typeof qzParse !== 'undefined' && typeof viewKunnasha !== 'undefined' && typeof benParse !== 'undefined' && typeof viewPlan !== 'undefined' && typeof khWizard !== 'undefined' && typeof khStatsHTML !== 'undefined' && typeof khPrint !== 'undefined' && typeof WaiBridge !== 'undefined' && typeof viewHabits !== 'undefined' && typeof bvRender !== 'undefined' && typeof routeRemind !== 'undefined' && typeof hifzTodayHTML !== 'undefined' && typeof viewJournal !== 'undefined' && typeof viewIdeas !== 'undefined' && typeof Docx !== 'undefined' && typeof viewArchive !== 'undefined' && typeof Voice !== 'undefined' && typeof todayHabitsHTML !== 'undefined' && typeof habitStats !== 'undefined' && typeof Sync !== 'undefined' && typeof AI !== 'undefined' && typeof viewReport !== 'undefined' && typeof openMemo !== 'undefined' && typeof viewInspire !== 'undefined' && typeof TimerShared !== 'undefined' && typeof SmartParse !== 'undefined' && typeof Xlsx !== 'undefined' && typeof LibraryViews !== 'undefined';
     var tried = false;
     try { tried = sessionStorage.getItem('mahami-repair') === '24'; } catch (e) {}
     if (ok || tried) return;

@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 333;
+const APP_VERSION = 334;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -141,7 +141,7 @@ function normalizeRepeat(r) {
 function normalize(t) {
   const target = Math.max(1, Math.min(999, Number(t.target) || 1));
   const repeat = t.repeat && Array.isArray(t.repeat.days) ? normalizeRepeat(t.repeat) : null;
-  return {
+  const n = {
     id: t.id || uid(),
     kind: t.kind === 'goal' || t.kind === 'task' ? t.kind : repeat ? 'goal' : 'task',
     projectId: t.projectId || '',
@@ -183,7 +183,19 @@ function normalize(t) {
     from: /^\d{4}-\d{2}-\d{2}$/.test(t.from || '') ? t.from : '',
     skip: dayMap(t.skip),
     tpl: t.tpl || '',
+    // v334, his ask (31 Dec 2026): «الحد الأدنى والحد الأعلى… في سائر المهام» and the statistics of keeping the minimum.
+    // Reaching the minimum is the task done (completions / done, as before); its maximum is marked apart: `full` the
+    // days of a recurring one, `fullAt` a one-time one. A counted goal's minimum is a number of its count (minN)
+    min: String(t.min || '').trim().slice(0, 80),
+    max: String(t.max || '').trim().slice(0, 80),
+    full: dayMap(t.full),
+    fullAt: Number(t.fullAt) || null,
   };
+  // a maximum stands only on a day done, and only with a minimum
+  if (!n.min) { n.full = {}; n.fullAt = null; }
+  for (const d of Object.keys(n.full)) if (!n.completions[d]) delete n.full[d];
+  if (!n.done) n.fullAt = null;
+  return n;
 }
 
 function normalizeProject(p) {
@@ -285,6 +297,15 @@ const isGoal = (t) => t.kind === 'goal';
 const isRepeat = (t) => !!t.repeat;
 // a reading goal (bookId) is ticked whole: its pages move the book on (reading.js)
 const isCounted = (t) => isGoal(t) && t.target > 1 && !t.bookId;
+// v334: a task's minimum and maximum. A counted goal's minimum is a number below its count (its count is the maximum);
+// a book's or a science's task has none (their days and pages are the book's)
+function minN(t) {
+  if (!isCounted(t) || !t.min) return 0;
+  const n = Math.round(Number(String(t.min).replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[^\d.]/g, '')) || 0);
+  return n >= 1 && n < t.target ? n : 0;
+}
+const hasMin = (t) => !!(t && t.min) && !t.bookId && !t.sciId && (!isCounted(t) || !!minN(t));
+const cntNeed = (t) => minN(t) || t.target; // the count that makes a counted goal done
 const projectOf = (t) => (t.projectId ? getProject(t.projectId) : null);
 const tasksOf = (pid) => S.tasks.filter((t) => t.projectId === pid && !isGoal(t) && !t.left);
 
@@ -362,6 +383,13 @@ function countOn(t, d) {
   if (!isRepeat(t)) return t.done && !t.count ? t.target : t.count;
   return t.completions[d] && !t.counts[d] ? t.target : t.counts[d] || 0;
 }
+// …and its maximum reached that day (a counted one: its whole count)
+function fullOn(t, d) {
+  if (!hasMin(t)) return false;
+  if (isCounted(t)) return countOn(t, d) >= t.target;
+  if (!doneOn(t, d)) return false;
+  return isRepeat(t) ? !!(t.full && t.full[d]) : !!t.fullAt;
+}
 const goalEnded = (t) => isRepeat(t) ? !!(t.repeat.until && t.repeat.until < today()) : t.done;
 
 function repeatLabel(t) {
@@ -420,12 +448,12 @@ function setCount(t, d, n) {
   if (!isRepeat(t)) {
     t.count = n;
     const wasDone = t.done;
-    t.done = n >= t.target;
+    t.done = n >= cntNeed(t);
     t.doneAt = t.done ? (wasDone ? t.doneAt : Date.now()) : null;
     return;
   }
   if (n) t.counts[d] = n; else delete t.counts[d];
-  if (n >= t.target) t.completions[d] = t.completions[d] || Date.now();
+  if (n >= cntNeed(t)) t.completions[d] = t.completions[d] || Date.now();
   else delete t.completions[d];
 }
 
@@ -438,21 +466,27 @@ function toggle(id, date, quiet) { // (quiet: from the Android app's widget, nob
   if (offDay(t, d)) { toast(`${dueLabel(d)} ليس من أيامها`); return; }
   if (t.bookId && readingSession(t, d)) { save(); render(); return; }
   const wasDone = doneOn(t, d);
+  // (v334) a task with a minimum: the first tap is its minimum, the second its maximum, the third undoes both
+  const raise = !isCounted(t) && hasMin(t) && wasDone && !fullOn(t, d);
   if (isCounted(t)) {
     const c = countOn(t, d);
     setCount(t, d, c >= t.target ? 0 : c + 1);
+  } else if (raise) {
+    if (isRepeat(t)) t.full = { ...(t.full || {}), [d]: true }; else t.fullAt = Date.now();
   } else if (isRepeat(t)) {
     if (t.completions[d]) delete t.completions[d];
     else t.completions[d] = Date.now();
+    if (t.full) delete t.full[d];
   } else {
     t.done = !t.done;
     t.doneAt = t.done ? Date.now() : null;
+    t.fullAt = null;
   }
   if (t.bookId) readingFromTask(t, d);
   save();
   checkGraduation(t);
   render();
-  if (!wasDone && (doneOn(t, d) || isCounted(t)) && !quiet) haptic();
+  if ((raise || (!wasDone && (doneOn(t, d) || isCounted(t)))) && !quiet) haptic();
   if (!wasDone && doneOn(t, d) && !quiet) askDuration(t, isRepeat(t) ? d : today());
   const p = projectOf(t);
   if (p && t.done) {
@@ -508,15 +542,24 @@ function checkButton(t, d, done) {
   if (isRepeat(t) && d > today() && !done) return `<button type="button" class="check later" disabled aria-label="${esc(`يُتاح ${dueLabel(d)}`)}">${icon('check')}</button>`;
   if (notYet(t) && !done) return `<button type="button" class="check later" disabled aria-label="${esc(`يُتاح ${dueLabel(t.due)}`)}">${icon('check')}</button>`;
   if (offDay(t, d)) return `<button type="button" class="check later" disabled aria-label="${esc(`${dueLabel(d)} ليس من أيامها`)}">${icon('check')}</button>`;
-  const counted = isCounted(t);
-  const label = counted ? `${countOn(t, d)} من ${t.target}${t.unit ? ' ' + t.unit : ''}، اضغط للزيادة` : done ? 'إلغاء الإنجاز' : 'تمت';
-  return `<button type="button" class="check${counted ? ' counted' : ''}" data-action="toggle" data-id="${t.id}" data-date="${d}" aria-pressed="${done}" aria-label="${esc(label)}">${icon('check')}${counted ? `<span class="cnt">${countOn(t, d)}</span>` : ''}</button>`;
+  const counted = isCounted(t), mm = hasMin(t), half = mm && done && !fullOn(t, d);
+  const label = counted ? `${countOn(t, d)} من ${t.target}${t.unit ? ' ' + t.unit : ''}، اضغط للزيادة`
+    : half ? 'بلغت الحد الأدنى، اضغط إذا بلغت الأعلى' : done && mm ? 'بلغت الحد الأعلى، اضغط للإلغاء' : done ? 'إلغاء الإنجاز' : mm ? 'بلغت الحد الأدنى' : 'تمت';
+  return `<button type="button" class="check${counted ? ' counted' : ''}${half ? ' half' : ''}" data-action="toggle" data-id="${t.id}" data-date="${d}" aria-pressed="${done}" aria-label="${esc(label)}">${icon('check')}${counted ? `<span class="cnt">${countOn(t, d)}</span>` : ''}</button>`;
 }
 
 const projectChip = (p) => `<span class="proj" style="--pc:${p.color}"><i></i>${esc(p.name)}</span>`;
 
+// v334: a task's minimum and maximum, each in its own box (amber, green), ✓ when reached that day
+function mmHTML(t, d) {
+  if (!hasMin(t)) return '';
+  const day = d || today(), lo = doneOn(t, day), hi = fullOn(t, day), u = isCounted(t) && t.unit ? ' ' + t.unit : '';
+  const lov = isCounted(t) ? `${minN(t)}${u}` : t.min, hiv = isCounted(t) ? `${t.target}${u}` : t.max;
+  return `<span class="mm lo${lo ? ' ok' : ''}">${lo ? '✓ ' : ''}الأدنى: ${esc(lov)}</span>${hiv ? `<span class="mm hi${hi ? ' ok' : ''}">${hi ? '✓ ' : ''}الأعلى: ${esc(hiv)}</span>` : ''}`;
+}
 function metaHTML(t, d, opts = {}) {
   const meta = [];
+  if (hasMin(t)) meta.push(mmHTML(t, d));
   if (isGoal(t) && !opts.noKind) meta.push(`<span class="kind-goal">${isHabit(t) ? 'عادة' : khProjTask(t) ? 'مهمة متكررة' : isRepeat(t) ? 'هدف متكرر' : 'هدف'}</span>`);
   const p = projectOf(t);
   if (p && !opts.noProject) meta.push(projectChip(p));
@@ -1443,6 +1486,7 @@ function setKind(kind) {
   // (a book's reading goal in «خطِّط»: its days are its plan's, edited here, v140)
   const bplan = !!(cur.bookId && cur.kgoal && isRepeat(cur) && !goalEnded(cur));
   $('fKind').hidden = bk; $('fTitle').readOnly = bk; $('fBookNote').hidden = !cur.bookId; $('fSciNote').hidden = !sci;
+  $('fMM').hidden = bk; $('fMMNote').hidden = bk;
   // (v150, the owner: «بيان المواعيد في خطط فقط»: its days and time are set in «خطِّط», its title and pages in its book)
   const cb = cur.bookId && getBook(cur.bookId);
   $('fBookNote').textContent = bplan ? 'عنوانها من صفحة الكتاب، وأيامها أيام قراءته في «خطِّط» تُعدَّل هنا.'
@@ -1638,6 +1682,8 @@ function openSheet(id, opts = {}) {
   $('fReward').value = hb ? hb.reward : '';
   $('fHabitDays').value = String(hb ? hb.days : 66);
   $('fTitle').value = t ? t.title : '';
+  $('fMin').value = t ? t.min : '';
+  $('fMax').value = t ? t.max : '';
   $('fPriority').value = t ? t.priority : 'mid';
   $('fCategory').value = t ? t.category : '';
   renderProjectSelect(t ? t.projectId : opts.projectId || '');
@@ -1706,7 +1752,11 @@ function readDraft() {
     prayer: draft.timeMode === 'prayer' ? readPrayer() : null,
     roleId: $('fRole').value,
     area: $('fRole').value === KH_SAW ? $('fArea').value : '',
+    min: $('fMin').value.trim().slice(0, 80),
+    max: $('fMax').value.trim().slice(0, 80),
   };
+  // (v334) no minimum: no maximum marked either
+  if (!t.min) { t.max = ''; t.full = {}; t.fullAt = null; }
   t.alarms = hasTime(t) ? [...draft.alarms].sort((a, b) => a - b) : [];
   if (draft.kind === 'goal') {
     // (a recurring task of a project in its chain keeps its project when saved here, its alarm changed say: the owner approved it)
@@ -1742,12 +1792,12 @@ function readDraft() {
       t.habit = null;
       // a time with no deadline is for today, as for a task (it never rang and never showed in «اليوم»)
       t.due = $('fGoalDue').value || (hasTime(t) ? today() : '');
-      if (t.target > 1) { t.count = Math.min(t.count, t.target); t.done = t.count >= t.target; t.doneAt = t.done ? (base.doneAt || Date.now()) : null; } else t.count = 0;
+      if (t.target > 1) { t.count = Math.min(t.count, t.target); t.done = t.count >= cntNeed(t); t.doneAt = t.done ? (base.doneAt || Date.now()) : null; } else t.count = 0;
     }
     // a changed daily amount re-judges the days already counted (7 of a new 6 is done; 6 of a new 8 is not)
     if (t.repeat && t.counts) for (const [d, n] of Object.entries(t.counts)) {
       if (t.target <= 1) { if (n >= 1) t.completions[d] = t.completions[d] || Date.now(); delete t.counts[d]; continue; }
-      if (n >= t.target) { t.counts[d] = t.target; t.completions[d] = t.completions[d] || Date.now(); } else delete t.completions[d];
+      if (n >= cntNeed(t)) { t.counts[d] = Math.min(n, t.target); t.completions[d] = t.completions[d] || Date.now(); } else delete t.completions[d];
     }
   } else {
     t.repeat = null;
@@ -1782,6 +1832,8 @@ function commitDraft() {
   const t = readDraft();
   if (!t) { $('fTitle').focus(); toast('اكتب عنواناً أولاً.'); return null; }
   // (v167) «ساعة محددة» with no hour: not saved without its time and alarms, as an empty title is not
+  // (v334) a counted goal's minimum is a number below its count
+  if (t && isCounted(t) && t.min && !minN(t)) { $('fMin').focus(); toast(`الحد الأدنى للهدف المعدود رقم أقل من ${t.target}، أو اتركه فارغاً.`); return null; }
   if (draft.timeMode === 'clock' && !$('clockFields').hidden && !$('fTime').value) { $('fTime').focus(); toast('اكتب الساعة أولاً، أو اختر «بلا وقت».'); return null; }
   const was = getTask(t.id);
   if (isHabit(t) && !(was && isHabit(was)) && activeHabits(t.id).length >= HABIT_MAX) {

@@ -605,7 +605,9 @@ function khYgOf(t) {
 }
 const khYgLine = (t) => { const g = khYgOf(t); return g ? `<small class="kh-serve kh-ygl">${esc(g.text)}</small>` : ''; };
 // (v146) a task as a box of «سنتي»'s day level: its tick, its role (or what is given) and time, its title; the buttons beside
-const khDayBox = (t, d, side, lab) => `<div class="kh-node lv-day kh-dbox${doneOn(t, d) ? ' done' : ''}${t.prio === d ? ' kh-prio-on' : ''}" style="--rc:${khColor(khRoleIdOf(t))}">${checkButton(t, d, doneOn(t, d))}<button type="button" class="kh-leaf" data-action="open" data-id="${t.id}"><small>${esc(lab || khRoleName(khRoleIdOf(t), khAreaOf(t)))}${hasTime(t) ? ` | ${esc(timeLabel(t, d))}` : ''}</small><b>${esc(t.title)}</b>${khYgLine(t)}</button>${side || ''}</div>`;
+// v334: a task's minimum and maximum under its title in the boxes of «خطِّط» (as in «اليوم»)
+const khMM = (t, d) => (hasMin(t) ? `<span class="kh-mm meta">${mmHTML(t, d)}</span>` : '');
+const khDayBox = (t, d, side, lab) => `<div class="kh-node lv-day kh-dbox${doneOn(t, d) ? ' done' : ''}${t.prio === d ? ' kh-prio-on' : ''}" style="--rc:${khColor(khRoleIdOf(t))}">${checkButton(t, d, doneOn(t, d))}<button type="button" class="kh-leaf" data-action="open" data-id="${t.id}"><small>${esc(lab || khRoleName(khRoleIdOf(t), khAreaOf(t)))}${hasTime(t) ? ` | ${esc(timeLabel(t, d))}` : ''}</small><b>${esc(t.title)}</b>${khMM(t, d)}${khYgLine(t)}</button>${side || ''}</div>`;
 // set for a day: a recurring task on its day, a task for one time on its date; what has no day of its own («بلا موعد»، «عدد
 // أيام أيّها كان»، «لأي يوم من أسبوعها») on today and every day after it until it is done (the owner: «كل ما لم يحدد له يوم يظهر
 // كل يوم»); a day gone by: what was done in it, struck (the owner: «المنجز مشطوب»)
@@ -677,7 +679,7 @@ function khRepDots(x, t0, k) {
   const t = x.t;
   return x.quota
     ? Array.from({ length: x.need }, (_, i) => `<button type="button" class="kh-dot kh-box${i < x.done ? ' on' : ''}" data-action="kh-box" data-id="${t.id}" data-k="${k}" data-i="${i}" aria-pressed="${i < x.done}" aria-label="${i < x.done ? 'ألغِ مرة' : 'أنجزت مرة'}"${k > t0 && i >= x.done ? ' disabled' : ''}>${i < x.done ? '✓' : ''}</button>`).join('')
-    : x.days.map((d) => `<button type="button" class="kh-dot${t.completions[d] ? ' on' : ''}${d === t0 ? ' now' : ''}${t.repeat.skip && t.repeat.skip[d] && !t.completions[d] ? ' skip' : ''}" data-action="toggle" data-id="${t.id}" data-date="${d}" aria-pressed="${!!t.completions[d]}" aria-label="${esc(AR_DAYS[parse(d).getDay()])}${isCounted(t) ? `: ${countOn(t, d)} من ${t.target}` : ''}"${d > t0 ? ' disabled' : ''}>${isCounted(t) && !t.completions[d] && countOn(t, d) ? countOn(t, d) : KH_WD[parse(d).getDay()]}</button>`).join('');
+    : x.days.map((d) => `<button type="button" class="kh-dot${t.completions[d] ? ' on' : ''}${t.completions[d] && hasMin(t) && !fullOn(t, d) ? ' half' : ''}${d === t0 ? ' now' : ''}${t.repeat.skip && t.repeat.skip[d] && !t.completions[d] ? ' skip' : ''}" data-action="toggle" data-id="${t.id}" data-date="${d}" aria-pressed="${!!t.completions[d]}" aria-label="${esc(AR_DAYS[parse(d).getDay()])}${isCounted(t) ? `: ${countOn(t, d)} من ${t.target}` : ''}"${d > t0 ? ' disabled' : ''}>${isCounted(t) && !t.completions[d] && countOn(t, d) ? countOn(t, d) : KH_WD[parse(d).getDay()]}</button>`).join('');
 }
 const khDotsRow = (x, t0, k) => `<div class="kh-dots">${khRepDots(x, t0, k)}<small class="kh-cnt${x.done >= x.need ? ' ok' : ''}">${x.done} من ${x.need}</small></div>`;
 function khRepRow(x, t0, k) {
@@ -692,7 +694,7 @@ function khRepRow(x, t0, k) {
 function khWkBox(x, t0, k) {
   const t = x.t, last = addDays(k, 6);
   if (x.kind !== 'rep') return khDayBox(t, t.due && t.due >= k && t.due <= last ? t.due : t0 >= k && t0 <= last ? t0 : k, `<div class="kh-side">${khWhyOf(t, t0)}${khImpBtn(t)}</div>`, khBookDaysText(t) || (t.from ? 'لمرة: أي يوم من أسبوعها' : t.due ? `لمرة: ${AR_DAYS[parse(t.due).getDay()]}` : 'لمرة'));
-  return `<div class="kh-node lv-day kh-dbox kh-wbox" style="--rc:${khColor(khRoleIdOf(t))}"><button type="button" class="kh-leaf" data-action="open" data-id="${t.id}"><small>${esc(khDaysText(t))}${hasTime(t) ? ` | ${esc(timeLabel(t, t0))}` : ''}</small><b>${esc(t.title)}</b>${khYgLine(t)}</button><div class="kh-side">${x.quota ? khQuotaWhy(t) : ''}${khImpBtn(t)}</div>${khDotsRow(x, t0, k)}</div>`;
+  return `<div class="kh-node lv-day kh-dbox kh-wbox" style="--rc:${khColor(khRoleIdOf(t))}"><button type="button" class="kh-leaf" data-action="open" data-id="${t.id}"><small>${esc(khDaysText(t))}${hasTime(t) ? ` | ${esc(timeLabel(t, t0))}` : ''}</small><b>${esc(t.title)}</b>${khMM(t, t0)}${khYgLine(t)}</button><div class="kh-side">${x.quota ? khQuotaWhy(t) : ''}${khImpBtn(t)}</div>${khDotsRow(x, t0, k)}</div>`;
 }
 // what passed its time and is still not done, in a page's end: «لم تُنجز في وقتها»
 const khLateBox = (xs, head) => (xs.length ? `<div class="panel kh-late"><b>${head}</b>${khLateRows(xs)}</div>` : '');
@@ -1150,7 +1152,7 @@ function khMonthHTML() {
 // and time are changed, v144), its title (tapped: its sheet), what was done of it this year; and «★ قصوى» (v146)
 function khChainDay(t, y, yl) {
   const ds = Object.keys(t.completions).filter((d) => t.completions[d] && d >= y && d < khYrNext(y));
-  return `<div class="kh-node lv-day kh-dwrap"><button type="button" class="kh-leaf" data-action="open" data-id="${t.id}"><small class="kh-day-edit" data-action="kh-day-edit" data-v="${t.id}">${isRepeat(t) ? esc(khDaysText(t)) : esc(khBookDaysText(t)) || (t.due ? `لمرة: ${esc(dueLabel(t.due))}` : 'لمرة: بلا موعد')}${hasTime(t) ? ` | ${esc(timeLabel(t, today()))}` : ''}</small><b>${esc(t.title)}</b>${yl ? khYgLine(t) : ''}${isRepeat(t) && ds.length ? `<small>أنجزتها ${plural(ds.length, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')} هذه السنة</small>` : !isRepeat(t) && t.done ? '<small>✓ أنجزتها</small>' : ''}</button>${khImpBtn(t)}</div>`;
+  return `<div class="kh-node lv-day kh-dwrap"><button type="button" class="kh-leaf" data-action="open" data-id="${t.id}"><small class="kh-day-edit" data-action="kh-day-edit" data-v="${t.id}">${isRepeat(t) ? esc(khDaysText(t)) : esc(khBookDaysText(t)) || (t.due ? `لمرة: ${esc(dueLabel(t.due))}` : 'لمرة: بلا موعد')}${hasTime(t) ? ` | ${esc(timeLabel(t, today()))}` : ''}</small><b>${esc(t.title)}</b>${khMM(t, today())}${yl ? khYgLine(t) : ''}${isRepeat(t) && ds.length ? `<small>أنجزتها ${plural(ds.length, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')} هذه السنة</small>` : !isRepeat(t) && t.done ? '<small>✓ أنجزتها</small>' : ''}</button>${khImpBtn(t)}</div>`;
 }
 // (v151) a reading project's book task: its book's reading days (set in its card), not «لمرة»; none chosen yet: so it says
 function khBookDaysText(t) {
@@ -1706,16 +1708,26 @@ function khStatsOf(from, to) {
   const pcts = ws.map(khShownPct).filter((x) => x !== null);
   // a recurring goal (or habit): its days in the weeks begun, and those done (a day done though not its day counts too)
   const rec = S.tasks.filter(isRepeat).map((t) => {
-    let target = 0, done = 0;
+    let target = 0, done = 0, hi = 0, pn = 0, pd = 0;
+    const t0 = today();
     for (let d = from < t.repeat.start ? t.repeat.start : from; d < to && weekStartOf(d) <= now && !(t.repeat.until && d > t.repeat.until); d = addDays(d, 1)) {
       if (reqOn(t, d)) { target++; if (t.completions[d]) done++; } else if (t.completions[d]) { target++; done++; }
+      // (v334) its minimum and maximum: the days gone by, and today once done (a day to come is not a minimum missed)
+      if ((reqOn(t, d) || t.completions[d]) && (d < t0 || t.completions[d])) { pn++; if (t.completions[d]) { pd++; if (fullOn(t, d)) hi++; } }
     }
-    return { t, target, done };
+    return { t, target, done, hi, pn, pd, mm: hasMin(t) };
   }).filter((x) => x.target);
+  // v334 (his ask: «يظهر الالتزام بالحد الأدنى»): every time asked of a task with a minimum, the minimum kept and the
+  // maximum reached; a one-time task counts once, in the week of its date
+  const mm = { need: 0, lo: 0, hi: 0 };
+  for (const x of rec) if (x.mm) { mm.need += x.pn; mm.lo += x.pd; mm.hi += x.hi; }
+  for (const t of S.tasks) if (!isRepeat(t) && hasMin(t) && t.due && t.due >= from && t.due < to && (t.due < today() || t.done) && !t.left) {
+    mm.need++; if (t.done) mm.lo++; if (fullOn(t, t.due)) mm.hi++;
+  }
   return { pcts, avg: pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null, good: pcts.filter((p) => p >= KH_RATE).length,
     done: khDoneIn(from, to), life: khLifeRec(from, to).length,
     byRole: [...khRoles(), null].map((r) => ({ r, n: khDoneIn(from, to, r ? r.id : '') })).filter((x) => x.r || x.n),
-    saw: Object.keys(KH_AREAS).map((a) => ({ a, n: khDoneIn(from, to, KH_SAW, a) })), rec };
+    saw: Object.keys(KH_AREAS).map((a) => ({ a, n: khDoneIn(from, to, KH_SAW, a) })), rec, mm };
 }
 // the bars: the week's days, the month's weeks, the year's months, or the years
 function khStatSeries(st, R) {
@@ -1744,8 +1756,13 @@ function khStatsHTML() {
       <div class="kh-months">${X.byRole.map((x) => row(`<span class="kh-tag" style="--rc:${khColor(x.r ? x.r.id : '')}">${esc(x.r ? x.r.name : 'بلا دور')}</span>`, x.n, top(X.byRole.map((y) => y.n)), khN(x.n), khColor(x.r ? x.r.id : ''))).join('')}</div></div>
     <div class="panel kh-block"><h3>شحذ المنشار</h3>
       <div class="kh-months">${X.saw.map((x) => row(KH_AREAS[x.a], x.n, top(X.saw.map((y) => y.n)), khN(x.n), 'var(--lv-life)')).join('')}</div></div>
+    ${X.mm.need ? `<div class="panel kh-block"><h3>الحد الأدنى والأعلى</h3>
+      <div class="kh-nums kh-mmnums" style="grid-template-columns:repeat(2,minmax(0,1fr))"><span><b>${Math.round((X.mm.lo / X.mm.need) * 100)}٪</b>التزمت بالحد الأدنى</span><span><b>${Math.round((X.mm.hi / X.mm.need) * 100)}٪</b>بلغت الحد الأعلى</span></div>
+      <small class="kh-mmsub">في المهام التي لها حد أدنى، حتى اليوم: الأدنى ${X.mm.lo ? khN(X.mm.lo) : 'لا شيء'} من ${khN(X.mm.need)} | الأعلى ${X.mm.hi ? khN(X.mm.hi) : 'لا شيء'} من ${khN(X.mm.need)}</small></div>` : ''}
     ${X.rec.length ? `<div class="panel kh-block"><h3>الالتزام بالأهداف المتكررة</h3>
-      <div class="kh-months">${X.rec.map((x) => row(esc(x.t.title), x.done, x.target, `${x.done ? khN(x.done) : 'لا شيء'} من ${x.target}`)).join('')}</div></div>` : ''}
+      <div class="kh-months">${X.rec.map((x) => x.mm && x.pn
+        ? `<div class="kh-mo kh-srow"><span>${esc(x.t.title)}</span><span class="kh-mmbar"><i class="h" style="width:${Math.round((x.hi / x.pn) * 100)}%"></i><i class="l" style="width:${Math.round(((x.pd - x.hi) / x.pn) * 100)}%"></i></span><small>الأدنى: ${x.pd ? khN(x.pd) : 'لا شيء'} من ${khN(x.pn)} | الأعلى: ${x.hi ? khN(x.hi) : 'لا شيء'}</small></div>`
+        : row(esc(x.t.title), x.done, x.target, `${x.done ? khN(x.done) : 'لا شيء'} من ${x.target}`)).join('')}</div></div>` : ''}
   </section>`;
 }
 

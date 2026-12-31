@@ -155,18 +155,20 @@ const Sync = (() => {
     if (!b || !l || !r || !isObj(t) || !(Number(t.target) > 1)) return t;
     const clash = (bv, lv, rv) => lv !== bv && rv !== bv && lv !== rv;
     let out = t;
+    // (v334) the count that makes it done: its minimum if it has one
+    const need = typeof cntNeed === 'function' ? cntNeed(normalize(t)) : Number(t.target);
     const lc = isObj(l.counts) ? l.counts : {}, rc = isObj(r.counts) ? r.counts : {}, bc = isObj(b.counts) ? b.counts : {};
     for (const d of new Set([...Object.keys(lc), ...Object.keys(rc)])) {
       if (!clash(bc[d], lc[d], rc[d])) continue;
       const v = Math.min(Number(t.target), Math.max(Number(lc[d]) || 0, Number(rc[d]) || 0));
       if (out === t) out = { ...t, counts: { ...(t.counts || {}) }, completions: { ...(t.completions || {}) } };
       out.counts[d] = v;
-      if (v >= Number(t.target)) out.completions[d] = (l.completions || {})[d] || (r.completions || {})[d] || out.completions[d] || Date.now();
+      if (v >= need) out.completions[d] = (l.completions || {})[d] || (r.completions || {})[d] || out.completions[d] || Date.now();
       else delete out.completions[d];
     }
     if (!t.repeat && clash(b.count, l.count, r.count)) {
       const v = Math.min(Number(t.target), Math.max(Number(l.count) || 0, Number(r.count) || 0));
-      out = { ...out, count: v, done: v >= Number(t.target) };
+      out = { ...out, count: v, done: v >= need };
       out.doneAt = out.done ? l.doneAt || r.doneAt || Date.now() : null;
     }
     return out;

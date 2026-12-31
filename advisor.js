@@ -223,7 +223,7 @@ function advTaskLine(t, wk) {
   const g = t.kgoal && kgOf(t.kgoal), role = khRole(khRoleIdOf ? khRoleIdOf(t) : t.roleId);
   const tm = t.time ? ` | الساعة ${t.time}` : t.prayer ? ` | ${t.prayer.name}${t.prayer.offset ? ` ${t.prayer.offset > 0 ? '+' : ''}${t.prayer.offset} د` : ''}` : '';
   const tag = t.bookId ? ' | مهمة كتاب (لا يُعدَّل إلا وقتها)' : t.sciId ? ' | مهمة علم (لا تُعدَّل)' : '';
-  return `- [${t.id}] «${t.title}» | ${when}${tm}${t.priority === 'high' ? ' | أهمية قصوى' : ''}${g ? ` | تحت هدف الأسبوع «${g.text}»` : ''}${role ? ` | الدور: ${role.name}` : ''}${wkDone}${tag}`;
+  return `- [${t.id}] «${t.title}» | ${when}${tm}${t.priority === 'high' ? ' | أهمية قصوى' : ''}${g ? ` | تحت هدف الأسبوع «${g.text}»` : ''}${role ? ` | الدور: ${role.name}` : ''}${wkDone}${hasMin(t) ? ` | الحد الأدنى: ${isCounted(t) ? minN(t) : t.min}${t.max ? ` والأعلى: ${t.max}` : ''} (بلوغ الأدنى يُحسب إنجازاً)` : ''}${tag}`;
 }
 function advTasksText(wk) {
   const t0 = today(), soon = addDays(t0, 28);

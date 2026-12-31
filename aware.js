@@ -181,6 +181,25 @@ function awareStats(P) {
     ...mgRun.map((x) => `هدف الشهر «${x.g.text}»: تحقّق في ${x.d} من ${plural(x.n, 'شهر واحد', 'شهرين', 'أشهر', 'شهراً')}`),
   ]);
 
+  // v334 (his ask: «حتى في الإحصائية يظهر الالتزام بالحد الأدنى»): the tasks with a minimum, every time asked in the
+  // period up to its last day (today counts only once done, as everywhere here), the minimum kept and the maximum reached
+  const mmRows = S.tasks.filter((t) => hasMin(t) && !t.left).map((t) => {
+    let need = 0, lo = 0, hi = 0;
+    if (isRepeat(t)) {
+      for (const d of P.all) {
+        if (d > last || (d === t0 && !t.completions[d]) || (!reqOn(t, d) && !t.completions[d])) continue;
+        need++;
+        if (t.completions[d]) { lo++; if (fullOn(t, d)) hi++; }
+      }
+    } else if (inP(t.due) && (t.due < t0 || doneBy(t))) { need = 1; lo = doneBy(t) ? 1 : 0; hi = lo && fullOn(t, t.due) ? 1 : 0; }
+    return { t, need, lo, hi };
+  }).filter((x) => x.need);
+  const mmN = sum(mmRows, (x) => x.need), mmL = sum(mmRows, (x) => x.lo), mmH = sum(mmRows, (x) => x.hi);
+  add('minmax', { title: 'الحد الأدنى والأعلى', icon: '🎚' }, 'plan', null, [
+    mmN && `التزمت بالحد الأدنى في ${mmL || 'صفر'} من ${plural(mmN, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')}${pc(mmL, mmN)}`,
+    mmN && `وبلغت الحد الأعلى في ${mmH || 'صفر'} منها${pc(mmH, mmN)}`,
+  ], mmRows.map((x) => `«${x.t.title}» (الأدنى: ${isCounted(x.t) ? minN(x.t) : x.t.min}${x.t.max ? ` | الأعلى: ${x.t.max}` : ''}): الأدنى ${x.lo || 'صفر'} من ${x.need} | الأعلى ${x.hi || 'صفر'}`));
+
   // 🌱 بناء العادات
   const habits = S.tasks.filter((t) => isHabit(t)).map((t) => ({ t, ...goalRun(t, P) })).filter((h) => h.total);
   const hT = sum(habits, (h) => h.total), hH = oneDec(sum(habits, (h) => h.hit));

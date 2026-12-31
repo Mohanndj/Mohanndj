@@ -77,10 +77,12 @@ final class Plan {
             StringBuilder keep = new StringBuilder();
             for (String id : String.valueOf(en.getValue()).split(",")) {
                 if (id.isEmpty()) continue;
+                // (a tick of a task's minimum is kept as «<id>~1»)
+                String tid = id.endsWith("~1") ? id.substring(0, id.length() - 2) : id;
                 JSONObject x = null;
                 for (int i = 0; i < items.length(); i++) {
                     JSONObject y = items.optJSONObject(i);
-                    if (y != null && id.equals(y.optString("id"))) x = y;
+                    if (y != null && tid.equals(y.optString("id"))) x = y;
                 }
                 boolean undone = x != null && (x.optInt("of") <= 0 || x.optInt("n") <= 0);
                 if (!undone) keep.append(keep.length() == 0 ? "" : ",").append(id);
@@ -95,6 +97,23 @@ final class Plan {
         return ("," + prefs(c).getString("d:" + day, "") + ",").contains("," + id + ",");
     }
 
+    /** v334: its minimum ticked here (kept as «<id>~1»), its maximum or the whole task not yet. */
+    private static boolean minHere(Context c, String day, String id) {
+        return tickedHere(c, day, id + "~1");
+    }
+
+    /** v334: in the page's list of the day of tasks whose minimum is reached and not their maximum. */
+    private static boolean inHalf(Context c, String day, String id) {
+        JSONObject days = Store.widget(c).optJSONObject("days"), d = days == null ? null : days.optJSONObject(day);
+        JSONArray half = d == null ? null : d.optJSONArray("half");
+        if (half == null) return false;
+        for (int i = 0; i < half.length(); i++) {
+            JSONObject x = half.optJSONObject(i);
+            if (x != null && id.equals(x.optString("id"))) return true;
+        }
+        return false;
+    }
+
     /** The page's item of that task in its list of the day, or null if not there; "none": no list of that day. */
     private static JSONObject inDay(Context c, String day, String id, boolean[] none) {
         JSONObject days = Store.widget(c).optJSONObject("days"), d = days == null ? null : days.optJSONObject(day);
@@ -107,7 +126,11 @@ final class Plan {
         return null;
     }
 
-    /** Its items not done yet, in its order: each {i (its place: its words), id, t, tick}. */
+    /**
+     * Its items not done yet, in its order: each {i (its place: its words), id, t, tick, m, half}. v334 (his choice
+     * «الطريقة الثانية»): a task with a minimum (m) whose minimum is reached and not its maximum stays here, half (its
+     * circle half amber, not spoken), and a hold raises it to its maximum.
+     */
     static List<JSONObject> left(Context c, JSONObject plan) {
         List<JSONObject> out = new ArrayList<>();
         String day = plan.optString("day");
@@ -120,10 +143,16 @@ final class Plan {
             if (tickedHere(c, day, id)) continue;
             boolean[] none = {false};
             JSONObject w = inDay(c, day, id, none);
-            if (w == null && !none[0]) continue;
+            boolean half = minHere(c, day, id);
+            if (none[0]) half |= x.optBoolean("h");
+            else if (w == null) {
+                if (!half && !inHalf(c, day, id)) continue;
+                half = true;
+            }
             try {
                 out.add(new JSONObject().put("i", i).put("id", id).put("t", x.optString("t"))
-                        .put("tick", w == null || w.optBoolean("tick", true)));
+                        .put("tick", w == null || w.optBoolean("tick", true))
+                        .put("m", x.optBoolean("m") || half).put("half", half));
             } catch (JSONException ignored) {
             }
         }
@@ -132,18 +161,26 @@ final class Plan {
 
     /** A tap in its window: done here, and in the page (now, or when it opens), as the widget's circle. */
     static void tick(Context c, String day, String id) {
+        tick(c, day, id, 0);
+    }
+
+    /** v334: lv 1 a task's minimum (it stays in the window, half), lv 2 its maximum; 0 a task with none. */
+    static void tick(Context c, String day, String id, int lv) {
+        String mark = lv == 1 ? id + "~1" : id;
         synchronized (Plan.class) {
             String s = prefs(c).getString("d:" + day, "");
-            prefs(c).edit().putString("d:" + day, s.isEmpty() ? id : s + "," + id).apply();
+            prefs(c).edit().putString("d:" + day, s.isEmpty() ? mark : s + "," + mark).apply();
         }
         Store.widgetTick(c, day, id);
         TodayWidget.refresh(c);
         try {
-            Store.addPending(c, new JSONObject().put("type", "widget").put("id", id).put("day", day).put("ts", System.currentTimeMillis()));
+            JSONObject ev = new JSONObject().put("type", "widget").put("id", id).put("day", day).put("ts", System.currentTimeMillis());
+            if (lv > 0) ev.put("lv", lv);
+            Store.addPending(c, ev);
         } catch (JSONException ignored) {
         }
         MainActivity.pull();
-        tell(c, day, id);
+        tell(c, day, mark);
     }
 
     private static final String BOX = "https://firestore.googleapis.com/v1/projects/alwaei-75923/databases/(default)/documents/u/";

@@ -150,8 +150,16 @@ const WaiBridge = (() => {
       out.push({ id: t.id, t: digitsOut(t.title), s: hasTime(t) ? digitsOut(timeLabel(t, d)) : '', l: '', m, late, tick: !t.bookId && !t.sciId, n: cnt ? countOn(t, d) : 0, of: cnt ? t.target : 0 });
     }
     out.sort((a, b) => (a.m ?? 9999) - (b.m ?? 9999) || (b.late - a.late));
+    // v334 (his choice «الطريقة الثانية»): a task whose minimum is reached that day and not its maximum stays written in
+    // Claude's reminder window with its circle half amber (raised to its maximum there), silent; the widget does not show it
+    const half = [];
+    for (const t of S.tasks) {
+      if (!hasMin(t) || t.bookId || t.sciId || fullOn(t, d)) continue;
+      const on = isRepeat(t) ? !goalEnded(t) && occursOn(t, d) && !!t.completions[d] : t.done && !!t.doneAt && iso(new Date(t.doneAt)) === d;
+      if (on) half.push({ id: t.id, t: digitsOut(t.title) });
+    }
     const date = `${fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' })}${S.settings.hijri ? ` | ${fmtHijri(d)}` : ''}`;
-    return { date: digitsOut(date), items: out.slice(0, 40).map(({ m, late: _, ...x }) => x) };
+    return { date: digitsOut(date), items: out.slice(0, 40).map(({ m, late: _, ...x }) => x), half: half.slice(0, 40) };
   }
   function sendWidget() {
     let json;
@@ -183,9 +191,17 @@ const WaiBridge = (() => {
     if (json !== bensSent) { bensSent = json; N.setBens(json); }
   }
   // a task ticked on the widget: done as by its circle in «اليوم», without «كم استغرقت؟» (asked of nobody there)
-  function widgetDone(id, d) {
+  // (v334) from Claude's reminder window, a task with a minimum: lv 1 its minimum, lv 2 its maximum
+  function widgetDone(id, d, lv) {
     const t = getTask(id);
-    if (!t || t.bookId || t.sciId || doneOn(t, d)) return;
+    if (!t || t.bookId || t.sciId) return;
+    if (lv && hasMin(t)) {
+      if (isCounted(t)) { const n = lv === 2 ? t.target : Math.max(countOn(t, d), minN(t)); if (n > countOn(t, d)) { setCount(t, d, n); save(); render(); } return; }
+      if (!doneOn(t, d)) toggle(id, d, true);
+      if (lv === 2 && doneOn(t, d) && !fullOn(t, d)) toggle(id, d, true);
+      return;
+    }
+    if (doneOn(t, d)) return;
     toggle(id, d, true);
   }
 
@@ -197,7 +213,7 @@ const WaiBridge = (() => {
       if (live || m.action === 'done') alarmAction(m.action, m.id, m.key);
       else if (m.action === 'snooze') S.snoozed[m.key] = (m.ts || Date.now()) + SNOOZE_MIN * 60000;
     } else if (m.type === 'timer') applyTimerAction(m.action, m.ts || Date.now());
-    else if (m.type === 'widget') widgetDone(m.id, m.day);
+    else if (m.type === 'widget') widgetDone(m.id, m.day, Number(m.lv) || 0);
     else if (m.type === 'claude-rem') { if (ccTake(m.r) && live) { save(); render(); } }
     else if (m.type === 'say-rem') { if (sayTake(m.r) && live) { save(); render(); } }
   }
