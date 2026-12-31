@@ -911,6 +911,7 @@ public class MainActivity extends Activity {
             if (!allowed() || json == null) return;
             try {
                 Store.setWidget(MainActivity.this, new JSONObject(json));
+                Plan.pageSent(MainActivity.this);
                 TodayWidget.refresh(MainActivity.this);
             } catch (JSONException ignored) {
             }

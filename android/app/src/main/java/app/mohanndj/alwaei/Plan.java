@@ -57,6 +57,17 @@ final class Plan {
         }
     }
 
+    /**
+     * The page sent its true lists of the days (after it took the window's ticks): the ticks kept here go, so a task
+     * unticked in the page since (31 Dec 2026: two ticked by a touch he did not mean, then unticked by Claude) comes back
+     * in the window that same day, and a goal counted shows again until it is full.
+     */
+    static synchronized void pageSent(Context c) {
+        SharedPreferences.Editor e = prefs(c).edit();
+        for (String k : prefs(c).getAll().keySet()) if (k.startsWith("d:")) e.remove(k);
+        e.apply();
+    }
+
     private static boolean tickedHere(Context c, String day, String id) {
         return ("," + prefs(c).getString("d:" + day, "") + ",").contains("," + id + ",");
     }
