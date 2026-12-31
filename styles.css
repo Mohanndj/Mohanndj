@@ -3629,3 +3629,11 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .apd-bad { border-inline-start-color: #b91c1c; } .apd-bad .apd-mk { color: #b91c1c; }
 .apd-why .apd-mk, .apd-said .apd-mk { font-size: 7pt; color: #b45309; }
 .apd-chart .apd-bars { margin-top: 20pt; }
+/* (v331, his choice «الوسط… وخلها ملونة»: the advisor's button a signpost in colour) */
+.adv-ico .ai-pole { stroke: #8b5e34; }
+.adv-ico .ai-up { fill: #7f1d1d; stroke: #7f1d1d; }
+.adv-ico .ai-dn { fill: #0f766e; stroke: #0f766e; }
+:root[data-theme="dark"] .adv-ico .ai-up { fill: #f87171; stroke: #f87171; }
+:root[data-theme="dark"] .adv-ico .ai-dn { fill: #2dd4bf; stroke: #2dd4bf; }
+:root[data-theme="dark"] .adv-ico .ai-pole { stroke: #d6a574; }
+.adv-del { background: #b91c1c !important; border-color: #b91c1c !important; color: #fff !important; }

@@ -409,6 +409,9 @@ function aiSettingsHTML() {
     <label class="field"><span>تعليماتك العامة للذكاء</span><textarea id="aiRules" rows="4" dir="rtl" placeholder="مثل: اكتب بالفصحى، وضع الآيات بين ﴿﴾">${esc(S.settings.aiRules || '')}</textarea></label>
     <p class="note-text explain">ما تكتبه هنا يأخذ به الذكاء في كل طلب: القارئ والفوائد و«مؤلفاتي» وغيرها، وينتقل إلى أجهزتك بالمزامنة.</p>
     <div class="btn-row"><button type="button" class="primary" data-action="ai-rules">احفظ التعليمات</button></div>
+    <label class="field"><span>تعليماتك لمستشارك</span><textarea id="advRules" rows="4" dir="rtl" placeholder="مثل: لا تُطل عليّ، وابدأ بأهم خلل">${esc(S.settings.advRules || '')}</textarea></label>
+    <p class="note-text explain">يقرؤها «مستشارك» مع كل ردّ، ولا تمسّ تعليماتك العامة لبقية الذكاء. ويستطيع Claude في المشروع أن يكتبها لك إذا طلبت منه.</p>
+    <div class="btn-row"><button type="button" class="primary" data-action="ai-advrules">احفظ تعليماتك لمستشارك</button></div>
     ${g ? `<p class="note-text">المجاني له حد يومي، وقد تستعمل قوقل ما يُرسل إليه لتحسين خدماتها. مفتاح Claude ${c.key ? 'محفوظ' : 'يُضاف'} من «Claude» أعلاه.</p>` : ''}
     <p class="note-text explain">المفتاح يُحفظ على هذا الجهاز فقط، ولا يدخل في المزامنة أو النسخة الاحتياطية.</p>
   </section>`;
@@ -439,6 +442,12 @@ document.addEventListener('click', async (e) => {
     if (r) S.settings.aiRules = r; else delete S.settings.aiRules;
     save(); render();
     toast(r ? 'حُفظت تعليماتك، ويأخذ بها الذكاء من الآن' : 'مُسحت تعليماتك العامة');
+  }
+  if (a === 'ai-advrules') {
+    const r = (($('advRules') || {}).value || '').trim();
+    if (r) S.settings.advRules = r; else delete S.settings.advRules;
+    save(); render();
+    toast(r ? 'حُفظت تعليماتك لمستشارك' : 'مُسحت تعليماتك لمستشارك');
   }
   if (a === 'ai-remove') { AI.clear(); render(); toast('أُزيل المفتاح'); }
   if (a === 'ai-prov') { AI.setProv(b.dataset.v); render(); toast(AI.gem() ? 'صار جيمني هو الذي يجيب' : 'صار Claude هو الذي يجيب'); }

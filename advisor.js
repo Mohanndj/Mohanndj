@@ -6,13 +6,16 @@
 // أو صور… في نفس هذا المكان»، «حلولا شاملة كذلك».
 // A chat page (tab «advisor»): the button «مستشارك» at the top of every page, and on «اليوم» a card on
 // Saturday (and Sunday–Monday for the week before) until that week's review is started. Its edits to «خطِّط»
-// are offered with «طبّقه | لا» and only applied by his tap; nothing is ever deleted.
+// are offered with «طبّقه | لا» and only applied by his tap; since v331 what he asks for plainly is done at once with «تراجع», and a delete waits for his tap.
 // The chats are S.advisor (synced, so Claude reads what they agreed on); Claude's own instructions for it are
 // S.settings.advRules. From «مؤلفاتي» only titles, word counts and the last edit leave the phone.
 
 const ADV_MODEL = 'claude-opus-5-5';
 const advUi = { chat: '', draft: '', busy: '', err: '', list: false };
-const ADV_ACTS = ['days', 'time', 'date', 'title', 'prio', 'add'];
+const ADV_ACTS = ['days', 'time', 'date', 'title', 'prio', 'add', 'rem', 'shop', 'idea', 'done', 'del'];
+// (v331, his words: «دع له وصولاً… إلى بياناتي في التطبيق… بحيث يستطيع هو أن ينفّذ ما أطلب منه»: what he asks for
+// plainly (mode 'do') is done at once with «تراجع»; what the advisor suggests by itself waits for «طبّقه | لا»; a delete
+// always waits for his tap)
 
 function normalizeAdvAct(a) {
   a = a && typeof a === 'object' ? a : {};
@@ -30,7 +33,13 @@ function normalizeAdvAct(a) {
     label: typeof a.label === 'string' ? a.label : '',
     st: a.st === 'ok' || a.st === 'no' ? a.st : '',
     at: Number(a.at) || 0,
-    made: typeof a.made === 'string' ? a.made : '', // the task an «add» made
+    made: typeof a.made === 'string' ? a.made : '', // what an «add»/«rem»/«shop»/«idea» made
+    mode: a.mode === 'do' ? 'do' : 'suggest',
+    list: typeof a.list === 'string' ? a.list : '',
+    text: typeof a.text === 'string' ? a.text : '',
+    prev: typeof a.prev === 'string' ? a.prev : '', // the task as it was, for «تراجع»
+    auto: !!a.auto,
+    undone: !!a.undone,
   };
 }
 // (the model may write «- »/«١- »/«**…**» in an item: the boxes give their own marks, so these are taken off)
@@ -100,9 +109,17 @@ function advBox(kind, head, items, mark) {
 const advParas = (t) => String(t || '').split(/\n+/).map((x) => x.replace(/\*\*|__|`/g, '').trim()).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join('');
 function advActHTML(c, m, a) {
   const v = `${c.id}|${m.id}|${a.id}`;
-  const st = a.st === 'ok' ? '<span class="adv-ok">✓ طبّقته</span>' : a.st === 'no' ? '<span class="muted">تركته</span>' : '';
+  const undo = advCanUndo(a) ? `<button type="button" class="ghost sm" data-adv="undo" data-v="${v}">تراجع</button>` : '';
+  const st = a.undone ? '<span class="muted">تراجعت عنه</span>' : a.st === 'ok' ? `<div class="btn-row"><span class="adv-ok">✓ ${a.auto ? 'نُفّذ' : a.type === 'del' ? 'حُذفت' : 'طبّقته'}</span>${undo}</div>` : a.st === 'no' ? '<span class="muted">تركته</span>' : '';
+  const go = a.type === 'del'
+    ? `<button type="button" class="primary sm adv-del" data-adv="ok" data-v="${v}">احذفها</button>`
+    : `<button type="button" class="primary sm" data-adv="ok" data-v="${v}">طبّقه</button>`;
   return `<div class="adv-act${a.st ? ' adv-act-' + a.st : ''}"><div class="adv-act-l">${esc(a.label || advActLabel(a))}</div>${a.why ? `<div class="adv-why">${esc(a.why)}</div>` : ''}
-    ${st || `<div class="btn-row"><button type="button" class="primary sm" data-adv="ok" data-v="${v}">طبّقه</button><button type="button" class="ghost sm" data-adv="no" data-v="${v}">لا</button></div>`}</div>`;
+    ${st || `<div class="btn-row">${go}<button type="button" class="ghost sm" data-adv="no" data-v="${v}">لا</button></div>`}</div>`;
+}
+function advActsBox(c, m, f, kind, head) {
+  const l = m.acts.filter(f);
+  return l.length ? `<section class="adv-box adv-k-${kind}"><h4>${head}</h4>${l.map((a) => advActHTML(c, m, a)).join('')}</section>` : '';
 }
 function advMsgHTML(c, m) {
   if (m.r === 'u') return `<div class="adv-m adv-u">${esc(m.t).replace(/\n/g, '<br>')}</div>`;
@@ -115,7 +132,9 @@ function advMsgHTML(c, m) {
     m.chart ? `<section class="adv-box adv-k-chart"><h4>إنجازك في أيام الأسبوع</h4>${advChartHTML(m.chart, c.week)}</section>` : '',
     advBox('sol', 'الحلول الشاملة', m.solutions, ADV_NUM),
     advBox('ask', m.questions.length > 1 ? 'أسئلتي لك' : 'سؤالي لك', m.questions, ADV_NUM),
-    m.acts.length ? `<section class="adv-box adv-k-act"><h4>ما أقترح تعديله في «خطِّط»</h4>${m.acts.map((a) => advActHTML(c, m, a)).join('')}</section>` : '',
+    advActsBox(c, m, (a) => a.auto, 'good', 'ما نفّذته لك'),
+    advActsBox(c, m, (a) => !a.auto && a.type === 'del', 'bad', 'ينتظر إذنك'),
+    advActsBox(c, m, (a) => !a.auto && a.type !== 'del', 'act', 'ما أقترح تعديله'),
     m.review ? `<button type="button" class="adv-att" data-adv="pdf" data-v="${c.id}"><span class="adv-pdf">PDF</span><span><b>تقرير أسبوعك كاملاً</b><small class="muted">بطراز «أوشال» | افتحه أو احفظه أو أرسله</small></span></button>` : '',
   ].join('');
   return `<div class="adv-m adv-a">${body || '<p class="muted">لم يصل من مستشارك ردّ مفهوم. أعد السؤال.</p>'}</div>`;
@@ -146,6 +165,7 @@ function advChartOf(wk) {
   for (const e of completionEvents()) if (e.d >= wk && e.d <= end) ch[parse(e.d).getDay()]++;
   return ch;
 }
+const advStWord = (a) => (a.undone ? 'تراجع عنه' : a.st === 'ok' ? (a.auto ? 'نُفّذ' : 'طبّقه') : a.st === 'no' ? 'رفضه' : 'لم يقرر بعد');
 function advTaskLine(t, wk) {
   const end = addDays(wk, 6), t0 = today();
   let when;
@@ -198,14 +218,14 @@ function advPastText(c) {
         if (m.missed.length) L.push(`- أخفق في: ${m.missed.join('؛ ')}`);
         if (m.causes.length) L.push(`- الأسباب: ${m.causes.join('؛ ')}`);
         if (m.solutions.length) L.push(`- الحلول: ${m.solutions.join('؛ ')}`);
-        for (const a of m.acts) L.push(`- تعديل ${a.st === 'ok' ? 'طبّقه' : a.st === 'no' ? 'رفضه' : 'لم يقرر فيه'}: ${a.label || advActLabel(a)}`);
+        for (const a of m.acts) L.push(`- تعديل ${advStWord(a)}: ${a.label || advActLabel(a)}`);
       }
     }
     return L.join('\n');
   }).join('\n\n') || '(لا حوارات سابقة)';
 }
 function advTranscript(c) {
-  return c.msgs.map((m) => (m.r === 'u' ? `هو: ${m.t}` : `أنت: ${[m.t, m.done.length && `أنجز: ${m.done.join('؛ ')}`, m.missed.length && `أخفق: ${m.missed.join('؛ ')}`, m.causes.length && `الأسباب: ${m.causes.join('؛ ')}`, m.solutions.length && `الحلول: ${m.solutions.join('؛ ')}`, m.questions.length && `أسئلتك: ${m.questions.join('؛ ')}`, ...m.acts.map((a) => `اقترحت: ${a.label || advActLabel(a)} (${a.st === 'ok' ? 'طبّقه' : a.st === 'no' ? 'رفضه' : 'لم يقرر بعد'})`)].filter(Boolean).join('\n')}`)).join('\n\n');
+  return c.msgs.map((m) => (m.r === 'u' ? `هو: ${m.t}` : `أنت: ${[m.t, m.done.length && `أنجز: ${m.done.join('؛ ')}`, m.missed.length && `أخفق: ${m.missed.join('؛ ')}`, m.causes.length && `الأسباب: ${m.causes.join('؛ ')}`, m.solutions.length && `الحلول: ${m.solutions.join('؛ ')}`, m.questions.length && `أسئلتك: ${m.questions.join('؛ ')}`, ...m.acts.map((a) => `${a.auto ? 'نفّذت بطلبه' : 'اقترحت'}: ${a.label || advActLabel(a)} (${advStWord(a)})`)].filter(Boolean).join('\n')}`)).join('\n\n');
 }
 
 const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّه الشخصي داخل تطبيق «الوعي الشخصي» لصاحبه: رجل باحث ومؤلف عربي مسلم، يقرأ كثيراً ويؤلف كتباً ومقالات ومنشورات. غايتك الوحيدة أن يكون منجزاً، وأن يتقدّم في قراءته وكتابته ونشر كتبه، وتبذل قصارى جهدك لذلك.
@@ -215,10 +235,11 @@ const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّ�
 ٢- تكشف الخلل في سيره وأسبابه المرجّحة من البيانات نفسها: ثقل أيام دون أيام، والأوقات، وتكرار الإخفاق في المهمة نفسها، وعمل لا يصل إلى خطته، وكتاب أو مسودة متوقفة، وما اتُّفق عليه قبلُ ولم يُعمل به.
 ٣- إن احتجت إلى ما لا تعرفه البيانات فاسأله سؤالاً أو سؤالين أو ثلاثة على الأكثر، محددة يجيب عنها في سطر، ولا تسأل عما تعرفه.
 ٤- حلولك شاملة: تعالج جذور الإخفاق وطريقة سيره كلها (توزيع الحمل على الأيام، والأوقات، والأولويات، وبناء الخطة، والعادة التي تسند العمل)، لا مهمة بمهمة فقط؛ وتناسبه هو ومشكلاته كما قالها، لا نصائح عامة.
-٥- ثم تقترح تعديلات محددة في خطته في «acts»، خمسة على الأكثر في الرد، كلٌّ بمعرّف مهمة موجودة من القائمة (أو «add» لمهمة جديدة)، ولا تقترح حذف شيء أبداً. لا تُطبَّق إلا بضغطته، فلا تقل إنك عدّلت.
+٥- ثم تقترح تعديلات محددة في خطته في «acts» (mode "suggest")، خمسة على الأكثر في الرد، كلٌّ بمعرّف مهمة موجودة من القائمة (أو «add» لمهمة جديدة)، ولا تقترح حذف شيء من عندك. هذه لا تُطبَّق إلا بضغطته، فلا تقل إنك عدّلتها.
+٥ب- وإذا طلب منك هو صراحة أن تفعل شيئاً في تطبيقه (يضيف أو يعدّل أو يشطب أو يذكّره أو يضيف إلى قائمة أو فكرة) فاجعله في «acts» بـ mode "do"، كل طلب تعديلاً، فيُنفَّذ فوراً ويُعرض عليه بزر «تراجع»؛ وقل في text إنك نفّذت ما طلب. والحذف (del) لا يكون إلا بطلبه الصريح، ويبقى ينتظر ضغطته فقل إنه ينتظر إذنه. وما لا تقدر عليه بهذه الأنواع فقل له ذلك بصدق، ولا تدّعِ أنك فعلته.
 ٦- تبني على ما اتُّفق عليه في الأسابيع السابقة، وتذكّره بما وعد ولم يفعل.
 ٧- الأسبوع يبدأ بالأحد. أرقام الأيام: ٠ الأحد … ٦ السبت. التواريخ بصيغة YYYY-MM-DD والساعة HH:MM.
-أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة). مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
+أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة)، rem (تذكير في «التذكيرات»: title نصه، وdate وtime إن أراد أن يرنّ)، shop (بند في قائمة: title البند، وlist اسم القائمة)، idea (فكرة: title، وtext تفاصيلها)، done (شطب مهمة: task، وdate إن كان ليوم مضى)، del (حذف مهمة: task، بطلبه وحده). مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
 اكتب في الحقول نصاً عادياً بلا Markdown ولا نجوم، ولا تختم جملة برقم تليه نقطة (يُقرأ صفراً): اكتب «من أربع» أو أعد ترتيب الجملة. واترك الحقل فارغاً إن لم يكن له شيء.
 كل ما تكتبه يُعرض في مربعات بعناوينها، فاكتب كل بند في done وmissed وcauses وsolutions وquestions جملة تامة واحدة أو جملتين مرتبتين، لا كلمات متناثرة، بلا ترقيم ولا شرطة في أوله؛ وفي text فقرة قصيرة أو فقرتين (سطر فارغ بينهما) تلخص الأسبوع أو تجيبه، بلا تكرار لما في المربعات.`;
 const ADV_SCHEMA = {
@@ -235,9 +256,11 @@ const ADV_SCHEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['type', 'task', 'title', 'days', 'date', 'time', 'wg', 'label', 'why'],
+        required: ['type', 'mode', 'task', 'title', 'days', 'date', 'time', 'wg', 'list', 'text', 'label', 'why'],
         properties: {
           type: { type: 'string', enum: ADV_ACTS },
+          mode: { type: 'string', enum: ['do', 'suggest'] },
+          list: { type: 'string' }, text: { type: 'string' },
           task: { type: 'string' }, title: { type: 'string' },
           days: { type: 'array', items: { type: 'integer' } },
           date: { type: 'string' }, time: { type: 'string' }, wg: { type: 'string' },
@@ -253,11 +276,12 @@ async function advAsk(c, review) {
   const rules = String(S.settings.advRules || '').trim();
   const prompt = [
     `اليوم ${today()} (${AR_DN[parse(today()).getDay()]}). الأسبوع المعني: ${c.week} إلى ${addDays(c.week, 6)}.`,
-    rules ? `## تعليمات المشرف عليك (Claude) لك\n${rules}` : '',
+    rules ? `## تعليماته لك (يكتبها هو، أو Claude بطلبه): التزمها\n${rules}` : '',
     `## تقرير الأسبوع من التطبيق\n${reportExport(P)}`,
     `## إنجازه في أيام الأسبوع (عدد ما أُنجز، من الأحد إلى السبت)\n${advChartOf(c.week).join('، ')}`,
     `## مهامه في «خطِّط» وغيرها (بمعرّفاتها)\n${advTasksText(c.week)}`,
     `## أهداف الأسابيع المفتوحة (لمهمة جديدة في السلسلة)\n${advGoalsText()}`,
+    `## قوائمه (لـ shop)\n${S.lists.map((l) => `- ${l.name}`).join('\n') || 'لا قوائم'}`,
     `## أعماله في «مؤلفاتي» (العناوين والأرقام وحدها)\n${await advWritingText()}`,
     `## ما اتُّفق عليه في الأسابيع السابقة\n${advPastText(c)}`,
     c.msgs.length ? `## الحوار حتى الآن\n${advTranscript(c)}` : '',
@@ -276,7 +300,13 @@ async function advRun(c, review) {
     r = r && typeof r === 'object' ? r : {};
     const live = advChat(c.id);
     if (!live) return;
-    const acts = (Array.isArray(r.acts) ? r.acts : []).filter((a) => a && typeof a === 'object').slice(0, 5).map((a) => normalizeAdvAct({ ...a, wg: a.wg, st: '' })).filter((a) => advActOk(a));
+    const acts = (Array.isArray(r.acts) ? r.acts : []).filter((a) => a && typeof a === 'object').slice(0, 12).map((a) => normalizeAdvAct({ ...a, st: '', auto: false, prev: '', made: '', undone: false })).filter((a) => advActOk(a));
+    let did = 0;
+    for (const a of acts) {
+      if (a.mode !== 'do' || a.type === 'del') continue; // (a delete always waits for his tap)
+      if (!advActOk(a) || advApply(a)) continue; // (could not: it stays as a suggestion)
+      a.st = 'ok'; a.auto = true; a.at = Date.now(); did++;
+    }
     live.msgs.push(normalizeAdvMsg({ r: 'a', t: r.text, done: r.done, missed: r.missed, causes: r.causes, solutions: r.solutions, questions: r.questions, acts, review, chart: review ? advChartOf(live.week) : null }));
     live.updated = Date.now();
     save();
@@ -315,10 +345,22 @@ function advActLabel(a) {
     case 'date': return `${n}: يومها ${fmtDate(a.date, { weekday: 'long', day: 'numeric', month: 'long' })}`;
     case 'title': return `${n} تصير «${a.title}»`;
     case 'prio': return `${n}: أهمية قصوى`;
+    case 'rem': return `تذكير: «${a.title}»${a.date || a.time ? ` | ${a.date ? dueLabel(a.date) : 'اليوم'}${a.time ? ' ' + fmtMin(minutesOf(a.time)) : ''}` : ''}`;
+    case 'shop': return `إلى قائمة «${advShopList(a).name}»: ${a.title}`;
+    case 'idea': return `فكرة: «${a.title}»`;
+    case 'done': return `${n}: أُنجزت ${a.date && a.date !== today() ? dueLabel(a.date) : 'اليوم'}`;
+    case 'del': return `حذف ${t && isGoal(t) ? 'الهدف' : 'مهمة'} ${n}`;
     default: return `مهمة جديدة «${a.title}»${a.days ? ` في ${advDaysName(a.days)}` : a.date ? ` يوم ${a.date}` : ''}`;
   }
 }
+// a list by its name (or a word of it); else the first list
+function advShopList(a) {
+  const n = String(a.list || '').trim();
+  return (n && (S.lists.find((l) => l.name === n) || S.lists.find((l) => l.name.includes(n) || n.includes(l.name)))) || S.lists[0] || { id: 'home', name: 'البيت' };
+}
 function advActOk(a) {
+  if (a.type === 'rem') return !!a.title.trim() && !(a.date && a.date < today()) && !(a.time && (a.date || today()) === today() && minutesOf(a.time) <= minutesOf(new Date().toTimeString().slice(0, 5)));
+  if (a.type === 'shop' || a.type === 'idea') return !!a.title.trim();
   if (a.type === 'add') {
     if (!a.title.trim() || (a.date && a.date < today())) return false;
     const wg = kgOf(a.wg), mg = wg && wg.level === 'week' ? kgOf(wg.parent) : null;
@@ -328,6 +370,8 @@ function advActOk(a) {
   const t = getTask(a.task);
   if (!t || t.left || t.sciId) return false;
   if (t.bookId && a.type !== 'time') return false;
+  if (a.type === 'done') { const d = a.date || today(); return d <= today() && !doneOn(t, d) && !notYetOn(t, d) && !offDay(t, d); }
+  if (a.type === 'del') return true;
   if (a.type === 'days') return isRepeat(t) && !!a.days;
   // a one-time task: a day from today; in the chain, within its own week; a project's task outside the chain has no day (v150)
   if (a.type === 'date') return !isRepeat(t) && !!a.date && a.date >= today() && (t.kgoal ? !t.due || weekStartOf(a.date) === weekStartOf(t.due) : !t.projectId);
@@ -336,6 +380,23 @@ function advActOk(a) {
 }
 function advApply(a) {
   if (!advActOk(a)) return 'لم يعد هذا التعديل ممكناً: المهمة تغيّرت أو حُذفت.';
+  if (a.type === 'rem') {
+    const r = normalizeReminder({ text: a.title.trim(), due: a.time ? a.date || today() : a.date, time: a.time });
+    S.reminders.push(r); a.made = r.id; S.settings.remShown = Date.now();
+    if (r.time) ensureNotifPermission();
+    return '';
+  }
+  if (a.type === 'shop') {
+    const l = advShopList(a), ex = S.shop.find((x) => x.name === a.title.trim() && x.cat === l.id);
+    if (ex && ex.need) return 'موجود في القائمة.';
+    if (ex) { a.prev = JSON.stringify(ex); ex.need = true; ex.updated = Date.now(); a.made = ex.id; return ''; }
+    const x = normalizeShop({ name: a.title.trim(), cat: l.id }); S.shop.push(x); a.made = x.id;
+    return '';
+  }
+  if (a.type === 'idea') { const x = normalizeIdea({ text: a.title.trim(), details: a.text || '', created: Date.now() }); S.ideas.push(x); a.made = x.id; return ''; }
+  if (a.type !== 'add') { const t0 = getTask(a.task); a.prev = JSON.stringify(t0); }
+  if (a.type === 'done') { toggle(a.task, a.date || today(), true); return doneOn(getTask(a.task), a.date || today()) ? '' : 'لم تُشطب.'; }
+  if (a.type === 'del') { dropTask(a.task); return ''; }
   if (a.type === 'add') {
     const wg = kgOf(a.wg), mg = wg && wg.level === 'week' ? kgOf(wg.parent) : null;
     const base = { title: a.title.trim(), time: a.time, alarms: a.time ? [0] : [], priority: 'mid', ...(mg ? { kgoal: wg.id, roleId: kgRoleId(wg) } : {}) };
@@ -361,6 +422,26 @@ function advApply(a) {
   if (t.alarms.length) ensureNotifPermission();
   return '';
 }
+// «تراجع»: what was made goes, a task comes back as it was (a deleted one too)
+const advCanUndo = (a) => a.st === 'ok' && !a.undone && (!!a.prev || !!a.made);
+function advUndo(v) {
+  const [cid, mid, aid] = String(v).split('|');
+  const c = advChat(cid), m = c && c.msgs.find((x) => x.id === mid), a = m && m.acts.find((x) => x.id === aid);
+  if (!a || !advCanUndo(a)) return;
+  if (a.type === 'rem') S.reminders = S.reminders.filter((x) => x.id !== a.made);
+  else if (a.type === 'idea') S.ideas = S.ideas.filter((x) => x.id !== a.made);
+  else if (a.type === 'shop') { if (a.prev) { const i = S.shop.findIndex((x) => x.id === a.made); if (i >= 0) S.shop[i] = normalizeShop(JSON.parse(a.prev)); } else S.shop = S.shop.filter((x) => x.id !== a.made); }
+  else if (a.type === 'add') dropTask(a.made);
+  else if (a.prev) {
+    const old = normalize(JSON.parse(a.prev)), i = S.tasks.findIndex((x) => x.id === old.id), cur = i >= 0 ? S.tasks[i] : null;
+    const before = cur ? khTiming(cur) : null;
+    if (cur) S.tasks[i] = old; else S.tasks.push(old);
+    if (before) khUnfire(old, before);
+  }
+  a.undone = true; c.updated = Date.now();
+  save(); render();
+  toast('تراجعت عنه');
+}
 function advDecide(v, ok) {
   const [cid, mid, aid] = String(v).split('|');
   const c = advChat(cid), m = c && c.msgs.find((x) => x.id === mid), a = m && m.acts.find((x) => x.id === aid);
@@ -368,7 +449,7 @@ function advDecide(v, ok) {
   if (ok) {
     const bad = advApply(a);
     if (bad) { toast(bad); return; }
-    toast('طبّقته في «خطِّط»');
+    toast(a.type === 'del' ? 'حُذفت' : 'طبّقته');
   }
   a.st = ok ? 'ok' : 'no'; a.at = Date.now();
   c.updated = Date.now();
@@ -409,6 +490,7 @@ document.addEventListener('click', (e) => {
   if (a === 'start') advStart(v);
   if (a === 'ok' || a === 'no') advDecide(v, a === 'ok');
   if (a === 'pdf') advPdf(v);
+  if (a === 'undo') advUndo(v);
   if (a === 'list') { advUi.list = true; render(); window.scrollTo({ top: 0 }); }
   if (a === 'list-x') { advUi.list = false; render(); }
   if (a === 'open') { advUi.chat = v; advUi.list = false; render(); advScroll(); }
