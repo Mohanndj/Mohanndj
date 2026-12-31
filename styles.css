@@ -3637,3 +3637,8 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 :root[data-theme="dark"] .adv-ico .ai-dn { fill: #2dd4bf; stroke: #2dd4bf; }
 :root[data-theme="dark"] .adv-ico .ai-pole { stroke: #d6a574; }
 .adv-del { background: #b91c1c !important; border-color: #b91c1c !important; color: #fff !important; }
+/* v332: a line of the advisor's reply is tapped to comment on it */
+.adv-q { cursor: pointer; border-radius: 8px; }
+.adv-q:active { background: rgba(127, 29, 29, .07); }
+.adv-q .adv-tx { flex: 1; }
+.adv-pen { flex: none; color: #b8a58c; font-size: .85rem; margin-top: 4px; }
