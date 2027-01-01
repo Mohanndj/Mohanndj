@@ -217,7 +217,7 @@ const advStWord = (a) => (a.undone ? 'تراجع عنه' : a.st === 'ok' ? (a.au
 function advTaskLine(t, wk) {
   const end = addDays(wk, 6), t0 = today();
   let when;
-  if (isRepeat(t)) when = (t.repeat.per ? `متكررة: ${t.repeat.per} أيام في الأسبوع أيّها كان` : `متكررة: ${t.repeat.days.map((d) => AR_DN[d]).join('، ')}`) + (t.repeat.start > today() ? ` | تبدأ ${t.repeat.start}` : '');
+  if (isRepeat(t)) when = (t.repeat.per ? `متكررة: ${t.repeat.per} أيام في الأسبوع أيّها كان` : `متكررة: ${t.repeat.days.map((d) => AR_DN[d]).join('، ')}`) + (t.repeat.start > today() ? ` | تبدأ ${t.repeat.start}` : '') + (t.repeat.until && t.repeat.until < today() ? ` | انتهت ${t.repeat.until} (لم تعد قائمة)` : '');
   else when = t.due ? `لمرة: ${t.from ? `أي يوم من أسبوع ${t.from}` : t.due}` : 'بلا موعد';
   let wkDone = '';
   if (isRepeat(t)) {
