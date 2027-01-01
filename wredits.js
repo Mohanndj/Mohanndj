@@ -1,5 +1,6 @@
 // «التعديلات»: لصق النص المراجَع، ثم عرض كل تعديل، ثم تطبيق ما وُوفق عليه وحده.
 // العلامة: ⟦القديم ← الجديد ¦ السبب⟧
+const TM_CHAT = 'https://claude.ai/code/project/chan_01EfXBWmLQnnHuFWr8ik3VXv?thread=cmsg_01EfXBWmLQnnHuFWr8ik3VXvNJg6dhDNcH8ho6CAR3hxph';
 const Tm = (() => {
   const words = (s) => [...s.matchAll(/\S+/g)].map((m) => ({ w: m[0], a: m.index, z: m.index + m[0].length }));
   const mark = (name, ranges) => { if (window.CSS && CSS.highlights && window.Highlight) { if (ranges) CSS.highlights.set(name, new Highlight(...ranges)); else CSS.highlights.delete(name); } };
@@ -110,6 +111,7 @@ const Tm = (() => {
     d.innerHTML = `<div class="w"><div class="h"><b>الصق التعديلات</b><button type="button" data-tm="x">إلغاء</button></div>
       <div class="b"><p class="lab">${note ? 'المحدد من الحاشية' : 'النص المحدد'} (${wrNum(w.length)} كلمة)</p><p class="sel">${esc(brief)}</p>
       <label class="lab" for="tmIn">الصق هنا النص بعد المراجعة</label><textarea id="tmIn" dir="rtl" placeholder="اضغط مطوّلًا ثم «لصق»"></textarea>
+      <button type="button" class="tm-chat" data-tm="chat">💬 افتح محادثة «مراجعة تعديلات كتاباتي» في Claude</button>
       <p class="err" id="tmErr" role="alert" hidden></p><p class="lab">لا يتغير شيء في نصك الآن. ترى التعديلات أولًا.</p></div>
       <div class="f"><button type="button" class="go" data-tm="show">اعرض التعديلات</button></div></div>`;
     document.body.append(d);
@@ -118,6 +120,8 @@ const Tm = (() => {
       const t = e.target.closest('[data-tm]'); if (!t) return;
       const a = t.dataset.tm;
       if (a === 'x') d.close();
+      // (v343, his words: «أضف خانة أضغط عليها، أتوجه إلى محادثة موجودة هنا، في مشروع تأليف»: its chat for reviewing his edits)
+      else if (a === 'chat') window.open(S.settings.wrChat || TM_CHAT, '_blank', 'noopener');
       else if (a === 'show') {
         const text = $('tmIn').value, err = (s) => { $('tmErr').textContent = s; $('tmErr').hidden = false; };
         if (!text.trim()) return err('الصق النص أولًا.');

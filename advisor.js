@@ -8,11 +8,11 @@
 // Saturday (and Sunday–Monday for the week before) until that week's review is started. Its edits to «خطِّط»
 // are offered with «طبّقه | لا» and only applied by his tap; since v331 what he asks for plainly is done at once with «تراجع», and a delete waits for his tap.
 // The chats are S.advisor (synced, so Claude reads what they agreed on); Claude's own instructions for it are
-// S.settings.advRules. From «مؤلفاتي» only titles, word counts and the last edit leave the phone.
+// S.settings.advRules. From «مؤلفاتي» the books' titles, word counts and last edit; since v343 the text of his articles and posts too.
 
 const ADV_MODEL = 'claude-opus-5-5';
-const advUi = { chat: '', draft: '', busy: '', err: '', list: false };
-const ADV_ACTS = ['days', 'time', 'date', 'title', 'prio', 'add', 'rem', 'shop', 'idea', 'done', 'del', 'book', 'bkst', 'proj', 'goal', 'ygoal', 'note'];
+const advUi = { chat: '', draft: '', busy: '', err: '', list: false, works: null };
+const ADV_ACTS = ['days', 'time', 'date', 'title', 'prio', 'add', 'rem', 'shop', 'idea', 'done', 'del', 'book', 'bkst', 'proj', 'goal', 'ygoal', 'note', 'wtitle', 'set'];
 // (v335, his choice «أضف الكتب والمشاريع وأهداف خطِّط»: a reading book added or its state changed, a project added, a
 // goal of «خطِّط» renamed or closed or reopened, a new year goal under a vision, a note; never the text of «مؤلفاتي»)
 const ADV_COLL = { book: 'books', bkst: 'books', proj: 'projects', goal: 'kgoals', ygoal: 'kgoals', note: 'memos' };
@@ -178,7 +178,30 @@ function advMsgHTML(c, m) {
     advActsBox(c, m, (a) => !a.auto && a.type !== 'del', 'act', 'ما أقترح تعديله'),
     m.review ? `<button type="button" class="adv-att" data-adv="pdf" data-v="${c.id}"><span class="adv-pdf">PDF</span><span><b>تقرير أسبوعك كاملاً</b><small class="muted">بطراز «أوشال» | افتحه أو احفظه أو أرسله</small></span></button>` : '',
   ].join('');
-  return `<div class="adv-m adv-a">${body || '<p class="muted">لم يصل من مستشارك ردّ مفهوم. أعد السؤال.</p>'}</div>`;
+  const copy = body ? `<div class="adv-copy-row"><button type="button" class="ghost sm adv-copy" data-adv="copy" data-v="${c.id}|${m.id}">⧉ انسخ الرد</button></div>` : '';
+  return `<div class="adv-m adv-a">${body || '<p class="muted">لم يصل من مستشارك ردّ مفهوم. أعد السؤال.</p>'}${copy}</div>`;
+}
+// (v343, his words: «أستطيع أنسخ كلامه بسرعة… بزر»: the reply as he reads it, each box under its heading)
+function advMsgText(m) {
+  const sec = (h, l, mk) => (l.length ? `${h}\n${l.map((x, i) => `${mk(i)} ${x}`).join('\n')}` : '');
+  const nth = (i) => `${digitsOut(i + 1)}-`;
+  return [
+    m.t,
+    sec('ما تغيّر بمراجعة Claude', m.changed, nth),
+    sec('ما أنجزت', m.done, () => '✓'),
+    sec('ما أخفقت فيه', m.missed, () => '✕'),
+    sec(m.causes.length > 1 ? 'الأسباب التي أرجّحها' : 'السبب الذي أرجّحه', m.causes, () => '●'),
+    sec('الحلول الشاملة', m.solutions, nth),
+    sec(m.questions.length > 1 ? 'أسئلتي لك' : 'سؤالي لك', m.questions, nth),
+    sec('سألت عنه Claude في مشروعك', m.claude, () => '؟'),
+    sec('التعديلات', m.acts.map((a) => `${a.label || advActLabel(a)} (${advStWord(a)})`), () => '●'),
+  ].filter(Boolean).join('\n\n');
+}
+function advCopy(v) {
+  const [cid, mid] = String(v).split('|');
+  const c = advChat(cid), m = c && c.msgs.find((x) => x.id === mid);
+  if (!m) return;
+  (navigator.clipboard ? navigator.clipboard.writeText(advMsgText(m)) : Promise.reject()).then(() => toast('نُسخ الرد'), () => toast('تعذّر النسخ'));
 }
 
 function viewAdvisor() {
@@ -246,13 +269,66 @@ function advGoalsText() {
   const ws = S.kgoals.filter((g) => g.level === 'week' && g.status === 'open' && kgYear(g));
   return ws.slice(0, 60).map((g) => { const mg = kgOf(g.parent), yg = kgYear(g); const role = khRole(kgRoleId(g)); return `- [${g.id}] «${g.text}» | هدف السنة «${yg ? yg.text : ''}»${yg && khKeyLabel(yg.period) ? ` (سنة ${khKeyLabel(yg.period)})` : ''}${role ? ` | الدور: ${role.name}` : ''}${mg && khChainEnd(mg) && khChainEnd(mg) < t0 ? ' | انتهت أشهره' : ''}`; }).join('\n') || '(لا أهداف أسابيع)';
 }
+// (v343, his words: «تأكد من وصوله إلى جميع الأشياء إلا كتاباتي» و«يصل لكل شيء، يستطيع أن يغير كل شيء… ولا يغير إلا بأمري»:
+// every other part of the app, item by item with its id, long texts cut and long lists counted; for «set»)
+const ADV_ALL = {
+  reminders: 'التذكيرات', ideas: 'الأفكار', memos: 'الملاحظات', shop: 'بنود القوائم', lists: 'القوائم', journal: 'يومياتي وتأملاتي',
+  jtemplates: 'قوالب اليوميات', benefits: 'الفوائد (الأحدث)', kunnasha: 'كناشة القراءة', inspire: 'الإلهام والتوكيدات', hifz: 'المحفوظ',
+  hplans: 'خطط الحفظ', study: 'الدراسة (العلوم)', quits: 'عادات أتركها', people: 'الأحبّة', decisions: 'سجل القرارات', roles: 'الأدوار',
+  weeks: 'مراجعات الأسابيع', archive: 'الأرشيف', later: 'الشراء المؤجل', cvs: 'السيرة الذاتية', meals: 'الوجبات',
+  finPlans: 'الخطط الشهرية', finDebts: 'الديون', finRights: 'الحقوق وحقوقي', finProjects: 'المشاريع المالية', subs: 'الاشتراكات والفواتير',
+  fines: 'المخالفات', finTx: 'المدفوعات والمصروفات (الأحدث)', wrIdeas: 'أفكار «مؤلفاتي» العاجلة',
+  tasks: 'المهام (كل الحقول)', projects: 'المشاريع (كل الحقول)', books: 'كتب القراءة (كل الحقول)', kgoals: 'أهداف «خطِّط» (كل الحقول)',
+};
+const ADV_ALL_MAX = 45000;
+const ADV_NOSET = ['id', 'created', 'updated', 'completions', 'readPages', 'hl', 'ask', 'log', 'attempts', 'voices', 'mediaId', 'orig', 'history', 'msgs'];
+function advBrief(v, depth = 0) {
+  if (typeof v === 'string') return v.length > 160 ? v.slice(0, 160) + '…' : v;
+  if (Array.isArray(v)) return v.length > 12 || depth > 1 ? `[${v.length} عنصراً]` : v.map((x) => advBrief(x, depth + 1));
+  if (v && typeof v === 'object') {
+    const k = Object.keys(v);
+    if (depth > 1 || k.length > 30) return `{${k.length} حقلاً}`;
+    const o = {};
+    for (const x of k) if (!ADV_NOSET.includes(x) || x === 'id') { const b = advBrief(v[x], depth + 1); if (b !== '' && b !== null && b !== false && !(Array.isArray(b) && !b.length)) o[x] = b; }
+    return o;
+  }
+  return v;
+}
+const advStamp0 = (x) => Number(x.updated || x.created || x.at || 0) || (x.date ? Date.parse(x.date) || 0 : 0);
+function advAllText() {
+  let room = ADV_ALL_MAX;
+  const out = [];
+  for (const [c, name] of Object.entries(ADV_ALL)) {
+    const l = (S[c] || []).filter((x) => x && x.id);
+    if (!l.length) continue;
+    const cap = ['benefits', 'finTx'].includes(c) ? 40 : 60;
+    const pick = [...l].sort((a, b) => advStamp0(b) - advStamp0(a)).slice(0, cap);
+    let t = pick.map((x) => JSON.stringify(advBrief(x))).join('\n');
+    if (t.length > room) t = room > 300 ? t.slice(0, room) + '\n…(بقيتها لم تصلك)' : '(لم تصلك لطول ما قبلها)';
+    room -= t.length;
+    out.push(`### ${name} [${c}]${l.length > pick.length ? ` (${pick.length} من ${l.length})` : ''}\n${t}`);
+  }
+  return out.join('\n') || '(لا شيء)';
+}
+// (v343, his words: «كتاباتي يصل إلى المنشورات فقط» و«كذلك يصل إلى المقالات»: the text of his posts and articles, with their
+// ids; of his books, the titles and numbers only, as before)
+const ADV_WR_MAX = 6000, ADV_WR_ALL = 60000;
+const advWorkName = (w) => (w.title || '').trim() || (wrPlain(((w.chapters || [])[0] || {}).html || '').trim().split(/\n/)[0] || '').slice(0, 60) || 'فارغ';
 async function advWritingText() {
   try {
     const list = (typeof wrUi !== 'undefined' && wrUi.list) || await WBooks.all();
+    advUi.works = list;
     const kinds = { book: 'كتاب', article: 'مقالة', post: 'منشور' };
-    return list.slice(0, 60).map((w) => {
+    let room = ADV_WR_ALL;
+    return [...list].sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 80).map((w) => {
       const words = (w.chapters || []).reduce((s, c) => s + wrWords(wrPlain(c.html || '')), 0);
-      return `- ${kinds[w.kind] || 'عمل'} «${w.title || 'بلا عنوان'}» | ${w.status === 'pub' ? 'منشور' : 'مسودة'} | ${words} كلمة | آخر تعديل ${iso(new Date(w.updated))}`;
+      const head = `- [${w.id}] ${kinds[w.kind] || 'عمل'} «${w.title || 'بلا عنوان'}»${w.title ? '' : ` (أوله: ${advWorkName(w)})`} | ${w.status === 'pub' ? 'منشور' : 'مسودة'} | ${words} كلمة | آخر تعديل ${iso(new Date(w.updated))}`;
+      if (w.kind === 'book') return head;
+      let t = (w.chapters || []).map((c) => wrPlain(c.html || '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      if (t.length > ADV_WR_MAX) t = t.slice(0, ADV_WR_MAX) + ' …(بقية النص لم تصلك)';
+      if (t.length > room) t = room > 200 ? t.slice(0, room) + ' …(بقية النص لم تصلك)' : '(نصه لم يصلك لطول ما قبله)';
+      room -= t.length;
+      return `${head}\n  نصه:\n${t.split('\n').map((x) => `  ${x}`).join('\n')}`;
     }).join('\n') || '(لا أعمال)';
   } catch { return '(تعذّرت قراءة «مؤلفاتي»)'; }
 }
@@ -282,15 +358,16 @@ const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّ�
 عملك:
 ١- تقرأ بيانات أسبوعه كما هي، فلا تخترع شيئاً ليس فيها، وتفرّق بين ما أنجز وما أخفق فيه.
 ٢- تكشف الخلل في سيره وأسبابه المرجّحة من البيانات نفسها: ثقل أيام دون أيام، والأوقات، وتكرار الإخفاق في المهمة نفسها، وعمل لا يصل إلى خطته، وكتاب أو مسودة متوقفة، وما اتُّفق عليه قبلُ ولم يُعمل به.
-٣- إن احتجت إلى ما لا تعرفه البيانات فاسأله سؤالاً أو سؤالين أو ثلاثة على الأكثر، محددة يجيب عنها في سطر، ولا تسأل عما تعرفه.
+٣- لا تسأله إلا ما يلزم السؤال عنه (قوله): سؤالاً لا تستطيع بدونه أن تجيب أو تحلّ، ولا تجده في البيانات ولا في «ما يعرفه عنه Claude» ولا في الحوار. ولا تكرر سؤالاً سألته أو أجاب عنه، ولا تصطنع أسئلة لتختم بها، ولا تسأل لتوسيع الكلام. وأكثر الردود بلا سؤال؛ فإن لزم فواحد أو اثنان محددان يجيب عنهما في سطر.
 ٤- حلولك شاملة: تعالج جذور الإخفاق وطريقة سيره كلها (توزيع الحمل على الأيام، والأوقات، والأولويات، وبناء الخطة، والعادة التي تسند العمل)، لا مهمة بمهمة فقط؛ وتناسبه هو ومشكلاته كما قالها، لا نصائح عامة.
 ٥- ثم تقترح تعديلات محددة في خطته في «acts» (mode "suggest")، خمسة على الأكثر في الرد، كلٌّ بمعرّف مهمة موجودة من القائمة (أو «add» لمهمة جديدة)، ولا تقترح حذف شيء من عندك. هذه لا تُطبَّق إلا بضغطته، فلا تقل إنك عدّلتها.
+٥أ- أنت تصل إلى كل شيء في تطبيقه، وتستطيع أن تغيّر كل ما يصل إليك، لكنك لا تغيّر شيئاً إلا بأمره (قوله: «يستطيع أن يغير كل شيء… ولا يغير إلا بأمري»): ما أمرك به في رسالته mode "do"، وما تراه أنت mode "suggest" ينتظر ضغطته. ومن «مؤلفاتي» تصلك نصوص المقالات والمنشورات وحدها، والكتب بعناوينها وأرقامها فقط.
 ٥ب- وإذا طلب منك هو صراحة أن تفعل شيئاً في تطبيقه (يضيف أو يعدّل أو يشطب أو يذكّره أو يضيف إلى قائمة أو فكرة) فاجعله في «acts» بـ mode "do"، كل طلب تعديلاً، فيُنفَّذ فوراً ويُعرض عليه بزر «تراجع»؛ وقل في text إنك نفّذت ما طلب. والحذف (del) لا يكون إلا بطلبه الصريح، ويبقى ينتظر ضغطته فقل إنه ينتظر إذنه. وما لا تقدر عليه بهذه الأنواع فقل له ذلك بصدق، ولا تدّعِ أنك فعلته.
 ٦- تبني على ما اتُّفق عليه في الأسابيع السابقة، وتذكّره بما وعد ولم يفعل.
 ٦ب- إن كان الأسبوع لم ينتهِ فقِس ما أنجزه بما مضى من أيامه لا بالأسبوع كله، وقل ذلك. ولا تحكم بتوقّف كتاب أو عمل من آخر تعديل في «مؤلفاتي» وحده: قد يعمل فيه خارجها، فاسأله. ومهمتان باسم واحد في فترتين مختلفتين ليستا تكراراً.
 ٦ج- أنت محصور في بيانات التطبيق، وClaude في مشروعه يعرف عنه ما خارجه (أعماله في تطبيقات أخرى، وظروفه، وقراراته) ويكتب لك منه ما تحتاجه في «ما يعرفه عنه Claude». فما لا تعرفه البيانات ولا هو، وهو من حياته خارج التطبيق، اكتب سؤالك عنه لـClaude في «claude» (سؤالان على الأكثر)، فيجيبك Claude فيه قبل حوارك التالي؛ وما يجيب عنه هو في سطر اسأله هو في questions.
 ٧- الأسبوع يبدأ بالأحد. أرقام الأيام: ٠ الأحد … ٦ السبت. التواريخ بصيغة YYYY-MM-DD والساعة HH:MM.
-أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة)، rem (تذكير في «التذكيرات»: title نصه، وdate وtime إن أراد أن يرنّ)، shop (بند في قائمة: title البند، وlist اسم القائمة)، idea (فكرة: title، وtext تفاصيلها)، done (شطب مهمة: task، وdate إن كان ليوم مضى)، del (حذف مهمة: task، بطلبه وحده)، book (كتاب قراءة جديد: title، وtext مؤلفه، وlist حاله reading|want|read|stalled)، bkst (تغيير حال كتاب: task معرّف الكتاب، وlist حاله الجديد)، proj (مشروع جديد: title اسمه، وtext وصفه)، goal (هدف من «خطِّط»: task معرّفه، وtitle نصه الجديد، أو list حاله open|done|dropped بلا title)، ygoal (هدف سنة جديد: title، وwg معرّف الرؤية، وlist السنة من السنوات الممكنة، وtext لماذا يريده؛ ثم يكمل أشهره في «خطِّط»)، note (ملاحظة جديدة: title، وtext نصها). ولا تصل إلى نص «مؤلفاتي» ولا تكتب فيها. مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
+أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة)، rem (تذكير في «التذكيرات»: title نصه، وdate وtime إن أراد أن يرنّ)، shop (بند في قائمة: title البند، وlist اسم القائمة)، idea (فكرة: title، وtext تفاصيلها)، done (شطب مهمة: task، وdate إن كان ليوم مضى)، del (حذف مهمة: task، بطلبه وحده)، book (كتاب قراءة جديد: title، وtext مؤلفه، وlist حاله reading|want|read|stalled)، bkst (تغيير حال كتاب: task معرّف الكتاب، وlist حاله الجديد)، proj (مشروع جديد: title اسمه، وtext وصفه)، goal (هدف من «خطِّط»: task معرّفه، وtitle نصه الجديد، أو list حاله open|done|dropped بلا title)، ygoal (هدف سنة جديد: title، وwg معرّف الرؤية، وlist السنة من السنوات الممكنة، وtext لماذا يريده؛ ثم يكمل أشهره في «خطِّط»)، note (ملاحظة جديدة: title، وtext نصها)، wtitle (عنوان مقالة أو منشور في «مؤلفاتي»: task معرّفه، وtitle العنوان الجديد؛ ولمنشورات كثيرة تعديل لكل منشور؛ ولا تكتب في نصوصها ولا في الكتب)، set (تغيير حقول أي عنصر آخر في «كل ما في تطبيقه غير ذلك»: list اسم المجموعة كما بين القوسين، وtask معرّف العنصر، وtext كائن JSON بالحقول وقيمها الجديدة مثل {"text":"…"}، كل حقل موجود فيه وبنوع قيمته نفسه؛ وما له نوع خاص أعلاه فبنوعه لا بـset: أيام المهمة ومواعيدها وشطبها، وحال الكتاب، وحال الهدف ومكانه). مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
 اكتب في الحقول نصاً عادياً بلا Markdown ولا نجوم، ولا تختم جملة برقم تليه نقطة (يُقرأ صفراً): اكتب «من أربع» أو أعد ترتيب الجملة. واترك الحقل فارغاً إن لم يكن له شيء.
 واترك changed فارغاً دائماً إلا في النسخة الأخيرة بعد ملاحظات Claude.
 كل ما تكتبه يُعرض في مربعات بعناوينها، فاكتب كل بند في done وmissed وcauses وsolutions وquestions جملة تامة واحدة أو جملتين مرتبتين، لا كلمات متناثرة، بلا ترقيم ولا شرطة في أوله؛ وفي text فقرة قصيرة أو فقرتين (سطر فارغ بينهما) تلخص الأسبوع أو تجيبه، بلا تكرار لما في المربعات.`;
@@ -338,8 +415,9 @@ async function advAsk(c, review, fin) {
     `## مهامه في «خطِّط» وغيرها (بمعرّفاتها)\n${advTasksText(c.week)}`,
     `## كتبه ومشاريعه وأهدافه (بمعرّفاتها)\n${advMoreText()}`,
     `## أهداف الأسابيع المفتوحة (لمهمة جديدة في السلسلة)\n${advGoalsText()}`,
+    `## كل ما في تطبيقه غير ذلك (لـ set، بمجموعاتها ومعرّفاتها)\n${advAllText()}`,
     `## قوائمه (لـ shop)\n${S.lists.map((l) => `- ${l.name}`).join('\n') || 'لا قوائم'}`,
-    `## أعماله في «مؤلفاتي» (العناوين والأرقام وحدها)\n${await advWritingText()}`,
+    `## أعماله في «مؤلفاتي» (الكتب بعناوينها وأرقامها وحدها، والمقالات والمنشورات بنصوصها)\n${await advWritingText()}`,
     `## ما اتُّفق عليه في الأسابيع السابقة\n${advPastText(c)}`,
     c.msgs.length ? `## الحوار حتى الآن\n${advTranscript(c)}` : '',
     fin ? `## مسودتك لمراجعة هذا الأسبوع (كتبتها قبلُ، ${fin.shown ? 'وقرأها هو قبل مراجعة Claude' : 'ولم يرها هو بعد'})\n${advTranscript({ msgs: [fin.base] })}` : '',
@@ -416,6 +494,8 @@ function advActLabel(a) {
     case 'goal': { const g = kgOf(a.task), gn = g ? `«${g.text}»` : 'الهدف'; return a.list ? `${gn}: ${KH_GSTAT[a.list] || ''}` : `${gn} يصير «${a.title}»`; }
     case 'ygoal': { const v = kgOf(a.wg); return `هدف سنة جديد «${a.title}»${v ? ` تحت رؤية «${v.text}»` : ''} | ${khKeyLabel(advYk(a))}`; }
     case 'note': return `ملاحظة جديدة «${a.title}»`;
+    case 'wtitle': { const w = advWork(a.task); return `عنوان ${w && w.kind === 'article' ? 'المقالة' : 'المنشور'} «${w ? advWorkName(w) : ''}» يصير «${a.title.trim()}»`; }
+    case 'set': { const x = advSetItem(a), f = advSetFields(a); return `${ADV_ALL[a.list] ? ADV_ALL[a.list].replace(/ \(.*\)$/, '') : 'تعديل'}: «${x ? advItemName(x) : ''}»: ${f ? Object.values(f).map((v) => `«${typeof v === 'string' ? v.slice(0, 80) : JSON.stringify(v)}»`).join('، ') : ''}`; }
     default: return `مهمة جديدة «${a.title}»${a.days ? ` في ${advDaysName(a.days)}` : a.date ? ` يوم ${a.date}` : ''}`;
   }
 }
@@ -424,7 +504,33 @@ function advShopList(a) {
   const n = String(a.list || '').trim();
   return (n && (S.lists.find((l) => l.name === n) || S.lists.find((l) => l.name.includes(n) || n.includes(l.name)))) || S.lists[0] || { id: 'home', name: 'البيت' };
 }
+// (v343) a post or an article of «مؤلفاتي» (never a book): the one the page holds, else the one read for this reply
+const advWork = (id) => ((typeof wrUi !== 'undefined' && wrUi.list) || advUi.works || []).find((w) => w.id === id) || null;
+// (v343) «set»: a field of any item of the app by his order; the fields are JSON in «text», each must be one the item has,
+// of the same kind of value, and the collection's own normalizer must keep it
+const advSetItem = (a) => (ADV_ALL[a.list] && Array.isArray(S[a.list]) ? S[a.list].find((x) => x && x.id === a.task) : null);
+function advSetFields(a) { try { const f = JSON.parse(a.text || ''); return f && typeof f === 'object' && !Array.isArray(f) && Object.keys(f).length ? f : null; } catch { return null; } }
+const advItemName = (x) => String(x.title || x.name || x.text || x.q || x.question || x.label || x.id).replace(/<[^>]+>/g, '').slice(0, 50);
+// (what has its own type, which keeps the app's links: a task's days and dates, a book's state, a goal's place in the chain)
+const ADV_SETOWN = { tasks: ['repeat', 'due', 'from', 'time', 'prayer', 'alarms', 'kgoal', 'bookId', 'sciId', 'done', 'doneAt', 'kind', 'left', 'readOn'], books: ['status', 'start', 'end', 'ygoal', 'rdays'], kgoals: ['status', 'closedAt', 'parent', 'level', 'period', 'months', 'wk', 'ticks'], projects: ['ygoal', 'topic'] };
+const advKind = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
+function advSetTry(a) {
+  const x = advSetItem(a), f = advSetFields(a), norm = Sync.normOf(a.list);
+  if (!x || !f || !norm) return null;
+  const own = ADV_SETOWN[a.list] || [];
+  for (const [k, v] of Object.entries(f)) {
+    if (ADV_NOSET.includes(k) || own.includes(k) || !(k in x)) return null;
+    if (advKind(x[k]) !== advKind(v) && !(advKind(x[k]) === 'null' || advKind(v) === 'null')) return null;
+  }
+  const y = norm(JSON.parse(JSON.stringify({ ...x, ...f })));
+  if (!y || y.id !== x.id) return null;
+  if (Object.keys(f).some((k) => JSON.stringify(y[k]) !== JSON.stringify(f[k]))) return null; // (the app did not take the value as given)
+  if (Object.keys(f).every((k) => JSON.stringify(x[k]) === JSON.stringify(f[k]))) return null; // (nothing would change)
+  return y;
+}
 function advActOk(a) {
+  if (a.type === 'wtitle') { const w = advWork(a.task); return !!w && w.kind !== 'book' && !!a.title.trim() && a.title.trim() !== (w.title || '').trim(); }
+  if (a.type === 'set') return !!advSetTry(a);
   if (a.type === 'rem') return !!a.title.trim() && !(a.date && a.date < today()) && !(a.time && (a.date || today()) === today() && minutesOf(a.time) <= minutesOf(new Date().toTimeString().slice(0, 5)));
   if (a.type === 'shop' || a.type === 'idea' || a.type === 'note' || a.type === 'proj') return !!a.title.trim();
   if (a.type === 'book') return !!a.title.trim() && (!a.list || !!BOOK_STATUS[a.list]);
@@ -465,6 +571,15 @@ function advApply(a) {
   }
   if (a.type === 'idea') { const x = normalizeIdea({ text: a.title.trim(), details: a.text || '', created: Date.now() }); S.ideas.push(x); a.made = x.id; return ''; }
   if (ADV_COLL[a.type]) return advApplyMore(a);
+  if ((a.type === 'wtitle' || a.type === 'set') && !a.label) a.label = advActLabel(a); // (its name as it was, before the change)
+  if (a.type === 'wtitle') { const w = advWork(a.task); a.prev = JSON.stringify({ title: w.title || '' }); w.title = a.title.trim(); wrSave(w, 1500); return ''; }
+  if (a.type === 'set') {
+    const y = advSetTry(a), i = S[a.list].findIndex((x) => x.id === y.id);
+    a.prev = JSON.stringify(S[a.list][i]);
+    if ('updated' in y) y.updated = Date.now();
+    S[a.list][i] = y;
+    return '';
+  }
   if (a.type !== 'add') { const t0 = getTask(a.task); a.prev = JSON.stringify(t0); }
   if (a.type === 'done') { toggle(a.task, a.date || today(), true); return doneOn(getTask(a.task), a.date || today()) ? '' : 'لم تُشطب.'; }
   if (a.type === 'del') { dropTask(a.task); return ''; }
@@ -503,6 +618,8 @@ function advUndo(v) {
   else if (a.type === 'idea') S.ideas = S.ideas.filter((x) => x.id !== a.made);
   else if (a.type === 'shop') { if (a.prev) { const i = S.shop.findIndex((x) => x.id === a.made); if (i >= 0) S.shop[i] = normalizeShop(JSON.parse(a.prev)); } else S.shop = S.shop.filter((x) => x.id !== a.made); }
   else if (a.type === 'add') dropTask(a.made);
+  else if (a.type === 'wtitle') { const w = advWork(a.task); if (w) { w.title = JSON.parse(a.prev).title; wrSave(w, 1500); } }
+  else if (a.type === 'set') { const old = Sync.normOf(a.list)(JSON.parse(a.prev)), i = S[a.list].findIndex((x) => x.id === old.id); if (i >= 0) S[a.list][i] = old; else S[a.list].push(old); }
   else if (ADV_COLL[a.type]) advUndoMore(a);
   else if (a.prev) {
     const old = normalize(JSON.parse(a.prev)), i = S.tasks.findIndex((x) => x.id === old.id), cur = i >= 0 ? S.tasks[i] : null;
@@ -620,6 +737,7 @@ document.addEventListener('click', (e) => {
   if (a === 'pdf') advPdf(v);
   if (a === 'undo') advUndo(v);
   if (a === 'quote') advQuote(v);
+  if (a === 'copy') advCopy(v);
   if (a === 'draft-now') advDraftNow(v);
   if (a === 'down') { advToEnd(true); return; }
   if (a === 'list') { advUi.list = true; render(); window.scrollTo({ top: 0 }); }
