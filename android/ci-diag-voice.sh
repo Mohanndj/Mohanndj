@@ -65,31 +65,17 @@ run() { # $1 id, $2 what
   adb logcat -c
   sleep "$SEC"; sleep 3; aud "rang +3s (bell)"
 }
-# A: his case: the words are speaking, the app removed from recents, then «Clear all» in the shade
-run ccA "his case, in the words"
+# E: the process killed in the words (as some phones do when the app is removed from recents), then «Clear all»
+run ccE "process killed in the words"
 sleep 32; aud "+35s (words)"
-recents_remove; aud "after removing the app from recents"
+adb shell input keyevent KEYCODE_HOME; adb shell am kill $P; sleep 2; aud "after am kill (background)"
+adb shell su 0 kill -9 $(adb shell pidof $P | tr -d '\r') 2>/dev/null || adb shell run-as $P kill -9 $(adb shell pidof $P | tr -d '\r'); sleep 3; aud "after kill -9"
 clear_all; aud "after «Clear all»"
-sleep 20; aud "20 s later"
-adb logcat -d | grep -E 'WaiVoice|AlarmReceiver|ActivityManager: (Killing|Force)' | tail -15
+sleep 15; aud "15 s later"
+adb logcat -d | grep -E 'WaiVoice|ActivityManager: (Killing|Force|Process)|MediaPlayer|NuPlayer' | tail -20
 adb shell am force-stop $P; sleep 3
-# B: the same in the bell's 30 s: do the words come afterwards?
-run ccB "his case, in the bell's 30 s"
-recents_remove; aud "after removing the app from recents"
-clear_all; aud "after «Clear all»"
+# F: the process killed in the bell's 30 s
+run ccF "process killed in the bell's 30 s"
+adb shell run-as $P kill -9 $(adb shell pidof $P | tr -d '\r'); sleep 3; aud "after kill -9"
 sleep 35; aud "35 s later (words due at 30)"
-adb logcat -d | grep -E 'WaiVoice|ActivityManager: (Killing|Force)' | tail -15
-adb shell am force-stop $P; sleep 3
-# C: only «Clear all», in the words (the app not removed)
-run ccC "only «Clear all», in the words"
-sleep 32; aud "+35s (words)"
-clear_all; aud "after «Clear all»"
-sleep 10; aud "10 s later"
-adb shell am force-stop $P; sleep 3
-# D: only removed from recents, in the words
-run ccD "only removed from recents, in the words"
-sleep 32; aud "+35s (words)"
-recents_remove; aud "after removing the app from recents"
-sleep 10; aud "10 s later"
-adb logcat -d | grep -E 'WaiVoice|ActivityManager: (Killing|Force)' | tail -15
 echo "diag done"
