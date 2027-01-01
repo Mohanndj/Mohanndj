@@ -206,6 +206,7 @@ function moreTiles() {
     ['youtube', 'play', 'يوتيوب', ''], // (v152: YouTube with its ads blocked, in the Android app)
     ['twitter', 'chat', 'تويتر', ''], // (v166: Twitter to tweet, and to read his own List only, in the Android app)
     ['writing', 'edit', 'مؤلفاتي', ''], // (v154: books he writes, in place of Word)
+    ['activity', 'spark', 'نشاطات Claude', typeof actWeekFact === 'function' ? actWeekFact() : ''], // (v353: what Claude and the advisor did in his app)
   ];
 }
 function viewMore() {

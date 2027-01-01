@@ -570,6 +570,7 @@ const ccOk = (c) => /^[A-Za-z0-9_-]{16,64}$/.test(c);
 function ccTake(r) {
   if (!r || !r.id || !r.text || S.reminders.some((x) => x.id === r.id)) return false;
   S.reminders.push(normalizeReminder({ ...r, by: 'claude' }));
+  if (typeof actRem === 'function') actRem(S.reminders[S.reminders.length - 1], Date.now()); // «نشاطات Claude» (v353)
   return true;
 }
 // v320, «قل لـClaude» on the home screen (his choice «أ: نعم، ابنه وانشره» after the picture): his words, said in its
@@ -709,6 +710,7 @@ const ccdUrl = (p) => `${CC_BOX}${ccCode()}/${p}`;
 function ccdData() {
   const d = Sync.snapshot();
   if (d.settings) delete d.settings.wrKey;
+  delete d.claudeLog; // («نشاطات Claude», v353: Claude's own log, his to watch, not sent back to it)
   delete d.at;
   return d;
 }
@@ -763,7 +765,7 @@ function ccdApplyOp(o) {
     if (o.v === null) delete S.settings[o.k]; else S.settings[o.k] = o.v;
     return true;
   }
-  const list = typeof o.c === 'string' && Sync.collections.includes(o.c) ? S[o.c] : null;
+  const list = typeof o.c === 'string' && o.c !== 'claudeLog' && Sync.collections.includes(o.c) ? S[o.c] : null; // (v353: Claude never writes its own log)
   if (!list) return false;
   if (o.op === 'put' && o.item && typeof o.item === 'object') {
     const norm = Sync.normOf(o.c), item = norm ? norm({ ...o.item }) : { ...o.item };
@@ -801,8 +803,18 @@ async function ccdPull(live) {
     let changed = false;
     for (const { doc, req } of opened) {
       if (req) {
-        for (const o of req.ops || []) if (ccdApplyOp(o)) changed = true;
+        // (v353) «نشاطات Claude»: each change described before it is applied (a deleted item keeps its name), kept if applied
+        const lines = [];
+        let tab = '';
+        for (const o of req.ops || []) {
+          let d = null;
+          try { d = typeof actOpLine === 'function' ? actOpLine(o) : null; } catch { d = null; }
+          const ok = ccdApplyOp(o);
+          if (ok) changed = true;
+          if (d && (ok || d.always)) { lines.push(d.line); if (!tab && d.tab) tab = d.tab; }
+        }
         if (req.say) said.push(String(req.say));
+        if ((lines.length || req.say) && typeof actLog === 'function' && actLog({ id: `q:${String(doc.name || '').split('/').pop()}`, at: actReqAt(doc), say: req.say, why: req.why, lines, tab })) changed = true;
       }
       await fetch(`https://firestore.googleapis.com/v1/${doc.name}`, { method: 'DELETE' }).catch(() => {});
     }

@@ -3695,3 +3695,31 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 /* (v339) a book's reading project in its window */
 .rproj .rproj-mm { display: flex; gap: 8px; }
 .rproj .rproj-mm .field { flex: 1; min-width: 0; }
+
+/* «نشاطات Claude» (v353): one card for each thing Claude, the advisor or a new version did */
+.ac-day { margin: 16px 0 6px; font-family: var(--font-head, inherit); color: #7f1d1d; font-size: 1.05rem; }
+.ac { background: var(--card); border: 1px solid var(--line); border-inline-start: 4px solid #0f766e; border-radius: 14px; padding: 10px 12px; margin: 8px 0; }
+.ac.adv { border-inline-start-color: #b45309; }
+.ac.ver { border-inline-start-color: #1d4ed8; }
+.ac-h { display: flex; gap: 6px; align-items: center; font-size: .82rem; color: var(--muted); }
+.ac-who { font-weight: 700; border-radius: 99px; padding: 1px 9px; background: #ccfbf1; color: #0f766e; }
+.ac.adv .ac-who { background: #fef3c7; color: #b45309; }
+.ac.ver .ac-who { background: #dbeafe; color: #1d4ed8; }
+.ac-t { margin: 6px 0 4px; font-weight: 700; overflow-wrap: anywhere; }
+.ac ul { margin: 4px 0 0; padding-inline-start: 18px; font-size: .92rem; overflow-wrap: anywhere; }
+.ac-f { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+.ac-f span { font-size: .8rem; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; color: var(--muted); }
+.ac-sum { display: flex; gap: 6px; margin: 10px 0; }
+.ac-sum .dbox { flex: 1; flex-direction: column; justify-content: center; text-align: center; border: 1px solid var(--line); border-radius: 12px; padding: 8px 4px; background: var(--card); }
+.ac-sum b { font-size: 1.3rem; }
+.ac-sum small { color: var(--muted); font-size: .78rem; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ac-day { color: #fca5a5; }
+  :root:not([data-theme="light"]) .ac-who { background: #134e4a; color: #99f6e4; }
+  :root:not([data-theme="light"]) .ac.adv .ac-who { background: #78350f; color: #fde68a; }
+  :root:not([data-theme="light"]) .ac.ver .ac-who { background: #1e3a8a; color: #bfdbfe; }
+}
+:root[data-theme="dark"] .ac-day { color: #fca5a5; }
+:root[data-theme="dark"] .ac-who { background: #134e4a; color: #99f6e4; }
+:root[data-theme="dark"] .ac.adv .ac-who { background: #78350f; color: #fde68a; }
+:root[data-theme="dark"] .ac.ver .ac-who { background: #1e3a8a; color: #bfdbfe; }
