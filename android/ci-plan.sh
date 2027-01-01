@@ -79,7 +79,8 @@ for n in 'ورد الختمة' 'مهمة العبادة' 'شرب الماء' 'ا
 # a finger held on K and on I: their minimums
 for n in 'ورد الختمة' 'مهمة العبادة'; do
   P=$(center p1 "$n"); [ -n "$P" ] || fail "no row «$n»"
-  adb shell input swipe $P $P 1400; sleep 2
+  echo "hold on «$n» at $P"
+  adb shell input motionevent DOWN $P; sleep 1.5; adb shell input motionevent UP $P; sleep 2
 done
 look p1b
 [ "$(grep -o 'بلغت الحد الأدنى' p1b.xml | wc -l)" -ge 3 ] || fail "the minimums did not show half in the same window"
