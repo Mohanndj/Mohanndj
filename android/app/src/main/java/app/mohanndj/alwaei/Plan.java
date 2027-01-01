@@ -173,6 +173,7 @@ final class Plan {
             prefs(c).edit().putString("d:" + day, s.isEmpty() ? mark : s + "," + mark).apply();
         }
         Store.widgetTick(c, day, id);
+        if (lv == 1) Store.widgetHalf(c, day, id);
         TodayWidget.refresh(c);
         try {
             JSONObject ev = new JSONObject().put("type", "widget").put("id", id).put("day", day).put("ts", System.currentTimeMillis());
