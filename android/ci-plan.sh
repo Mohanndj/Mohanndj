@@ -69,7 +69,7 @@ SEC=$(page "(() => { const at1 = Math.ceil((Date.now() + 50000) / 60000) * 60000
   const hm = (at) => { const t = new Date(at); return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); };
   const send = (id, at, items) => { const r = { id, text: 'باق عليك اليوم', due: d, time: hm(at), times: [hm(at)], by: 'claude', nobox: true, plan: { day: d, items } };
     WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:' + id + '|' + d + '|0', id: 'rem:' + id, at, title: 'منبه', body: r.text, cc: true }]) })); };
-  send('cp1', at1, [{ id: 'tK', t: 'ورد الختمة', m: true }, { id: 'tI', t: 'مهمة العبادة', m: true }, { id: 'tW', t: 'شرب الماء', m: true }, { id: 'tB', t: 'اقرأ من الكتاب', m: true, h: true }]);
+  send('cp1', at1, [{ id: 'tW', t: 'شرب الماء', m: true }, { id: 'tB', t: 'اقرأ من الكتاب', m: true, h: true }, { id: 'tK', t: 'ورد الختمة', m: true }, { id: 'tI', t: 'مهمة العبادة', m: true }]);
   send('cp2', at2, [{ id: 'tW', t: 'شرب الماء', m: true }, { id: 'tI', t: 'مهمة العبادة', m: true }, { id: 'tB', t: 'اقرأ من الكتاب', m: true, h: true }, { id: 'tK', t: 'ورد الختمة', m: true, h: true }]);
   return Math.round((at1 - Date.now()) / 1000); })()")
 echo "the first plan reminder rings in $SEC s"
@@ -89,6 +89,7 @@ print('' if not m else '%d %d' % (int(m.group(3))-30, (int(m.group(2))+int(m.gro
   [ -n "$P" ] || fail "no row «$n»"
   echo "hold on «$n» at $P"
   adb shell input swipe $P $P 1500; sleep 2
+  adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedWindow" | head -2
 done
 look p1b
 [ "$(grep -o 'بلغت الحد الأدنى' p1b.xml | wc -l)" -ge 3 ] || fail "the minimums did not show half in the same window"
