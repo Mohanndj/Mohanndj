@@ -3723,3 +3723,79 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 :root[data-theme="dark"] .ac-who { background: #134e4a; color: #99f6e4; }
 :root[data-theme="dark"] .ac.adv .ac-who { background: #78350f; color: #fde68a; }
 :root[data-theme="dark"] .ac.ver .ac-who { background: #1e3a8a; color: #bfdbfe; }
+
+/* «مراجعة الأسبوع لما تدرسه» (v354, scirev.js): a colour and drawing for each science */
+.sr-cnt { font: 14px var(--font-body); color: var(--muted); margin-inline-start: 6px; }
+.sr-circles { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 6px 2px 2px; }
+.sr-circles::-webkit-scrollbar { display: none; }
+.sr-circ { flex: none; background: none; border: 0; padding: 0; width: 70px; font: 14px var(--font-body); color: var(--fg); text-align: center; cursor: pointer; }
+.sr-ring { position: relative; display: flex; align-items: center; justify-content: center; width: 60px; height: 60px; border-radius: 50%; margin: 0 auto 3px; background: var(--c); color: #fff; box-shadow: 0 4px 12px color-mix(in srgb, var(--c) 40%, transparent); transition: transform .2s; }
+.sr-ring svg { width: 32px; height: 32px; }
+.sr-circ:active .sr-ring { transform: scale(.92); }
+.sr-circ.done .sr-ring::after { content: "✓"; position: absolute; bottom: -3px; left: -3px; width: 22px; height: 22px; border-radius: 50%; background: #16a34a; color: #fff; font: 700 14px/22px var(--font-body); border: 2px solid var(--card); }
+.sr-circ.next .sr-ring { animation: sr-pulse 1.8s ease-in-out infinite; }
+@keyframes sr-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c) 25%, transparent); } }
+dialog.sr-page, dialog.sr-page::backdrop { background: var(--bg); }
+dialog.sr-page { padding: 0; color: var(--fg); }
+dialog.sr-page[open] { animation: sr-in .25s ease; }
+@keyframes sr-in { from { opacity: 0; } }
+.sr-wrap { --cc: var(--accent); height: 100%; display: flex; flex-direction: column; }
+.sr-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--cc); color: #fff; transition: background .4s; }
+.sr-head b { flex: 1; font: 700 21px var(--font-display); }
+.sr-pos { font-size: 14px; opacity: .9; }
+.sr-back { display: inline-flex; align-items: center; gap: 4px; background: rgba(255,255,255,.18); color: #fff; border: 0; border-radius: 12px; padding: 0 12px; min-height: 40px; font: 17px var(--font-display); cursor: pointer; }
+.sr-back svg { width: 18px; height: 18px; stroke: currentColor; }
+.sr-track { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.sr-track::-webkit-scrollbar { display: none; }
+.sr-slide { flex: 0 0 100%; scroll-snap-align: center; overflow-y: auto; will-change: transform, opacity; padding-bottom: 20px; }
+.sr-hero { position: relative; overflow: hidden; background: linear-gradient(160deg, var(--c), color-mix(in srgb, var(--c) 70%, #000)); color: #fff; padding: 16px 18px 44px; }
+.sr-hero .sr-wm { position: absolute; left: -18px; top: -10px; width: 150px; height: 150px; opacity: .16; }
+.sr-hero h3 { margin: 0; font: 700 28px var(--font-display); display: flex; align-items: center; gap: 8px; color: #fff; }
+.sr-hero h3 svg { width: 30px; height: 30px; }
+.sr-hero small { opacity: .9; font-size: 14px; }
+.sr-body { margin: -30px auto 0; padding: 0 14px; position: relative; max-width: 720px; }
+.sr-lesson, .sr-side { background: var(--card); border-radius: 18px; box-shadow: 0 6px 20px rgba(0,0,0,.1); padding: 14px; }
+.sr-lesson { margin-bottom: 12px; padding-bottom: 6px; }
+.sr-big { background: color-mix(in srgb, var(--c) 9%, var(--card)); border-radius: 14px; padding: 10px 12px; font-size: 17px; margin-bottom: 10px; }
+.sr-big b, .sr-mem > b { display: block; font: 700 18px var(--font-display); color: var(--c); }
+.sr-ls { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sr-lh { display: flex; align-items: center; gap: 8px; }
+.sr-lh b { font: 700 20px var(--font-display); color: var(--c); }
+.sr-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #fff; font: 700 15px/28px var(--font-body); text-align: center; }
+.sr-ls p { margin: 4px 0 0; font-size: 17.5px; line-height: 1.75; }
+.sr-link { margin-top: 8px; background: #fdf6e7; border-inline-start: 3px solid #d97706; border-radius: 10px; padding: 6px 10px; font-size: 16px; color: #5b3d0a; }
+.sr-link b { font-family: var(--font-display); color: #b45309; }
+:root[data-theme="dark"] .sr-link { background: #2a2110; color: #f1d9a6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sr-link { background: #2a2110; color: #f1d9a6; } }
+.sr-mem { border: 2px solid var(--c); border-radius: 14px; padding: 10px 12px; margin: 10px 0; background: color-mix(in srgb, var(--c) 5%, var(--card)); }
+.sr-mi { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; font-size: 17.5px; font-weight: 700; line-height: 1.6; }
+.sr-mi .sr-n { width: 24px; height: 24px; font-size: 13px; line-height: 24px; margin-top: 3px; }
+.sr-qhead { font: 700 20px var(--font-display); color: var(--c); text-align: center; padding: 10px 0 6px; border-top: 2px dashed color-mix(in srgb, var(--c) 30%, var(--line)); margin-top: 4px; }
+.sr-flip { perspective: 1200px; }
+.sr-inner { display: grid; transition: transform .7s cubic-bezier(.3,.8,.3,1); transform-style: preserve-3d; }
+.sr-side { grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.sr-b { transform: rotateY(180deg); }
+.sr-flip.on .sr-inner { transform: rotateY(180deg); }
+.sr-flip.on .sr-f, .sr-flip:not(.on) .sr-b { visibility: hidden; transition: visibility 0s .35s; }
+.sr-qt { font: 700 15px var(--font-display); color: var(--c); }
+.sr-q { font-size: 20px; line-height: 1.55; margin: 4px 0 6px; }
+.sr-opt { display: flex; gap: 10px; align-items: center; width: 100%; text-align: start; border: 1.5px solid var(--line); border-radius: 14px; padding: 9px 12px; margin-top: 8px; font: 17px var(--font-body); background: var(--card); color: var(--fg); cursor: pointer; min-height: 48px; animation: sr-opt .4s both; }
+.sr-opt:nth-of-type(2) { animation-delay: .06s; } .sr-opt:nth-of-type(3) { animation-delay: .12s; } .sr-opt:nth-of-type(4) { animation-delay: .18s; }
+@keyframes sr-opt { from { opacity: 0; transform: translateY(8px); } }
+.sr-opt b { flex: none; width: 28px; height: 28px; border-radius: 50%; background: color-mix(in srgb, var(--c) 14%, var(--card)); color: var(--c); font: 700 16px/28px var(--font-body); text-align: center; }
+.sr-opt.pick { border-color: var(--c); background: color-mix(in srgb, var(--c) 10%, var(--card)); }
+.sr-res { font: 700 20px var(--font-display); }
+.sr-res.ok { color: #15803d; } .sr-res.bad { color: #b91c1c; }
+.sr-my { font-size: 15px; color: var(--muted); margin: 2px 0 8px; }
+.sr-right { border-radius: 12px; padding: 8px 12px; background: color-mix(in srgb, #16a34a 12%, var(--card)); border: 1px solid color-mix(in srgb, #16a34a 35%, var(--line)); margin-top: 6px; }
+.sr-why { margin-top: 8px; font-size: 16px; }
+.sr-right b, .sr-why b { font-family: var(--font-display); color: var(--c); }
+.sr-again { margin-top: 10px; background: none; border: 0; color: var(--c); font: 16px var(--font-display); cursor: pointer; min-height: 40px; }
+.sr-foot { padding: 8px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--card); }
+.sr-dots { display: flex; justify-content: center; gap: 6px; }
+.sr-dots i { width: 8px; height: 8px; border-radius: 5px; background: var(--line); transition: all .3s; }
+.sr-dots i.on { background: var(--c); width: 24px; }
+.sr-nav { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.sr-nav button { background: color-mix(in srgb, var(--cc) 12%, var(--card)); color: var(--cc); border: 0; border-radius: 12px; padding: 8px 16px; font: 16px var(--font-display); min-height: 44px; cursor: pointer; }
+.sr-nav button:disabled { opacity: .35; }
+@media (prefers-reduced-motion: reduce) { .sr-inner, .sr-opt, .sr-circ.next .sr-ring, dialog.sr-page[open] { transition: none; animation: none; } }
