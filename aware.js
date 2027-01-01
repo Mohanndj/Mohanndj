@@ -131,7 +131,8 @@ function awareStats(P) {
   // the week's reviews in «خطِّط» (plan.js, v97): a week counts in the period it ends in or overlaps
   const wkReviews = S.weeks.filter((w) => w.review && w.id >= addDays(start, -6) && w.id <= last).sort((a, b) => a.id.localeCompare(b.id));
   // a project's recurring task is a task (v143): its days asked in the period and those done
-  const pTasks = S.tasks.filter((t) => khProjTask(t)).map((t) => ({ t, ...goalRun(t, P) })).filter((g) => g.total);
+  // (a book's day task counts in «الكتب» as its reading sessions, not here)
+  const pTasks = S.tasks.filter((t) => khProjTask(t) && !bookOfPlanTask(t)).map((t) => ({ t, ...goalRun(t, P) })).filter((g) => g.total);
   const pT = sum(pTasks, (g) => g.total), pH = oneDec(sum(pTasks, (g) => g.hit));
   const tState = (t) => (t.done ? `✓ أنجزتها${t.doneAt ? ` ${dS(dayOfTs(t.doneAt))}` : ''}` : t.due < t0 ? '✗ لم تُنجز' : t.due === t0 ? 'موعدها اليوم' : 'لم يحن موعدها');
   add('tasks', { title: 'المهام', icon: '✅' }, 'tasks', pctOf(doneDue.length + pH, due.length + pT), [
@@ -154,7 +155,7 @@ function awareStats(P) {
 
   // 🎯 الأهداف المتكررة (غير العادات وأهداف القراءة) والأهداف لمرة واحدة
   // (a science's task is counted in «الدراسة», by its lessons and reviews, v137)
-  const goals = S.tasks.filter((t) => isRepeat(t) && !isHabit(t) && !t.bookId && !t.sciId && !khProjTask(t)).map((t) => ({ t, ...goalRun(t, P) })).filter((g) => g.total);
+  const goals = S.tasks.filter((t) => isRepeat(t) && !isHabit(t) && !t.bookId && !t.sciId && !khProjTask(t) && !bookOfPlanTask(t)).map((t) => ({ t, ...goalRun(t, P) })).filter((g) => g.total);
   const gT = sum(goals, (g) => g.total), gH = oneDec(sum(goals, (g) => g.hit));
   const onceAll = S.tasks.filter((t) => isGoal(t) && !isRepeat(t) && ((t.done && inP(dayOfTs(t.doneAt))) || inAll(t.due)));
   // (achieved after the period ended: not achieved in it, as for tasks)
@@ -326,6 +327,12 @@ function awareStats(P) {
   for (const g of S.tasks.filter((t) => t.bookId && isRepeat(t))) {
     const r = goalRun(g, P); const x = acc(g.bookId); x.s += r.total; x.h += r.hit; x.left += r.left;
     for (const d of all) if (occursOn(g, d)) { x.plan += g.target; if (d >= t0 && !g.completions[d]) x.planLeft += g.target; }
+  }
+  // a book's day tasks in «خطِّط» (its reading project or its year goal): each day done is a session, its pages the book's pages each time
+  for (const g of S.tasks.filter((t) => isRepeat(t) && !t.bookId && !t.sciId)) {
+    const b = bookOfPlanTask(g); if (!b) continue;
+    const r = goalRun(g, P); const x = acc(b.id); x.s += r.total; x.h += r.hit; x.left += r.left;
+    for (const d of all) if (occursOn(g, d)) { x.plan += b.rpages || 0; if (d >= t0 && !g.completions[d]) x.planLeft += b.rpages || 0; }
   }
   for (const t of S.tasks.filter((x) => x.bookId && !isRepeat(x) && x.projectId)) {
     const b = getBook(t.bookId); if (!b) continue;

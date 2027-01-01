@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 351;
+const APP_VERSION = 352;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1017,7 +1017,9 @@ function completionEvents() {
     const cat = t.category || 'بلا تصنيف';
     // kind: what the report counts it as (a habit day, a reading session, a goal day, a task)
     // (a project's recurring task is a task done that day, v143)
-    if (isRepeat(t)) for (const d of Object.keys(t.completions)) ev.push(khProjTask(t) ? { d, cat, type: 'task', kind: 'task', projectId: t.projectId } : { d, cat, type: 'goal', kind: isHabit(t) ? 'habit' : t.bookId ? 'read' : t.sciId ? 'study' : 'goal' });
+    // (a book's day task in «خطِّط», its reading project's or its year goal's, is a reading session of its book)
+    const rd = isRepeat(t) && !t.bookId && bookOfPlanTask(t);
+    if (isRepeat(t)) for (const d of Object.keys(t.completions)) ev.push(khProjTask(t) ? { d, cat, type: 'task', kind: rd ? 'read' : 'task', projectId: t.projectId } : { d, cat, type: 'goal', kind: isHabit(t) ? 'habit' : t.bookId || rd ? 'read' : t.sciId ? 'study' : 'goal' });
     // (a book task with reading sessions: the sessions are its events, its finishing is not one more)
     else if (t.done && t.doneAt && !(t.bookId && Object.keys(t.completions || {}).length)) ev.push({ d: iso(new Date(t.doneAt)), cat, type: isGoal(t) ? 'goal' : 'task', kind: t.bookId ? 'book' : isGoal(t) ? 'goal' : 'task', projectId: t.projectId });
     // a reading project's book task: each day's reading session is a task done that day
