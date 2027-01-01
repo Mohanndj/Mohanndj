@@ -939,7 +939,7 @@ function khSetSci(yg, sel) {
 function khBookField(w) {
   if (w.sciSel || w.hzSel) return '';
   const yg = kgOf(w.yearId), line = yg ? khLineOf(yg) : [];
-  const bs = S.books.filter((b) => b.id === w.bookSel || (['reading', 'want'].includes(b.status) && (!bookGoal(b) || line.includes(bookGoal(b)))));
+  const bs = S.books.filter((b) => b.id === w.bookSel || (['reading', 'want'].includes(b.status) && !bookMG(b) && (!bookGoal(b) || line.includes(bookGoal(b)))));
   if (!bs.length) return '';
   return `<label class="field"><span>الكتاب</span><select id="khwBook">
     <option value=""${!w.bookSel ? ' selected' : ''}>ليس كتاباً</option>
@@ -1200,15 +1200,19 @@ function khChainHTML(yg, y) {
   const monthNode = (m) => {
     const ws = kgKids(m, 'week'), mx = mgYear(m, y);
     return `<div class="kh-node lv-month"><button type="button" class="kh-nh" data-action="kh-edit-mg" data-v="${m.id}"><small>${esc(khMonthsText(m))}${khStat(m)}</small><b>${esc(m.text)}</b>${khGMM(m)}</button>
+      ${m.bk && getBook(m.bk) ? `<small class="kh-serve">الكتاب الجاري: «${esc(getBook(m.bk).title)}»</small>` : ''}
       ${mx.target ? `<small class="kh-serve">${mx.done ? `تحقّق في ${khN(mx.done)}` : KH_ZERO.month} من ${KH_UNIT.month(mx.target)}</small>` : ''}
       ${ws.map(weekNode).join('')}
       ${!ws.length && live && mgAhead(m) ? khCont('week', 'أكمل: ثم أسابيعك', ` data-step="2" data-month="${m.id}"`) : ''}</div>`;
   };
   const ms = kgKids(yg, 'month'), x = ygShare(yg, y), v = kgOf(yg.parent), nx = khNextOf(yg);
+  // (v337) a reading project's finished books fold away under it, the owner: «يدخل داخل صفحة مطوية… إذا ضغطت أعرف الكتب التي قرأت»
+  const msDone = ms.filter((m) => m.bk && m.status === 'done'), msLive = ms.filter((m) => !msDone.includes(m));
   return `<div class="kh-node lv-year"><button type="button" class="kh-nh" data-action="kh-edit-goal" data-v="${yg.id}"><small>هدف السنة${khStat(yg)}</small><b>${esc(yg.text)}</b>${khGMM(yg)}</button>
     ${v ? `<small class="kh-serve">يخدم رؤيتك: ${esc(v.text)}</small>` : ''}
     ${khProg(x, 'month')}${x.target && x.done >= x.target ? khDoneBadge('تحقّق في أشهره كلها') : ''}
-    ${ms.map(monthNode).join('')}
+    ${msLive.map(monthNode).join('')}
+    ${msDone.length ? `<details class="kh-bkdone"><summary>كتب أتممتها في هذا المشروع (${khN(msDone.length)})</summary>${msDone.map((m) => { const b = getBook(m.bk); return `<button type="button" class="kh-bkd" data-action="kh-edit-mg" data-v="${m.id}">✓ «${esc(b ? b.title : m.text)}»${m.closedAt ? ` <small>أتممته ${esc(fmtDate(m.closedAt, { day: 'numeric', month: 'long' }))}</small>` : ''}</button>`; }).join('')}</details>` : ''}
     ${yg.status === 'open' && live ? khCont('month', ms.length ? 'اربطه بأشهر أخرى' : 'أكمل: ثم أشهرك', ` data-step="1" data-year="${yg.id}"`) : ''}
     ${nx ? `<button type="button" class="kh-cont lv-year" data-action="kh-goyear" data-v="${nx.id}"><span>سنته التالية: ${esc(khKeyLabel(nx.period))}</span></button>` : /^[gh]\d{4}$/.test(yg.period) ? `<button type="button" class="kh-cont lv-year" data-action="kh-extend" data-v="${yg.id}">${icon('plus')}<span>امدده إلى السنة التالية (${esc(khKeyLabel(yg.period[0] + (Number(yg.period.slice(1)) + 1)))})</span></button>` : ''}</div>`;
 }

@@ -3664,6 +3664,11 @@ dialog #backBub { z-index: 200; } /* (v294) inside the reader and the editor, ov
 .mm-fields .mm-lo input { border-color: #fcd34d; }
 .mm-fields .mm-hi input { border-color: #5eead4; }
 .kh-mmbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); }
+/* (v337) a reading project's finished books, folded under it */
+.kh-bkdone { margin-top: 8px; border: 1px dashed var(--line); border-radius: 10px; padding: 6px 10px; }
+.kh-bkdone > summary { cursor: pointer; color: var(--muted); font-size: .92rem; }
+.kh-bkd { display: block; width: 100%; text-align: start; background: none; border: 0; padding: 5px 0 0; color: var(--muted); font: inherit; font-size: .9rem; }
+.kh-bkd small { margin-inline-start: 6px; }
 .kh-mmbar i { display: block; }
 .kh-mmbar .h { background: #0f766e; } .kh-mmbar .l { background: #f59e0b; }
 .kh-mmnums span:first-child { background: #fef3c7; color: #92400e; border-radius: 10px; }

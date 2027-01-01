@@ -31,9 +31,14 @@ const scheduleLine = (b) => (b.rdays.length && b.rpages ? `${pagesWord(b.rpages)
 // makes no reading goal of its own for it, and its reading days are those tasks' days
 const bookGoal = (b) => { const g = b && kgOf(b.ygoal); return g && g.level === 'year' ? g : null; };
 const bookOfGoal = (yg) => (yg ? S.books.find((b) => bookGoal(b) && khLineOf(bookGoal(b)).includes(yg)) || null : null);
-const bookNeedLink = (b) => b.status === 'reading' && (!bookGoal(b) || !kgOf(bookGoal(b).parent));
+const bookNeedLink = (b) => b.status === 'reading' && !bookMG(b) && (!bookGoal(b) || !kgOf(bookGoal(b).parent));
 // the recurring tasks of its goal's days, as the owner wrote them in its line
-const bookPlanTasks = (b) => (bookGoal(b) ? khGoalTasks(bookGoal(b)).filter((x) => isRepeat(x) && !x.sciId && !x.bookId) : []);
+// (v337) a reading project, his idea («مشروع هو الهدف السنة… والكتب التي تقرأ تضاف إلى مشروعها… إذا أتمت… يدخل داخل صفحة
+// مطوية»): a year goal with books, each book a month goal under it (g.bk = the book, the open one first), its days' tasks
+// under its weeks; the book is then in «خطِّط» as a linked one is, and its month goal is achieved when it is finished
+const bookMG = (b) => (b ? S.kgoals.filter((g) => g.level === 'month' && g.bk === b.id && kgOf(g.parent)).sort((x, y) => (y.status === 'open') - (x.status === 'open'))[0] || null : null);
+const bookMGTasks = (mg) => { const ws = new Set(kgKids(mg, 'week').map((w) => w.id)); return S.tasks.filter((t) => ws.has(t.kgoal) && isRepeat(t) && !t.bookId && !t.sciId); };
+const bookPlanTasks = (b) => (bookGoal(b) ? khGoalTasks(bookGoal(b)).filter((x) => isRepeat(x) && !x.sciId && !x.bookId) : bookMG(b) ? bookMGTasks(bookMG(b)) : []);
 // «قراءة «الواسطية»», «اقرأ الواسطية», «الواسطية»: the same name, without its vowels, quotes, «ال» or a leading «اقرأ»
 const bookBare = (v) => String(v || '').replace(/[ً-ْـ«»"']/g, ' ').trim().replace(/^(اقرأ|اقرا|قراءة|قراءه)\s+(كتاب\s+)?/, '').split(/\s+/).filter(Boolean).map((w) => w.replace(/^ال/, '')).join(' ');
 // (v151) a reading project's book task goes by its book's reading days (set in its card in «خطِّط»), linked to a year goal
@@ -58,6 +63,15 @@ function syncBookGoal(b) {
     if (inReadingProject(b)) return; // (v151: its days are its task's, set in its card in «خطِّط»)
     if (bookChain(b) === 'wait') return; // (v325) its chain down to its days, made once, from the days it had (its steps open: its days stay)
     const days = [...new Set(bookPlanTasks(b).filter((t) => !t.repeat.per).flatMap((t) => t.repeat.days))].sort();
+    if (days.join() !== [...b.rdays].sort().join()) { b.rdays = days; readingChanged = true; }
+    return;
+  }
+  const mg = bookMG(b);
+  if (mg) { // (v337) a book of a reading project: as a linked one, its days its tasks' days
+    if (g) { endGoal(g); g.kgoal = ''; }
+    bookMGDone(b, mg);
+    if (inReadingProject(b)) return;
+    const days = [...new Set(bookMGTasks(mg).filter((t) => !t.repeat.per).flatMap((t) => t.repeat.days))].sort();
     if (days.join() !== [...b.rdays].sort().join()) { b.rdays = days; readingChanged = true; }
     return;
   }
@@ -116,6 +130,21 @@ function bookChain(b) {
     readingChanged = true;
   });
 }
+// (v337) a project's book finished: its month goal achieved (once: one he opened again by hand stays open) and its days end;
+// its finishing taken back the same day: open again
+function bookMGDone(b, mg) {
+  const ts = bookMGTasks(mg);
+  if (b.status === 'read' && mg.status === 'open' && !mg.bkAt) {
+    mg.status = 'done'; mg.closedAt = b.end || today(); mg.bkAt = today();
+    for (const t of ts) if (!t.repeat.until || t.repeat.until > today()) t.repeat.until = today();
+    readingChanged = true; return;
+  }
+  if (b.status === 'reading' && mg.status === 'done' && mg.bkAt === today()) {
+    mg.status = 'open'; mg.closedAt = ''; mg.bkAt = '';
+    for (const t of ts) t.repeat.until = khChainEnd(mg);
+    readingChanged = true;
+  }
+}
 function bookChainDone(b) {
   const yg = bookGoal(b);
   if (!yg || yg.bk !== b.id) return;
@@ -168,7 +197,7 @@ function planTick(t, d) {
 // a book's tasks for today: those of its year goal's days, and its own reading session if it is due today
 function bookPlanToday(b, d = today()) {
   const g = bookGoal(b);
-  const chain = g ? khGoalTasks(g).filter((t) => !t.bookId && planDueOn(t, d)) : [];
+  const chain = (g ? khGoalTasks(g) : bookMG(b) ? bookMGTasks(bookMG(b)) : []).filter((t) => !t.bookId && planDueOn(t, d));
   const own = S.tasks.filter((t) => t.bookId === b.id && planDueOn(t, d) && (isRepeat(t) ? !t.repeat.until || t.repeat.until >= d : !!t.projectId && bookSessions(b)));
   return [...chain, ...own];
 }
@@ -387,7 +416,7 @@ function afterHTML(b) {
     ${n ? `<div class="bk-bens">${afterSorted(b).map((e) => `<div class="bk-ben bk-after" role="button" tabindex="0" data-action="lib-after-open" data-v="${esc(e.id)}"><div class="after-band">${esc(afterHead(e))}</div>${rdPre().map(([q], i) => (e.pre[i] ? `<div class="ben-text after-pre"><b class="ben-lbl">${esc(q)}</b>${esc(e.pre[i])}</div>` : '')).join('')}${e.pts.length ? `<div class="ben-text after-pts"><b class="ben-lbl">أثناء القراءة</b><ul>${e.pts.map((x) => `<li>${esc(x.t)}${x.p !== '' ? ` <small>ص ${x.p}</small>` : ''}</li>`).join('')}</ul></div>` : ''}${RN_QS.map(([q], i) => (e.a[i] ? `<div class="${i ? 'ben-lesson' : 'ben-text'}"><b class="ben-lbl">${esc(q)}</b>${esc(e.a[i])}</div>` : '')).join('')}</div>`).join('')}</div>` : ''}`;
 }
 // (v193) the book a task of «خطِّط» belongs to: one of the tasks he wrote under a linked book's year goal
-const bookOfPlanTask = (t) => (t && !t.bookId && !t.sciId ? S.books.find((b) => bookGoal(b) && khGoalTasks(bookGoal(b)).some((x) => x.id === t.id)) || null : null);
+const bookOfPlanTask = (t) => (t && !t.bookId && !t.sciId ? S.books.find((b) => (bookGoal(b) ? khGoalTasks(bookGoal(b)) : bookMG(b) ? bookMGTasks(bookMG(b)) : []).some((x) => x.id === t.id)) || null : null);
 function askReadingNote(b, t, day) {
   setTimeout(() => {
     if (lsheet().open) return;
@@ -494,6 +523,8 @@ function bookPlanHTML(b) {
   const g = bookGoal(b);
   if (!getBook(b.id)) return ''; // (a new book: its steps open when it is saved)
   if (bookNeedLink(b)) return `<div class="kh-need"><b>ناقص: اربطه برؤية دوره</b><span>الكتاب هدف لسنتك في تسلسل الدور والرؤية، وأيام قراءته مهام أيامه في «خطِّط».</span><button type="button" class="primary" data-action="kh-book-link" data-v="${b.id}">أكمل: من الرؤية إلى الأيام</button></div>`;
+  const mg = !g && bookMG(b), pg = mg && kgOf(mg.parent);
+  if (pg) return `<div class="st-facts"><div class="st-fact"><small>مشروع القراءة</small><b>${esc(pg.text)}</b></div><div class="st-fact"><small>الدور</small><b>${esc(khRoleName(kgRoleId(pg)))}</b></div></div>`;
   if (!g) return '';
   return `<div class="st-facts">
       <div class="st-fact"><small>هدف السنة</small><b>${esc(g.text)}</b></div>
@@ -509,7 +540,7 @@ function bookGoalOptions(b) {
 // the book editor: topic and reading days (a book in «خطِّط»: its days are its tasks' there, shown here, v140, v141)
 function bookReadingFieldsHTML(b) {
   ldraft.rdays = [...b.rdays];
-  const planned = !!bookGoal(b) && !inReadingProject(b); // (in a reading project: its days its task's, v151)
+  const planned = (!!bookGoal(b) || !!bookMG(b)) && !inReadingProject(b); // (in a reading project: its days its task's, v151)
   const dayNames = [...new Set(bookPlanTasks(b).map(khDaysText))].join('، ');
   return `<label class="field"><span>الموضوع (اختياري)</span><input type="text" id="lTopic" value="${esc(b.topic)}" list="bookTopicList" autocomplete="off" placeholder="مثل: سيرة، فقه، إدارة"><datalist id="bookTopicList">${bookTopics().map((t) => `<option value="${esc(t)}">`).join('')}</datalist></label>
     ${bookPlanHTML(b)}
