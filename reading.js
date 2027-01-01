@@ -230,6 +230,19 @@ function bookMGDone(b, mg) {
     for (const t of ts) t.repeat.until = khChainEnd(mg);
     readingChanged = true;
   }
+  // (v346) its book not finished when its months are over: its month goal goes on into the months after them, in its
+  // year, as a book linked to a year goal does (v325), so its daily task does not stop while he is still reading it
+  const yg = kgOf(mg.parent);
+  if (b.status !== 'reading' || mg.status !== 'open' || !yg || !mg.months.length) return;
+  khIn(kgCal(yg), () => {
+    const now = khMoStart(today()), last = mg.months.map((r) => khMoStart(khMid(r))).sort().pop();
+    if (last >= now) return;
+    const add = khSpanMonths(khKeySpan(yg.period)).filter((m) => m > last && m <= now);
+    if (!add.length) return;
+    mg.months.push(...add.map(khMoRange));
+    khMemo.clear(); khSyncStart(mg);
+    readingChanged = true;
+  });
 }
 function bookChainDone(b) {
   const yg = bookGoal(b);

@@ -213,6 +213,110 @@ function khDivMM(s, n) {
   });
   return any ? out : '';
 }
+// (v346, the owner: «الإدخال يكون من السنة نفسها… إذا أضفت مثلاً ١٠٠ هو الذي يوزعها على الأسابيع آلياً»، and «نعم»
+// to its numbers rounded up) a year's limit divided, rounded UP so that what is under it adds up to it at least:
+// a time in minutes (to five, or to one under twenty for a task), a count in whole ones (a half under one); a number
+// with no known word after it («تتمة ٢٥٠») is kept as it is
+const KH_TIME = ['ساعة', 'دقيقة'];
+const khNounOf = (word) => { const bare = word && word.replace(/[\u064B-\u0652]/g, ''); if (bare === 'د') return KH_NOUNS[2]; return bare ? KH_NOUNS.find((x) => x.some((y) => y.replace(/[\u064B-\u0652]/g, '') === bare)) : null; };
+const khNumTo = (v, ar) => (ar ? String(v).replace(/\d/g, (x) => '٠١٢٣٤٥٦٧٨٩'[x]).replace('.', '٫') : String(v));
+function khTimeWord(m, ar) {
+  const h = Math.floor(m / 60), r = m % 60, hw = h === 1 ? 'ساعة' : h === 2 ? 'ساعتان' : h <= 10 ? `${khNumTo(h, ar)} ساعات` : `${khNumTo(h, ar)} ساعة`;
+  return [h ? hw : '', r ? `${khNumTo(r, ar)} د` : ''].filter(Boolean).join(' و');
+}
+// its amounts: {f: family, v: value, at, len, noun} for each number with a known word (and «ساعة»، «وجه» written
+// alone: one; «ساعتان»: two)
+function khAmounts(s) {
+  const out = [], str = String(s || ''), toEn = (x) => x.replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/٫/g, '.'), digits = /[0-9٠-٩]/.test(str);
+  str.replace(/(?:([0-9٠-٩]+(?:[.٫][0-9٠-٩]+)?)\s*)?(نصف\s+)?([\u0621-\u0652]+)/g, (all0, num, half, word, at0) => {
+    let all = all0, at = at0, noun = khNounOf(word);
+    if (!noun && !num && !half && /^و./.test(word) && (noun = khNounOf(word.slice(1)))) { word = word.slice(1); all = all.slice(1); at += 1; } // («ومنشوران»)
+    if (!noun) return all0;
+    const i = noun.findIndex((y) => y.replace(/[\u064B-\u0652]/g, '') === word.replace(/[\u064B-\u0652]/g, ''));
+    // (a word alone counts only in a limit with no number in it: «حفظ وجه»، «ساعة»; not «فكرة منشور» beside «٢٠ دقيقة»)
+    // («ساعة» always: «ساعة و٥ د»)
+    let v = num ? Number(toEn(num)) : digits && noun[0] !== 'ساعة' ? 0 : half ? 0.5 : i === 1 ? 2 : i === 0 ? 1 : 0;
+    if (!v) return all0;
+    let len = all.length;
+    const frac = /^\s+و(نصف|ربع)(?![\u0621-\u064A])/.exec(str.slice(at + len)); // «ساعة ونصف»، «ساعتان وربع»
+    if (frac) { v += frac[1] === 'نصف' ? 0.5 : 0.25; len += frac[0].length; }
+    if (noun[0] === 'ساعة') v *= 60;
+    out.push({ f: KH_TIME.includes(noun[0]) ? 'time' : noun[0], v, at, len, noun }); return all0;
+  });
+  return out;
+}
+const khNoBrackets = (s) => String(s || '').replace(/\s*\([^)]*\)/g, '').trim(); // (the year's own note: «(وجه كل أسبوع)»، «(تتمة ٢٥٠)»)
+function khAmountWord(f, v, noun, ar) {
+  if (f === 'time') return khTimeWord(v, ar);
+  const [one, two, few, many] = noun;
+  return v === 0.5 ? `نصف ${one}` : v === 1 ? one : v === 2 ? two : v <= 10 ? `${khNumTo(v, ar)} ${few}` : `${khNumTo(v, ar)} ${many}`;
+}
+function khDivUp(s, n, fine) {
+  let src = khNoBrackets(s); if (!src || !(n > 0)) return '';
+  if (!/[0-9٠-٩]/.test(src)) for (const [one, two] of KH_NOUNS) { if (src.startsWith(two)) { src = '2 ' + one + src.slice(two.length); break; } if (src.startsWith(one)) { src = '1 ' + src; break; } }
+  const toEn = (x) => x.replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/٫/g, '.');
+  let any = false;
+  const out = src.replace(/([0-9٠-٩]+(?:[.٫][0-9٠-٩]+)?)(\s*)([\u0621-\u0652]+)/g, (all, num, sp, word) => {
+    const noun = khNounOf(word); if (!noun) return all;
+    const ar = /[٠-٩]/.test(num), v = Number(toEn(num)) / n; any = true;
+    if (KH_TIME.includes(noun[0])) {
+      const mins = v * (noun[0] === 'ساعة' ? 60 : 1), step = fine && mins < 20 ? 1 : 5;
+      return khTimeWord(Math.max(step, Math.ceil(mins / step - 1e-9) * step), ar);
+    }
+    return khAmountWord(noun[0], v > 0.5 ? Math.ceil(v - 1e-9) : 0.5, noun, ar);
+  });
+  return any ? out : '';
+}
+// a limit under the year's, following it: '' when it counts other things (in his own words, as «٢٠ دقيقة للمقالة»
+// under «٣ مقالات») or the same amount; else his own words with only its amount changed (one amount of each thing),
+// or the year's words divided
+function khMMNew(cur, want, from) {
+  if (!want) return '';
+  if (!cur) return want;
+  const c = khNoBrackets(cur), fams = [...new Set(khAmounts(khNoBrackets(from)).map((x) => x.f))], a = khAmounts(c).filter((x) => fams.includes(x.f)), b = khAmounts(want);
+  if (!fams.length || fams.some((f) => !a.some((x) => x.f === f))) return '';
+  const sum = (xs, f) => xs.filter((x) => x.f === f).reduce((t, x) => t + x.v, 0);
+  if (fams.every((f) => Math.abs(sum(a, f) - sum(b, f)) < 1e-9)) return '';
+  if (a.length !== fams.length) return want;
+  const ar = !/[0-9]/.test(c);
+  let out = c;
+  for (const x of [...a].sort((p, q) => q.at - p.at)) out = out.slice(0, x.at) + khAmountWord(x.f, sum(b, x.f), x.noun, ar) + out.slice(x.at + x.len);
+  return out;
+}
+// the year's limits spread down its chain: its months (over the months left), its weeks (over the weeks left from this
+// one) and its tasks (over their times in a week)
+function khSpread(yg) {
+  if (!yg || yg.level !== 'year' || (!yg.min && !yg.max)) return false;
+  let changed = false;
+  khIn(kgCal(yg), () => {
+    const mgs = kgKids(yg, 'month').filter((g) => g.status === 'open'), wk0 = weekStartOf(today());
+    const moLeft = (mg) => mg.months.map((r) => khMoStart(khMid(r))).filter(khMoOpen);
+    const nMo = mgs.reduce((n, mg) => n + moLeft(mg).length, 0);
+    // (its weeks left: those from this one in which its tasks fall; with no tasks yet, the weeks of its months left)
+    const wgWeeksLeft = (w, mg) => {
+      const all = moLeft(mg).flatMap((m) => khWeeksOf(m).filter((k) => k >= wk0 && (!w.wk.length || w.wk.includes(khWkOrd(k)))));
+      const has = all.filter((k) => wgShare(w, k).target > 0);
+      return (has.length ? has : all).length;
+    };
+    const ws = mgs.flatMap((mg) => kgKids(mg, 'week').filter((w) => w.status === 'open').map((w) => [w, mg]));
+    const nWk = ws.length ? Math.max(...mgs.map((mg) => Math.max(0, ...ws.filter((x) => x[1] === mg).map(([w]) => (w.wkN ? Math.min(w.wkN * moLeft(mg).length, wgWeeksLeft(w, mg)) : wgWeeksLeft(w, mg)))))) : 0;
+    const set = (o, k, want, from) => { const v = khMMNew(o[k], want, from); if (v && v !== o[k]) { o[k] = v; changed = true; } };
+    for (const k of ['min', 'max']) {
+      const y = yg[k]; if (!y) continue;
+      if (nMo) for (const mg of mgs) set(mg, k, khDivUp(y, nMo), y);
+      if (!nWk) continue;
+      const wk = khDivUp(y, nWk);
+      for (const [w] of ws) {
+        set(w, k, wk, y);
+        const ts = S.tasks.filter((t) => t.kgoal === w.id && !t.bookId && !t.sciId && !t.done);
+        const times = ts.reduce((n, t) => n + (isRepeat(t) ? t.repeat.per || t.repeat.days.length : 1), 0);
+        if (times && khAmounts(w[k]).length) for (const t of ts) set(t, k, khDivUp(y, nWk * times, true), y);
+      }
+    }
+  });
+  if (changed) khMemo.clear();
+  return changed;
+}
 // the two fields of a step, with where they come from
 const khMMFields = (lv, lo, hi, from) => `<div class="mm-fields kh-mmf lv-${lv}"><label class="field mm-lo"><span>الحد الأدنى (اختياري)</span><input id="khw${lv}Min" value="${esc(lo)}" placeholder="مثلاً: ٣٢ ساعة"></label><label class="field mm-hi"><span>الحد الأعلى (اختياري)</span><input id="khw${lv}Max" value="${esc(hi)}" placeholder="مثلاً: ٦٤ ساعة"></label>${from ? `<p class="note-text">${from}</p>` : ''}</div>`;
 const kgKids = (g, lv) => S.kgoals.filter((x) => x.parent === g.id && x.level === lv);
@@ -1574,6 +1678,7 @@ function khWizCommit0() {
     if (!yg) { toast('هذا الهدف لم يعد موجوداً.'); return false; }
     if (khBookKeepNeed(w)) return false;
     if (yg.status !== w.status) yg.closedAt = w.status === 'open' ? '' : today();
+    const mm0 = `${yg.min}|${yg.max}`;
     Object.assign(yg, { roleId: w.roleId, text: w.yText.trim(), why: w.why.trim(), laws: { ...w.laws }, parent: w.vision || '', status: w.status, min: w.yMin.trim(), max: w.yMax.trim() });
     khMoveYear(yg, w.yk);
     khSetProj(yg, w.projSel, w.roleId);
@@ -1581,6 +1686,7 @@ function khWizCommit0() {
     khSetBook(yg, w.bookSel, w.bkKeep);
     khSetHz(yg, w.hzSel);
     khFollowCal(yg.period);
+    if (`${yg.min}|${yg.max}` !== mm0) khSpread(yg); // (v346) its limits spread down its months, weeks and tasks
     save();
     return true;
   }
@@ -1595,7 +1701,7 @@ function khWizCommit0() {
     }
     const v = { roleId: w.roleId, text: w.yText.trim(), why: w.why.trim(), laws: { ...w.laws }, parent: vid || '', period: w.yk, min: w.yMin.trim(), max: w.yMax.trim() };
     const yg = kgOf(w.yearId);
-    if (yg) { const { period, ...rest } = v; Object.assign(yg, rest); khMoveYear(yg, period); const mg = kgOf(w.monthId); if (mg) w.months = [...mg.months]; } else { const g = normalizeKGoal({ level: 'year', ...v }); S.kgoals.push(g); w.yearId = g.id; } // (a moved goal's months step shows them where they went)
+    if (yg) { const mm0 = `${yg.min}|${yg.max}`, { period, ...rest } = v; Object.assign(yg, rest); khMoveYear(yg, period); if (`${yg.min}|${yg.max}` !== mm0) khSpread(yg); const mg = kgOf(w.monthId); if (mg) w.months = [...mg.months]; } else { const g = normalizeKGoal({ level: 'year', ...v }); S.kgoals.push(g); w.yearId = g.id; } // (a moved goal's months step shows them where they went)
     // a project's own year goal (v126): the project takes its role
     khSetProj(kgOf(w.yearId), w.projSel, w.roleId);
     khSetSci(kgOf(w.yearId), w.sciSel); // (a science's year goal, v137)
@@ -1674,6 +1780,7 @@ function khWizCommit0() {
         : { kind: 'goal', title: c.text, repeat: rep, kgoal: wg.id, roleId: kgRoleId(wg), area: c.area, priority: c.imp ? 'high' : 'mid', ...when, alarms: khCardAl(c, when), ...mm }));
     }
     if (w.cards.some((c) => c.tm && (c.al || []).length)) ensureNotifPermission();
+    khSpread(kgYear(wg)); // (v346) the year's limits over its weeks left and its tasks' times in them: they add up to it
   }
   save();
   return true;
