@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 344;
+const APP_VERSION = 345;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -2075,7 +2075,8 @@ let ringLoop = null;
 function keepRinging() {
   if (ringLoop) return;
   const started = Date.now();
-  let lastNote = Date.now();
+  // (1 Jan 2027) out of sight, its notification at the next ring, not a minute later: something to remove it by
+  let lastNote = document.visibilityState === 'visible' ? 0 : Date.now(); // (ring() shows it now when out of sight)
   ringLoop = setInterval(() => {
     showAlarm(); // drops an alarm whose task was done or deleted meanwhile
     const cur = alarmQueue[0];

@@ -74,6 +74,8 @@ public class AlarmActivity extends Activity {
         @Override
         public void run() {
             if (!commenting && !Notifs.showing(AlarmActivity.this, tag)) {
+                // (1 Jan 2027) its notification gone by any way: its spoken words go with it
+                Voice.stopFor(tag);
                 finish();
                 return;
             }
@@ -252,7 +254,7 @@ public class AlarmActivity extends Activity {
             ap.topMargin = (int) dp(10);
             root.addView(again, ap);
             // his report «لم يظهر صوت بالبداية وظهر حين أعدت»: started here if the ring did not start them
-            if (!extra.optBoolean("silent") && Store.alarms(this).optBoolean("sound", true)) h.postDelayed(() -> { if (!isFinishing() && !commenting) Voice.ensure(this, tag); }, 700);
+            if (!extra.optBoolean("silent") && Store.alarms(this).optBoolean("sound", true)) h.postDelayed(() -> { if (!isFinishing() && !commenting && Notifs.showing(this, tag)) Voice.ensure(this, tag); }, 700);
         }
 
         if (plan != null) planMute(root);

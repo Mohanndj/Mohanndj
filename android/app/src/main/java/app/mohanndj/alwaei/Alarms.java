@@ -135,7 +135,12 @@ final class Alarms {
 
     /** Five minutes after an alarm rang unanswered: it goes quiet (and stays in the shade until answered). */
     static void quietLater(Context c, String key, int minutes) {
-        am(c).set(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + minutes * 60_000L, pi(c, QUIET, key));
+        // (1 Jan 2027, his report that an alarm's sound did not stop) exact: set() may come many minutes late, and the
+        // tone rang on past its minutes on the emulator
+        AlarmManager m = am(c);
+        long when = System.currentTimeMillis() + minutes * 60_000L;
+        if (Build.VERSION.SDK_INT < 31 || m.canScheduleExactAlarms()) m.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi(c, QUIET, key));
+        else m.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, pi(c, QUIET, key));
     }
 
     static void cancelQuiet(Context c, String key) {
