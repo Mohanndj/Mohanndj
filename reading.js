@@ -36,7 +36,7 @@ const bookNeedLink = (b) => b.status === 'reading' && !bookMG(b) && (!bookGoal(b
 // (v337) a reading project, his idea («مشروع هو الهدف السنة… والكتب التي تقرأ تضاف إلى مشروعها… إذا أتمت… يدخل داخل صفحة
 // مطوية»): a year goal with books, each book a month goal under it (g.bk = the book, the open one first), its days' tasks
 // under its weeks; the book is then in «خطِّط» as a linked one is, and its month goal is achieved when it is finished
-const bookMG = (b) => (b ? S.kgoals.filter((g) => g.level === 'month' && g.bk === b.id && kgOf(g.parent)).sort((x, y) => (y.status === 'open') - (x.status === 'open'))[0] || null : null);
+const bookMG = (b) => (b ? S.kgoals.filter((g) => g.level === 'month' && g.bk === b.id && kgOf(g.parent)).sort((x, y) => (y.status === 'open') - (x.status === 'open') || (String([...y.months].sort().pop() || '') > String([...x.months].sort().pop() || '') ? 1 : -1))[0] || null : null); // (v347: the open one, then its latest year's)
 const bookMGTasks = (mg) => { const ws = new Set(kgKids(mg, 'week').map((w) => w.id)); return S.tasks.filter((t) => ws.has(t.kgoal) && isRepeat(t) && !t.bookId && !t.sciId); };
 const bookPlanTasks = (b) => (bookGoal(b) ? khGoalTasks(bookGoal(b)).filter((x) => isRepeat(x) && !x.sciId && !x.bookId) : bookMG(b) ? bookMGTasks(bookMG(b)) : []);
 // «قراءة «الواسطية»», «اقرأ الواسطية», «الواسطية»: the same name, without its vowels, quotes, «ال» or a leading «اقرأ»
@@ -136,7 +136,10 @@ function bookChain(b) {
 // «متعلّم», under its vision) and its project of the same name (khSetProj); the book then gets, as Claude made them in v337, a
 // month goal «…» في شهري (this month to the month its pages left end in at its least a day, else two months, inside the year),
 // a week goal, and «اقرأ من «…»» every day with its least and most. Another project, or none: its month goal goes (kgDrop)
-const rprojList = () => S.kgoals.filter((g) => g.level === 'year' && g.status === 'open' && kgKids(g, 'month').some((m) => m.bk));
+// (v347) a reading project in all its years is one: listed by its first year (rprojRoot), its books put in the year they are read in (rprojNow)
+const rprojList = () => S.kgoals.filter((g) => g.level === 'year' && g.status === 'open' && rprojIs(g) && !rprojIs(kgOf(g.prev)));
+const rprojRoot = (g) => { let r = g; for (let i = 0, q; i < 30 && r && (q = kgOf(r.prev)) && q.level === 'year'; i++) r = q; return r; };
+const rprojNow = (g) => { const line = khLineOf(rprojRoot(g)); return line.find((y) => { const sp = khKeySpan(y.period); return sp && today() >= sp[0] && today() < sp[1]; }) || line[line.length - 1]; };
 function rprojRole() {
   const y = rprojList()[0];
   if (y && y.roleId) return y.roleId;
@@ -144,7 +147,7 @@ function rprojRole() {
   return r ? r.id : '';
 }
 function rprojFieldHTML(b) {
-  const mg = bookMG(b), cur = mg ? kgOf(mg.parent) : null, ts = mg ? bookMGTasks(mg) : [], t = ts.find((x) => x.min || x.max) || ts[0];
+  const mg = bookMG(b), cur = mg ? rprojRoot(kgOf(mg.parent)) : null, ts = mg ? bookMGTasks(mg) : [], t = ts.find((x) => x.min || x.max) || ts[0];
   const ys = rprojList(); if (cur && !ys.includes(cur)) ys.push(cur);
   return `<div class="brv-box rproj"><b>📚 مشروع القراءة</b>
     <label class="field"><span>المشروع</span><select id="lRProj"><option value="">ليس في مشروع قراءة</option>${ys.map((y) => `<option value="${y.id}"${cur && cur.id === y.id ? ' selected' : ''}>${esc(y.text)}</option>`).join('')}<option value="new">مشروع جديد…</option></select></label>
@@ -171,12 +174,39 @@ function rprojBookGone(id) {
 // a reading project deleted in «المشاريع»: its year goal goes from «خطِّط»
 function rprojProjGone(p) {
   const yg = p && kgOf(p.ygoal);
-  if (rprojIs(yg)) kgDrop(yg);
+  if (rprojIs(yg)) for (const y of khLineOf(rprojRoot(yg))) if (kgOf(y.id)) kgDrop(y); // (v347: and its other years)
 }
 // a reading project's year goal deleted in «خطِّط»: its project goes from «المشاريع» (its other tasks to «مهام عامة»)
 function rprojGoalGone(g) {
   if (!rprojIs(g)) return;
-  for (const p of S.projects.filter((x) => x.ygoal === g.id && !x.topic)) dropReadingProject(p);
+  const line = khLineOf(rprojRoot(g)), ids = new Set(line.map((y) => y.id)); // (v347: one project in all its years: they go together)
+  for (const p of S.projects.filter((x) => ids.has(x.ygoal) && !x.topic)) dropReadingProject(p);
+  for (const y of line) if (y.id !== g.id && kgOf(y.id)) kgDrop(y);
+}
+// (v347, the owner: «مشاريع القراءة مثل ما قلنا ممتدة… إلى أن أنا أحذفها»): a reading project has no last year. Once a year of it has
+// begun, its next year is made (as «امدده إلى السنة التالية», v126, empty: its books come into it as they are read in it), and so on until
+// he deletes it; and a book still being read when its year is over goes on in the next year as a month goal of it, its least and most with it
+function rprojRoll() {
+  let ch = false;
+  for (let more = true, i = 0; more && i < 10; i++) { // (the years gone by since it was last opened, each)
+    more = false;
+    for (const yg of S.kgoals.filter((g) => g.level === 'year' && g.status === 'open' && rprojIs(g) && !khNextOf(g))) {
+      const sp = khKeySpan(yg.period), mm = /^([gh])(\d{4})$/.exec(yg.period || '');
+      if (!sp || !mm || today() < sp[0]) continue;
+      const ny = normalizeKGoal({ ...yg, id: uid(), period: `${mm[1]}${Number(mm[2]) + 1}`, prev: yg.id, status: 'open', closedAt: '', ticks: {}, created: Date.now(), tpl: '', bk: '', bkAt: '', min: '', max: '' }); // (its least and most his to write for its year)
+      ny.rp = true; S.kgoals.push(ny); ch = more = true;
+    }
+  }
+  for (const b of S.books.filter((x) => x.status === 'reading')) {
+    const mg = bookMG(b), yg = mg && kgOf(mg.parent), sp = yg && khKeySpan(yg.period);
+    if (!mg || mg.status !== 'open' || !rprojIs(yg) || !sp || today() < sp[1]) continue;
+    const ny = rprojNow(yg);
+    if (!ny || ny === yg) continue;
+    const ts = bookMGTasks(mg), t = ts.find((x) => x.min || x.max) || ts[0];
+    if (rprojBookIn(b, ny, { min: t ? t.min : '', max: t ? t.max : '' })) ch = true;
+  }
+  if (ch) khMemo.clear();
+  return ch;
 }
 // (v340) once: what was left before this: a book's month goal whose book was deleted, and a reading project's
 // year goal left with nothing under it and no project
@@ -184,7 +214,7 @@ function rprojTidy() {
   if (S.settings.fix340) return false;
   S.settings.fix340 = true;
   for (const mg of S.kgoals.filter((g) => g.level === 'month' && g.bk && !getBook(g.bk))) rprojBookGone(mg.bk);
-  for (const yg of S.kgoals.filter((g) => g.level === 'year' && g.rp && !S.kgoals.some((x) => x.parent === g.id) && !S.projects.some((p) => p.ygoal === g.id))) kgDrop(yg);
+  for (const yg of S.kgoals.filter((g) => g.level === 'year' && g.rp && !rprojIs(kgOf(g.prev)) && !S.kgoals.some((x) => x.parent === g.id) && !S.projects.some((p) => p.ygoal === g.id))) kgDrop(yg);
   return true;
 }
 function rprojApply(b, r) {
@@ -192,8 +222,8 @@ function rprojApply(b, r) {
   const mg = bookMG(b), cur = mg ? kgOf(mg.parent) : null;
   let yg = r.sel === 'new' ? null : r.sel ? kgOf(r.sel) : null;
   if (r.sel === 'new') { const ex = rprojList().find((y) => y.text === r.name); if (ex) yg = ex; }
-  if (cur && yg && cur.id === yg.id) { for (const t of bookMGTasks(mg)) Object.assign(t, { min: r.min, max: r.max }); return; }
-  if (mg) kgDrop(mg);
+  if (cur && yg && rprojRoot(cur).id === rprojRoot(yg).id) { for (const t of bookMGTasks(mg)) Object.assign(t, { min: r.min, max: r.max }); return; }
+  for (const m of S.kgoals.filter((g) => g.level === 'month' && g.bk === b.id)) { const y = kgOf(m.parent); if (y) y.rp = true; kgDrop(m); } // (v347: in each year it was in)
   if (!r.sel || b.status !== 'reading') return;
   if (!yg) {
     const roleId = rprojRole(), life = khVisions(roleId)[0], yk = khYearOpts()[0][0];
@@ -201,6 +231,11 @@ function rprojApply(b, r) {
     yg.rp = true; S.kgoals.push(yg);
     const keep = typeof ldraft !== 'undefined' ? ldraft : null; ldraft = {}; khSetProj(yg, 'new', roleId); ldraft = keep;
   }
+  rprojBookIn(b, rprojNow(yg), r);
+}
+// a book into a reading project's year: its month goal, week goal and daily task (made as v337); false if its year has no month left
+function rprojBookIn(b, yg, r) {
+  let made = false;
   khIn(kgCal(yg), () => {
     const sp = khKeySpan(yg.period), now = khMoStart(today()), left = khSpanMonths(sp).filter((m) => khMoNext(m) > now);
     if (!left.length) return;
@@ -213,8 +248,10 @@ function rprojApply(b, r) {
     S.kgoals.push(m, w);
     khMemo.clear();
     S.tasks.push(normalize({ kind: 'goal', title: `اقرأ من «${b.title}»`, repeat: { days: [...DAY_ORDER], start: today(), until: khChainEnd(m) }, kgoal: w.id, roleId: yg.roleId, priority: 'mid', min: r.min, max: r.max, created: Date.now() }));
+    made = true;
   });
   readingChanged = true;
+  return made;
 }
 // (v337) a project's book finished: its month goal achieved (once: one he opened again by hand stays open) and its days end;
 // its finishing taken back the same day: open again
@@ -223,11 +260,13 @@ function bookMGDone(b, mg) {
   if (b.status === 'read' && mg.status === 'open' && !mg.bkAt) {
     mg.status = 'done'; mg.closedAt = b.end || today(); mg.bkAt = today();
     for (const t of ts) if (!t.repeat.until || t.repeat.until > today()) t.repeat.until = today();
+    for (const o of S.kgoals.filter((g) => g.level === 'month' && g.bk === b.id && g !== mg && g.status === 'open')) Object.assign(o, { status: 'done', closedAt: mg.closedAt, bkAt: today() }); // (v347: its month in a year before)
     readingChanged = true; return;
   }
   if (b.status === 'reading' && mg.status === 'done' && mg.bkAt === today()) {
     mg.status = 'open'; mg.closedAt = ''; mg.bkAt = '';
     for (const t of ts) t.repeat.until = khChainEnd(mg);
+    for (const o of S.kgoals.filter((g) => g.level === 'month' && g.bk === b.id && g !== mg && g.status === 'done' && g.bkAt === today())) Object.assign(o, { status: 'open', closedAt: '', bkAt: '' });
     readingChanged = true;
   }
   // (v346) its book not finished when its months are over: its month goal goes on into the months after them, in its

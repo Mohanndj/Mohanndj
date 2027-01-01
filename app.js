@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 346;
+const APP_VERSION = 347;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1172,6 +1172,7 @@ function render() {
   syncHifz(); // a memorising plan's days are its tasks' in «خطِّط» (hifz.js, v142)
   if (S.settings.readingGoal && !S.settings.readingGoalFrom) { S.settings.readingGoalFrom = khMoStart(today()); save(); } // (v343) a goal set before: its pace from this month
   if (rprojTidy()) save(); // (v340) once: a deleted book's month goal, and a reading project's goal left empty
+  if (rprojRoll()) save(); // (v347) a reading project goes on, year after year, until he deletes it
   khMemo.clear();
   const active = document.activeElement && view.contains(document.activeElement) ? document.activeElement.id : null;
   const caret = active && 'selectionStart' in document.activeElement ? document.activeElement.selectionStart : null;
@@ -1972,7 +1973,7 @@ $('projForm').addEventListener('submit', (e) => {
   const p = normalizeProject({ ...(existing || { created: Date.now() }), id: pdraft.id, name, color: pdraft.color, desc: $('pDesc').value.trim(), due: existing ? existing.due : '', roleId: $('pRole').value, area: $('pRole').value === KH_SAW ? $('pArea').value : '', ygoal: $('pYGoal').value });
   if (existing) Object.assign(existing, p); else S.projects.push(p);
   // (v340) renamed here, its year goal in «خطِّط» takes the name too (as the project follows its goal, khNameProj)
-  { const yg = existing && kgOf(p.ygoal); if (yg && yg.level === 'year' && yg.text.trim() !== name) yg.text = name; }
+  { const yg = existing && kgOf(p.ygoal); if (yg && yg.level === 'year' && yg.text.trim() !== name) { yg.text = name; khNameProj(yg); } }
   if (pdraft.onSaved) pdraft.onSaved(p);
   save();
   const isNew = pdraft.isNew;

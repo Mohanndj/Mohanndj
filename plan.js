@@ -487,8 +487,7 @@ function kgDrop(g) {
 function kgDropNote(g) {
   if (g.level === 'life') return kgKids(g, 'year').length ? 'حذف الرؤية لا يحذف أهداف السنة التي تخدمها: تبقى بلا ربط.' : '';
   const sub = kgSub(g), ng = sub.length - 1, nt = S.tasks.filter((t) => isRepeat(t) && sub.some((x) => x.id === t.kgoal)).length;
-  const rpj = g.level === 'year' && rprojIs(g) ? S.projects.filter((p) => p.ygoal === g.id && !p.topic) : [];
-  if (rpj.length) return `يُحذف معه ما تحته، ومشروعه «${rpj[0].name}» من «المشاريع».`;
+  if (g.level === 'year' && rprojIs(g)) { const line = khLineOf(rprojRoot(g)), pj = S.projects.find((p) => line.some((y) => y.id === p.ygoal) && !p.topic); if (pj || line.length > 1) return `يُحذف معه ما تحته${line.length > 1 ? '، وسنواته الأخرى' : ''}${pj ? `، ومشروعه «${pj.name}» من «المشاريع»` : ''}.`; }
   return ng || nt ? `يُحذف معه ما تحته: ${[ng ? plural(ng, 'هدف واحد', 'هدفان', 'أهداف', 'هدفاً') : '', nt ? plural(nt, 'مهمة واحدة', 'مهمتان', 'مهام', 'مهمة') : ''].filter(Boolean).join(' و')}.` : '';
 }
 // what was done in a period (as the report counts it: a task done, a day of a recurring goal, a reading session),
@@ -1104,7 +1103,12 @@ function khFollowCal(key) {
   if (typeof ui !== 'undefined') { ui.calH = hMonthStart(today()); ui.calMonth = today().slice(0, 7); }
 }
 // the project follows the name of the year goal it is linked to (v126, the owner's request)
-function khNameProj(yg) { if (yg) for (const p of S.projects) if (p.ygoal === yg.id && yg.text.trim()) p.name = yg.text.trim(); }
+function khNameProj(yg) {
+  if (!yg || !yg.text.trim()) return;
+  // (v347) a reading project's years are one project: its name in one is its name in all
+  const line = typeof rprojIs === 'function' && rprojIs(yg) ? khLineOf(rprojRoot(yg)) : [yg];
+  for (const y of line) { if (y !== yg) y.text = yg.text; for (const p of S.projects) if (p.ygoal === y.id) p.name = yg.text.trim(); }
+}
 // «امدده إلى السنة التالية» (v126, the owner's request): the same path, from the goal to its days, as a goal of the
 // year after it in its own calendar, on its own: its months a year on, its weeks, the tasks of its days anew. What is
 // changed in either year stays in it; the next year is edited by going to it
@@ -1213,6 +1217,7 @@ function khContOf(yg) {
   const gy = khYrOfKey(yg.period);
   if (yg.status !== 'open' || !gy || khYrNext(gy) <= today()) return '';
   const name = `«${esc(yg.text)}»`, ms = kgKids(yg, 'month');
+  if (!ms.length && rprojIs(yg)) return ''; // (v347: a reading project's year: its books come into it as they are read)
   if (!ms.length) return khCont('month', `أكمل ${name}: ثم أشهرك`, ` data-step="1" data-year="${yg.id}"`);
   const m = ms.find((x) => !kgKids(x, 'week').length && mgAhead(x));
   if (m) return khCont('week', `أكمل ${name}: ثم أسابيعك`, ` data-step="2" data-month="${m.id}"`);
@@ -1320,8 +1325,8 @@ function khChainHTML(yg, y) {
     ${khProg(x, 'month')}${x.target && x.done >= x.target ? khDoneBadge('تحقّق في أشهره كلها') : ''}
     ${msLive.map(monthNode).join('')}
     ${msDone.length ? `<details class="kh-bkdone"><summary>كتب أتممتها في هذا المشروع (${khN(msDone.length)})</summary>${msDone.map((m) => { const b = getBook(m.bk); return `<button type="button" class="kh-bkd" data-action="kh-edit-mg" data-v="${m.id}">✓ «${esc(b ? b.title : m.text)}»${m.closedAt ? ` <small>أتممته ${esc(fmtDate(m.closedAt, { day: 'numeric', month: 'long' }))}</small>` : ''}</button>`; }).join('')}</details>` : ''}
-    ${yg.status === 'open' && live ? khCont('month', ms.length ? 'اربطه بأشهر أخرى' : 'أكمل: ثم أشهرك', ` data-step="1" data-year="${yg.id}"`) : ''}
-    ${nx ? `<button type="button" class="kh-cont lv-year" data-action="kh-goyear" data-v="${nx.id}"><span>سنته التالية: ${esc(khKeyLabel(nx.period))}</span></button>` : /^[gh]\d{4}$/.test(yg.period) ? `<button type="button" class="kh-cont lv-year" data-action="kh-extend" data-v="${yg.id}">${icon('plus')}<span>امدده إلى السنة التالية (${esc(khKeyLabel(yg.period[0] + (Number(yg.period.slice(1)) + 1)))})</span></button>` : ''}</div>`;
+    ${!ms.length && rprojIs(yg) ? `<small class="kh-serve">مشروع قراءة ممتد: يدخله كل كتاب تقرؤه فيه في هذه السنة</small>` : yg.status === 'open' && live ? khCont('month', ms.length ? 'اربطه بأشهر أخرى' : 'أكمل: ثم أشهرك', ` data-step="1" data-year="${yg.id}"`) : ''}
+    ${nx ? `<button type="button" class="kh-cont lv-year" data-action="kh-goyear" data-v="${nx.id}"><span>سنته التالية: ${esc(khKeyLabel(nx.period))}</span></button>` : /^[gh]\d{4}$/.test(yg.period) && !rprojIs(yg) ? `<button type="button" class="kh-cont lv-year" data-action="kh-extend" data-v="${yg.id}">${icon('plus')}<span>امدده إلى السنة التالية (${esc(khKeyLabel(yg.period[0] + (Number(yg.period.slice(1)) + 1)))})</span></button>` : ''}</div>`;
 }
 function khYearHTML() {
   const now = khYrStart(today()), y = khUi.yr ? khYrStart(khUi.yr) : now, end = khYrNext(y);
