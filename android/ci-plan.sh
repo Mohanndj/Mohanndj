@@ -30,6 +30,8 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard > /dev/null 2>&1 || true
 adb shell pm grant app.mohanndj.alwaei android.permission.POST_NOTIFICATIONS
 adb shell appops set app.mohanndj.alwaei SYSTEM_ALERT_WINDOW allow
+adb shell settings put global animator_duration_scale 1
+adb shell settings put global window_animation_scale 1
 adb logcat -c
 attach() {
   adb shell am start -W -n app.mohanndj.alwaei/.MainActivity > /dev/null
@@ -46,7 +48,8 @@ attach() {
   return 1
 }
 WS=""
-for t in 1 2 3; do attach && break; adb forward --remove tcp:9223 > /dev/null 2>&1; sleep 5; done
+sleep 30
+for t in 1 2 3 4 5; do attach && break; adb forward --remove tcp:9223 > /dev/null 2>&1; sleep 10; done
 [ -n "$WS" ] || fail "the page's debugging is not open"
 page() { python3 android/ci-cdp.py "$WS" "$1"; }
 CODE=$(page "(() => { localStorage.setItem('mahami-claude', 'ciTestCode_1234567890'); WaiNative.claudeCode('ciTestCode_1234567890'); return WaiNative.claudeCodeNow(); })()")
@@ -78,9 +81,14 @@ look p1
 for n in 'ورد الختمة' 'مهمة العبادة' 'شرب الماء' 'اقرأ من الكتاب'; do grep -q "$n" p1.xml || fail "the first window lacks «$n»"; done
 # a finger held on K and on I: their minimums
 for n in 'ورد الختمة' 'مهمة العبادة'; do
-  P=$(center p1 "$n"); [ -n "$P" ] || fail "no row «$n»"
+  P=$(python3 -c "
+import re,sys
+x=open('p1.xml',encoding='utf-8').read()
+m=re.search(r'content-desc=\"أنجزت: '+re.escape(sys.argv[1])+r'\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
+print('' if not m else '%d %d' % (int(m.group(3))-30, (int(m.group(2))+int(m.group(4)))//2))" "$n")
+  [ -n "$P" ] || fail "no row «$n»"
   echo "hold on «$n» at $P"
-  adb shell input motionevent DOWN $P; sleep 1.5; adb shell input motionevent UP $P; sleep 2
+  adb shell input swipe $P $P 1500; sleep 2
 done
 look p1b
 [ "$(grep -o 'بلغت الحد الأدنى' p1b.xml | wc -l)" -ge 3 ] || fail "the minimums did not show half in the same window"
