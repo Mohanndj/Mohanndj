@@ -75,7 +75,10 @@ SEC=$(page "(() => { const at1 = Math.ceil((Date.now() + 50000) / 60000) * 60000
 echo "the first plan reminder rings in $SEC s"
 adb forward --remove tcp:9223 > /dev/null 2>&1
 adb shell input keyevent KEYCODE_HOME
-sleep $(( SEC + 6 ))
+# the page stops before the first ring too (his phone at 19:30: the app closed in the background), so no page takes the ticks
+sleep 3; adb shell am kill app.mohanndj.alwaei; sleep 2
+echo "app process before the first ring: [$(adb shell pidof app.mohanndj.alwaei | tr -d '\r')]"
+sleep $(( SEC + 1 ))
 top | grep -q 'AlarmActivity' || { look p1x; fail "the first window did not come up"; }
 look p1
 for n in 'ورد الختمة' 'مهمة العبادة' 'شرب الماء' 'اقرأ من الكتاب'; do grep -q "$n" p1.xml || fail "the first window lacks «$n»"; done
