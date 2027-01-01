@@ -65,17 +65,41 @@ run() { # $1 id, $2 what
   adb logcat -c
   sleep "$SEC"; sleep 3; aud "rang +3s (bell)"
 }
-# E: the process killed in the words (as some phones do when the app is removed from recents), then «Clear all»
-run ccE "process killed in the words"
-sleep 32; aud "+35s (words)"
-adb shell input keyevent KEYCODE_HOME; adb shell am kill $P; sleep 2; aud "after am kill (background)"
-adb shell su 0 kill -9 $(adb shell pidof $P | tr -d '\r') 2>/dev/null || adb shell run-as $P kill -9 $(adb shell pidof $P | tr -d '\r'); sleep 3; aud "after kill -9"
-clear_all; aud "after «Clear all»"
-sleep 15; aud "15 s later"
-adb logcat -d | grep -E 'WaiVoice|ActivityManager: (Killing|Force|Process)|MediaPlayer|NuPlayer' | tail -20
+# a task's alarm (his «ساعة مراجعة» rings at 10:00 with the tone chosen): ringing in about 45-100 s
+mkt() {
+  page "(() => { let at = Math.ceil((Date.now() + 45000) / 60000) * 60000; const t = new Date(at), tm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+    S.tasks.push(normalize({ id: '$1', kind: 'task', title: 'مهمة تجربة $1', due: iso(t), time: tm, alarms: [0] })); save(); render();
+    return Math.round((at - Date.now()) / 1000); })()"
+}
+nl() { adb shell dumpsys notification --noredact | tr -d '\r' | grep -E "NotificationRecord.*$P" | sed 's/^ *//' | cut -c1-160; }
+runt() {
+  attach || { echo "::error::page not reached"; return; }
+  SEC=$(mkt "$1"); note "$1: $2 (rings in $SEC s)"
+  adb shell input keyevent KEYCODE_HOME
+  adb logcat -c
+  sleep "$SEC"; sleep 4; aud "rang +4s"; nl
+}
+# G: a task's alarm: removed from recents, then «Clear all»
+runt ctG "task alarm: recents, then «Clear all»"
+recents_remove; aud "after removing the app from recents"; nl
+clear_all; aud "after «Clear all»"; nl
+sleep 20; aud "20 s later"; nl
+adb logcat -d | grep -E 'NotificationService|WaiApp|ActivityManager: (Killing|Process)' | tail -15
 adb shell am force-stop $P; sleep 3
-# F: the process killed in the bell's 30 s
-run ccF "process killed in the bell's 30 s"
-adb shell run-as $P kill -9 $(adb shell pidof $P | tr -d '\r'); sleep 3; aud "after kill -9"
-sleep 35; aud "35 s later (words due at 30)"
+# H: a task's alarm: only «Clear all»
+runt ctH "task alarm: only «Clear all»"
+clear_all; aud "after «Clear all»"; nl
+sleep 20; aud "20 s later"; nl
+adb shell am force-stop $P; sleep 3
+# I: a task's alarm: the process killed (as some phones do on removing from recents), then «Clear all»
+runt ctI "task alarm: process killed, then «Clear all»"
+adb shell run-as $P kill -9 $(adb shell pidof $P | tr -d '\r'); sleep 3; aud "after kill -9"; nl
+clear_all; aud "after «Clear all»"; nl
+sleep 20; aud "20 s later"; nl
+# J: a task's alarm left 6 minutes (its quiet repost), then «Clear all»
+runt ctJ "task alarm: left ringing past its 5 minutes"
+sleep 330; aud "after 5.5 min"; nl
+clear_all; aud "after «Clear all»"; nl
+sleep 20; aud "20 s later"; nl
+adb logcat -d | grep -E 'NotificationService' | tail -10
 echo "diag done"
