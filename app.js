@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 337;
+const APP_VERSION = 338;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -395,7 +395,8 @@ const goalEnded = (t) => isRepeat(t) ? !!(t.repeat.until && t.repeat.until < tod
 function repeatLabel(t) {
   const r = t.repeat;
   const days = r.per ? `${plural(r.per, 'مرة', 'مرتان', 'مرات', 'مرة')} في الأسبوع` : r.days.length === 7 ? 'يومياً' : DAY_ORDER.filter((d) => r.days.includes(d)).map((d) => DAY_SHORT[d]).join('، ');
-  return days + (r.until ? ` حتى ${fmtDate(r.until)}` : ' بلا نهاية');
+  // (v338) the end in Hijri when the calendar of «خطِّط» is Hijri (his ask: «أريد أن تعتمد في الأصل التواريخ الهجرية»)
+  return days + (r.until ? ` حتى ${S.settings.calType === 'hijri' ? fmtHijri(r.until, fmtHijri(r.until, { year: 'numeric' }) === fmtHijri(today(), { year: 'numeric' }) ? { day: 'numeric', month: 'long' } : undefined) : fmtDate(r.until)}` : ' بلا نهاية');
 }
 
 function goalStats(t) {
