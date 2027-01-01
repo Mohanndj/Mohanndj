@@ -11,7 +11,7 @@
 // S.settings.advRules. From «مؤلفاتي» the books' titles, word counts and last edit; since v343 the text of his articles and posts too.
 
 const ADV_MODEL = 'claude-opus-5-5';
-const advUi = { chat: '', draft: '', busy: '', err: '', list: false, works: null };
+const advUi = { chat: '', draft: '', busy: '', err: '', list: false, works: null, live: '' };
 const ADV_ACTS = ['days', 'time', 'date', 'title', 'prio', 'add', 'rem', 'shop', 'idea', 'done', 'del', 'book', 'bkst', 'proj', 'goal', 'ygoal', 'note', 'wtitle', 'set'];
 // (v335, his choice «أضف الكتب والمشاريع وأهداف خطِّط»: a reading book added or its state changed, a project added, a
 // goal of «خطِّط» renamed or closed or reopened, a new year goal under a vision, a note; never the text of «مؤلفاتي»)
@@ -222,7 +222,7 @@ function viewAdvisor() {
   const noKey = !AI.cfg().key ? `<p class="adv-err">مستشارك يعمل بـClaude Opus. أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».</p>` : '';
   const intro = (!c || !c.msgs.length) && !pend && !autoWait ? `<div class="adv-m adv-a"><p>أنا مستشارك. أقرأ أسبوعك كله: خططك ومهامك وقراءتك وكتابتك وفوائدك، فأبيّن ما أخفقت فيه وسببه، وأسألك إن احتجت، ثم أقترح حلولاً تعالج الجذور، وتعديلات في «خطِّط» لا يُطبَّق منها شيء إلا بضغطتك.</p>
       <div class="btn-row"><button type="button" class="primary sm" data-adv="start" data-v="${weekStartOf(today())}">راجع أسبوعي الآن</button>${advDueWeek() && advDueWeek() !== weekStartOf(today()) && !advReviewed(advDueWeek()) ? `<button type="button" class="ghost sm" data-adv="start" data-v="${advDueWeek()}">راجع الأسبوع الماضي</button>` : ''}</div></div>` : '';
-  const busy = advUi.busy && (!c || advUi.busy === c.id || advUi.busy === 'new') ? '<div class="adv-m adv-a adv-wait"><span class="spin"></span> يفكّر مستشارك… قد يأخذ دقيقة.</div>' : '';
+  const busy = advUi.busy && (!c || advUi.busy === c.id || advUi.busy === 'new') ? `<div class="adv-m adv-a adv-wait" id="advLive"><div><span class="spin"></span> <span class="adv-live-h">${advUi.live ? 'يكتب مستشارك…' : 'يفكّر مستشارك… قد يأخذ دقيقة.'}</span></div><p class="adv-live-t">${esc(advUi.live || '')}</p></div>` : '';
   const err = advUi.err ? `<p class="adv-err">${esc(advUi.err)}</p>` : '';
   return `${head}${noKey}<div class="adv-chat">${c ? `<span class="adv-day">${esc(advWeekName(c.week))}</span>` : ''}${intro}${c ? c.msgs.map((m) => advMsgHTML(c, m)).join('') : ''}${pend}${autoWait}${finWait}${busy}${err}</div>
     <form class="adv-in" data-adv-form autocomplete="off"><textarea id="advText" rows="1" dir="rtl" placeholder="اكتب أو أملِ…">${esc(advUi.draft)}</textarea><button type="submit" class="primary adv-send" aria-label="أرسل"${advUi.busy ? ' disabled' : ''}>➤</button></form>
@@ -402,12 +402,14 @@ const ADV_SCHEMA = {
   },
 };
 
-async function advAsk(c, review, fin) {
+// (v348) what he has in the app comes first and the same from one message to the next (the prompt cache keeps it an
+// hour, so a reply does not wait for all of it to be read again); today, the chat and what is asked now come after it
+async function advAsk(c, review, fin, onText) {
   const P = periodOf('week', c.week);
   const rules = String(S.settings.advRules || '').trim();
   const about = String(S.settings.advAbout || '').trim();
-  const prompt = [
-    `اليوم ${today()} (${AR_DN[parse(today()).getDay()]}). الأسبوع المعني: ${c.week} إلى ${addDays(c.week, 6)}.`,
+  const data = [
+    `الأسبوع المعني: ${c.week} إلى ${addDays(c.week, 6)}.`,
     rules ? `## تعليماته لك (يكتبها هو، أو Claude بطلبه): التزمها\n${rules}` : '',
     about ? `## ما يعرفه عنه Claude في مشروعه من خارج التطبيق (يكتبه Claude، وهو أصدق مما تستنتجه من البيانات)\n${about}` : '',
     `## تقرير الأسبوع من التطبيق\n${reportExport(P)}`,
@@ -419,21 +421,24 @@ async function advAsk(c, review, fin) {
     `## قوائمه (لـ shop)\n${S.lists.map((l) => `- ${l.name}`).join('\n') || 'لا قوائم'}`,
     `## أعماله في «مؤلفاتي» (الكتب بعناوينها وأرقامها وحدها، والمقالات والمنشورات بنصوصها)\n${await advWritingText()}`,
     `## ما اتُّفق عليه في الأسابيع السابقة\n${advPastText(c)}`,
+  ].filter(Boolean).join('\n\n');
+  const prompt = [
+    `اليوم ${today()} (${AR_DN[parse(today()).getDay()]}).`,
     c.msgs.length ? `## الحوار حتى الآن\n${advTranscript(c)}` : '',
     fin ? `## مسودتك لمراجعة هذا الأسبوع (كتبتها قبلُ، ${fin.shown ? 'وقرأها هو قبل مراجعة Claude' : 'ولم يرها هو بعد'})\n${advTranscript({ msgs: [fin.base] })}` : '',
     fin ? `## ملاحظات Claude عليها (راجعها في مشروعه مقابل بياناته وما يعرفه عنه، وأجاب عن أسئلتك له)\n${fin.notes.map((x) => `- ${x}`).join('\n')}` : '',
     fin ? 'المطلوب الآن: اكتب له النسخة الأخيرة من مراجعة هذا الأسبوع كاملة بمربعاتها، آخذاً بملاحظات Claude، فهو أعرف به منك بما خارج التطبيق؛ وإن رأيت ملاحظة تخالف البيانات مخالفة بيّنة فاتركها وقل ذلك. وفي changed اكتب ما تغيّر عن مسودتك بمراجعة Claude، كل تغيير جملة تامة، ولا تذكر فيه ما لم يتغير. ولا تقل في text إن Claude راجعها: التطبيق يكتب ذلك.'
     : review ? 'المطلوب الآن: مراجعة هذا الأسبوع: ما أنجز، وما أخفق فيه، والأسباب المرجّحة، وأسئلتك إن احتجت. وإن لم تحتج إلى سؤال فأعطه حلولك الشاملة وتعديلاتك الآن.' : 'المطلوب الآن: أجبه عن رسالته الأخيرة بما يخدم غايته، وإن كفتك أجوبته فأعطه حلولك الشاملة وتعديلاتك.',
   ].filter(Boolean).join('\n\n');
-  return AI.ask({ system: ADV_SYSTEM, prompt, schema: ADV_SCHEMA, effort: 'high', maxTokens: 12000, model: ADV_MODEL });
+  return AI.ask({ system: ADV_SYSTEM, cache: data, prompt, schema: ADV_SCHEMA, effort: 'high', maxTokens: 12000, model: ADV_MODEL, onText });
 }
 
 async function advRun(c, review) {
   if (!AI.cfg().key) { advUi.err = 'مستشارك يعمل بـClaude Opus. أضف مفتاح Claude من «الإعدادات ← الذكاء الاصطناعي».'; render(); return; }
-  advUi.busy = c.id; advUi.err = '';
+  advUi.busy = c.id; advUi.err = ''; advUi.live = '';
   if (ui.tab === 'advisor') render();
   try {
-    let r = await advAsk(c, review);
+    let r = await advAsk(c, review, null, advLiveOn);
     if (typeof r === 'string') { try { r = JSON.parse(r); } catch { r = { text: r }; } }
     r = r && typeof r === 'object' ? r : {};
     const live = advChat(c.id);
@@ -449,7 +454,37 @@ async function advRun(c, review) {
     live.updated = Date.now();
     save();
   } catch (e) { advUi.err = AI.friendly(e); }
-  finally { advUi.busy = ''; if (ui.tab === 'advisor') { render(); advScroll(); } else toast('أجابك مستشارك. افتحه من زر «مستشارك».'); }
+  finally { advUi.busy = ''; advUi.live = ''; if (ui.tab === 'advisor') { render(); advScroll(); } else toast('أجابك مستشارك. افتحه من زر «مستشارك».'); }
+}
+// (v348) his reply shows while it is written: the answer is JSON whose first field is «text», so what has come of it is read
+// as it streams (the boxes after it come with the finished reply)
+function advLiveText(raw) {
+  const m = /^\s*\{\s*"text"\s*:\s*"/.exec(raw || '');
+  if (!m) return '';
+  const E = { n: '\n', t: ' ', r: '', b: '', f: '' };
+  let out = '', i = m[0].length;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === '"') break;
+    if (ch !== '\\') { out += ch; i++; continue; }
+    const n = raw[i + 1];
+    if (n === undefined) break;
+    if (n === 'u') { const h = raw.slice(i + 2, i + 6); if (h.length < 4) break; out += String.fromCharCode(parseInt(h, 16) || 32); i += 6; continue; }
+    out += n in E ? E[n] : n; i += 2;
+  }
+  return out;
+}
+function advLiveOn(raw) {
+  const t = advLiveText(raw);
+  if (!t || t === advUi.live) return;
+  const first = !advUi.live;
+  advUi.live = t;
+  const el = document.getElementById('advLive');
+  if (!el) return;
+  const p = el.querySelector('.adv-live-t'), h = el.querySelector('.adv-live-h');
+  if (p) p.textContent = t;
+  if (h) h.textContent = 'يكتب مستشارك…';
+  if (first) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 function advScroll() { requestAnimationFrame(() => { const l = document.querySelector('.adv-chat > :last-child'); if (l) l.scrollIntoView({ block: 'start', behavior: 'smooth' }); }); }
 

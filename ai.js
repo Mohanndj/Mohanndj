@@ -101,22 +101,31 @@ const AI = (() => {
   }
 
   // one request; returns parsed JSON when a schema is given, else text
-  async function ask({ system, prompt, schema, effort = 'medium', maxTokens = 16000, model: only }) {
+  // (v348) cache: a long prefix of the prompt that stays the same between requests (sent first, marked for the
+  // prompt cache, so a second request within the hour reads it at a tenth of the price and far sooner);
+  // onText: streams the answer, called with the text written so far
+  async function ask({ system, prompt, schema, effort = 'medium', maxTokens = 16000, model: only, cache, onText }) {
     system = withRules(system);
     // (v330) «مستشارك» names its model (Claude Opus, his choice): Claude answers it even when Gemini answers the rest
-    if (gem() && !(only && cfg.key)) return askGemini({ system, prompt, schema, maxTokens });
+    if (gem() && !(only && cfg.key)) return askGemini({ system, prompt: cache ? `${cache}\n\n${prompt}` : prompt, schema, maxTokens });
     const c = await getClient();
     const model = only || cfg.model || AI_MODELS[0][0];
     const params = {
       model,
       max_tokens: maxTokens,
       system,
-      messages: [{ role: 'user', content: prompt }],
+      messages: [{ role: 'user', content: cache
+        ? [{ type: 'text', text: cache, cache_control: { type: 'ephemeral', ttl: '1h' } }, { type: 'text', text: prompt }]
+        : prompt }],
       output_config: { effort, ...(schema ? { format: { type: 'json_schema', schema } } : {}) },
     };
-    const res = FALLBACK_MODELS.has(model)
-      ? await c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
-      : await c.messages.create(params);
+    const fb = FALLBACK_MODELS.has(model) ? { ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : null;
+    let res;
+    if (onText) {
+      const st = fb ? c.beta.messages.stream(fb) : c.messages.stream(params);
+      st.on('text', (d, snap) => { try { onText(snap); } catch {} });
+      res = await st.finalMessage();
+    } else res = fb ? await c.beta.messages.create(fb) : await c.messages.create(params);
     if (res.stop_reason === 'refusal') throw Object.assign(new Error('refusal'), { code: 'refusal' });
     if (res.stop_reason === 'max_tokens') throw Object.assign(new Error('truncated'), { code: 'truncated' });
     const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
