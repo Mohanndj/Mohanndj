@@ -1360,11 +1360,16 @@ function rdStrokeLines(s) {
   const past = (ln) => (d > 0 ? ln.band[0] + ln.band[1] >= s.y1 : ln.band[0] <= s.y1);
   while (!past(list[list.length - 1]) && list.length < 80) {
     const [ly, lh] = list[list.length - 1].band;
+    // (v350) the lines found so far, back to where their size changes (the footnotes past their rule)
+    const hs = [];
+    for (let i = list.length - 1; i >= 0 && Math.abs(list[i].band[1] / lh - 1) < 0.25; i--) hs.push(list[i].band[1]);
+    hs.sort((a, b) => a - b);
+    const ph = hs[hs.length >> 1];
     let nb = null;
     for (let t = 0; t < 4 && !nb; t++) { // past a space between paragraphs too
       const fy = d > 0 ? ly + lh * (1.5 + t * 0.5) : ly - lh * (0.5 + t * 0.5);
       if (fy <= 0 || fy >= 1) break;
-      const c = rdBand(s.cv, fy, 0.8);
+      const c = rdBand(s.cv, fy, 0.8, 0.15, ph, ly + lh / 2);
       if (c && (d > 0 ? c[0] >= ly + lh * 0.6 : c[0] + c[1] <= ly + lh * 0.4)) nb = c;
     }
     // (v242, his words «أقصد إلخ»: a paragraph's last line of one short word, «إلخ.», is faint beside the full lines
@@ -1502,7 +1507,7 @@ function rdRuleRow(data, w, r, c0, c1, W) {
   }
   return best * 2 >= W * 0.2 && best >= n * 0.8;
 }
-function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
+function rdBand(cv, fy, fx = 0.5, fw = 0.15, ph = 0, py = -1) {
   const W = cv.width, H = cv.height;
   if (!W || !H) return null;
   const x0 = Math.floor(W * 0.04), x1 = Math.ceil(W * 0.96);
@@ -1513,9 +1518,9 @@ function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
   try { data = cv.getContext('2d', { willReadFrequently: true }).getImageData(x0, top, x1 - x0, bot - top).data; } catch { return null; }
   const w = x1 - x0, rows = bot - top;
   const l0 = Math.max(0, Math.round((fx - fw) * W) - x0), l1 = Math.min(w, Math.round((fx + fw) * W) - x0);
-  const ink = new Array(rows).fill(0), near = new Array(rows).fill(0);
+  const ink = new Array(rows).fill(0), near = new Array(rows).fill(0), rules = [];
   for (let r = 0; r < rows; r++) for (let q = 0; q < w; q += 2) {
-    if (q === 0 && rdRuleRow(data, w, r, 0, w, W)) break;
+    if (q === 0 && rdRuleRow(data, w, r, 0, w, W)) { rules.push(r); break; }
     const i = (r * w + q) * 4;
     if (data[i + 3] > 0 && data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 150) { ink[r]++; if (q >= l0 && q < l1) near[r]++; }
   }
@@ -1523,16 +1528,39 @@ function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
   const smooth = (a) => a.map((_, r) => { let t = 0, n = 0; for (let j = r - k; j <= r + k; j++) if (j >= 0 && j < rows) { t += a[j]; n++; } return t / n; });
   const all = smooth(ink);
   // one line apart: the distance at which the rows of ink repeat best
-  const mean = all.reduce((t, v) => t + v, 0) / rows;
-  const ac = [], L0 = Math.round(H * 0.012), L1 = Math.min(Math.round(H * 0.07), Math.floor(rows / 2));
+  // (v350) read on the finger's side of a drawn line (the rule above the footnotes) only: the footnotes' smaller
+  // lines repeat at their own distance and were taken with the text's
+  const at0 = yc - top;
+  let rA = 0, rB = rows;
+  for (const r of rules) { if (r < at0 - 2) rA = Math.max(rA, r + 1); else if (r > at0 + 2) rB = Math.min(rB, r); }
+  if (rB - rA < H * 0.1) { rA = 0; rB = rows; }
+  // lines found on the other side of such a line (py, where they are) are of another size: not taken
+  if (py >= 0) { const pr = py * H - top; if (rules.some((r) => (r - pr) * (r - at0) < 0)) ph = 0; }
+  const span = rB - rA, mean = all.slice(rA, rB).reduce((t, v) => t + v, 0) / span;
+  const ac = [], L0 = Math.round(H * 0.012), L1 = Math.min(Math.round(H * 0.07), Math.floor(span / 2));
   for (let L = L0; L <= L1; L++) {
     let t = 0;
-    for (let r = 0; r + L < rows; r++) t += (all[r] - mean) * (all[r + L] - mean);
-    ac.push(t / (rows - L));
+    for (let r = rA; r + L < rB; r++) t += (all[r] - mean) * (all[r + L] - mean);
+    ac.push(t / (span - L));
   }
   const best = Math.max(0, ...ac);
   let pitch = 0; // the first repeat nearly as strong as the strongest (two lines apart repeat too)
   for (let i = 0; i < ac.length && !pitch; i++) if (ac[i] >= best * 0.7 && (i === 0 || ac[i] >= ac[i - 1]) && (i === ac.length - 1 || ac[i] >= ac[i + 1])) pitch = L0 + i;
+  // (v350, his words «لكل سطر مستطيله»: with lines already found in the same stroke (ph, their height), a repeat about
+  // twice theirs is not taken. Footnotes in smaller type below the text repeat too, three of their lines about two of
+  // the text's, and that was the strongest; the stroke's last line was then one band three lines high.) Then the
+  // strongest repeat near theirs is taken, else their height itself. (A repeat shorter than theirs is kept: a line
+  // found too high before does not make the next ones so.)
+  if (ph > 0 && pitch > ph * H * 1.2) {
+    const P = ph * H;
+    let pk = -1;
+    for (let i = 0; i < ac.length; i++) {
+      const L = L0 + i;
+      if (L < P * 0.85 || L > P * 1.18 || ac[i] <= 0) continue;
+      if ((i === 0 || ac[i] >= ac[i - 1]) && (i === ac.length - 1 || ac[i] >= ac[i + 1]) && (pk < 0 || ac[i] > ac[pk])) pk = i;
+    }
+    pitch = pk >= 0 ? L0 + pk : Math.round(P);
+  }
   if (!pitch) pitch = Math.round(H * 0.03);
   // the lines: around the finger (there a short line is as dark as a full one), or across the page if no ink is near it
   let sm = smooth(near);
@@ -1560,6 +1588,16 @@ function rdBand(cv, fy, fx = 0.5, fw = 0.15) {
   const a = Math.max(0, pk - up), b = Math.min(rows, pk - up + pitch);
   const h = (b - a) / H;
   if (h < 0.006 || h > 0.08) return null;
+  // (v350) with no lines found before it (a stroke's first line), a band that holds two lines or more, each its own
+  // run of ink across the page with an empty row between them, is looked for again at their height
+  if (!ph) {
+    const seg = all.slice(a, b), t = Math.max(...seg) * 0.08, runs = [];
+    for (let r = 0, s0 = -1; r <= seg.length; r++) {
+      if (r < seg.length && seg[r] > t) { if (s0 < 0) s0 = r; } else if (s0 >= 0) { runs.push(r - s0); s0 = -1; }
+    }
+    const n = runs.filter((q) => q >= seg.length * 0.22).length;
+    if (n >= 2) { const nb = rdBand(cv, fy, fx, fw, h / n); if (nb) return nb; }
+  }
   return [(top + a) / H, h];
 }
 // where one line's text starts and ends: its body (the rows where most of its letters are) gives its words, and the
