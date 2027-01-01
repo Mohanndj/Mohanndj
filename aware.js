@@ -169,43 +169,45 @@ function awareStats(P) {
   const mgRun = S.kgoals.filter((g) => g.level === 'month').map((g) => kgRun(g, kMonths, mgDone, mgActive)).filter((x) => x.n);
   const lifeN = khLifeRec(start, addDays(end, 1)).length;
   add('goals', { title: 'الأهداف', icon: '🎯' }, 'plan', pctOf(gH, gT), [
-    gT && `أنجزت ${gH} من ${plural(gT, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')} لأهدافك المتكررة${pc(gH, gT)}${leftTxt(sum(goals, (g) => g.left))}`,
+    gT && `أنجزت ${gH || 'صفر'} من ${plural(gT, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')} لأهدافك المتكررة${pc(gH, gT)}${leftTxt(sum(goals, (g) => g.left))}`,
     onceAll.length && `الأهداف لمرة واحدة: تحقق ${onceDone.length} من ${onceAll.length}`,
-    wgRun.length && `أهداف أسابيعك: تحقّق ${sum(wgRun, (x) => x.d)} من ${sum(wgRun, (x) => x.n)}`,
-    mgRun.length && `أهداف أشهرك: تحقّق ${sum(mgRun, (x) => x.d)} من ${sum(mgRun, (x) => x.n)}`,
+    wgRun.length && `أهداف أسابيعك: ${sum(wgRun, (x) => x.d) ? `تحقّق ${sum(wgRun, (x) => x.d)} من ${sum(wgRun, (x) => x.n)}` : `لم يتحقق بعد أي منها (${sum(wgRun, (x) => x.n)})`}`,
+    mgRun.length && `أهداف أشهرك: ${sum(mgRun, (x) => x.d) ? `تحقّق ${sum(mgRun, (x) => x.d)} من ${sum(mgRun, (x) => x.n)}` : `لم يتحقق بعد أي منها (${sum(mgRun, (x) => x.n)})`}`,
     lifeN && `أضفت إلى سجل حياتي: ${lifeN}`,
   ], [
-    ...goals.map((g) => `«${g.t.title}»: ${g.hit} من ${g.total} مرات${pc(g.hit, g.total)}${leftTxt(g.left)}`),
+    ...goals.map((g) => `«${g.t.title}»: ${g.hit || 'صفر'} من ${plural(g.total, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')}${pc(g.hit, g.total)}${leftTxt(g.left)}`),
     ...onceAll.map((t) => `«${t.title}»${t.due ? ` (موعده ${dS(t.due)})` : ''}: ${onceState(t)}`),
-    ...wgRun.map((x) => `هدف الأسبوع «${x.g.text}»: تحقّق في ${x.d} من ${plural(x.n, 'أسبوع واحد', 'أسبوعين', 'أسابيع', 'أسبوعاً')}`),
-    ...mgRun.map((x) => `هدف الشهر «${x.g.text}»: تحقّق في ${x.d} من ${plural(x.n, 'شهر واحد', 'شهرين', 'أشهر', 'شهراً')}`),
+    ...wgRun.map((x) => `هدف الأسبوع «${x.g.text}»: ${x.d ? `تحقّق في ${x.d} من ${plural(x.n, 'أسبوع واحد', 'أسبوعين', 'أسابيع', 'أسبوعاً')}` : x.n === 1 ? 'لم يتحقق بعد' : `لم يتحقق بعد في أي أسبوع من ${plural(x.n, 'أسبوع واحد', 'أسبوعين', 'أسابيع', 'أسبوعاً')}`}`),
+    ...mgRun.map((x) => `هدف الشهر «${x.g.text}»: ${x.d ? `تحقّق في ${x.d} من ${plural(x.n, 'شهر واحد', 'شهرين', 'أشهر', 'شهراً')}` : x.n === 1 ? 'لم يتحقق بعد' : `لم يتحقق بعد في أي شهر من ${plural(x.n, 'شهر واحد', 'شهرين', 'أشهر', 'شهراً')}`}`),
   ]);
 
   // v334 (his ask: «حتى في الإحصائية يظهر الالتزام بالحد الأدنى»): the tasks with a minimum, every time asked in the
   // period up to its last day (today counts only once done, as everywhere here), the minimum kept and the maximum reached
+  // (v341, the same measure as the goals above, as he chose: every time asked in the whole period, and what is left of it
+  // while it lasts; the advisor's note: «المقامات تختلف للبند الواحد بين الأقسام… يلزم أن يوحَّد معيار الحساب»)
   const mmRows = S.tasks.filter((t) => hasMin(t) && !t.left).map((t) => {
-    let need = 0, lo = 0, hi = 0;
+    let need = 0, lo = 0, hi = 0, left = 0;
     if (isRepeat(t)) {
       for (const d of P.all) {
-        if (d > last || (d === t0 && !t.completions[d]) || (!reqOn(t, d) && !t.completions[d])) continue;
+        if (!reqOn(t, d) && !t.completions[d]) continue;
         need++;
-        if (t.completions[d]) { lo++; if (fullOn(t, d)) hi++; }
+        if (t.completions[d]) { lo++; if (fullOn(t, d)) hi++; } else if (d >= t0) left++;
       }
-    } else if (inP(t.due) && (t.due < t0 || doneBy(t))) { need = 1; lo = doneBy(t) ? 1 : 0; hi = lo && fullOn(t, t.due) ? 1 : 0; }
-    return { t, need, lo, hi };
+    } else if (t.due && P.all.includes(t.due)) { need = 1; lo = doneBy(t) ? 1 : 0; hi = lo && fullOn(t, t.due) ? 1 : 0; left = !lo && t.due >= t0 ? 1 : 0; }
+    return { t, need, lo, hi, left };
   }).filter((x) => x.need);
   const mmN = sum(mmRows, (x) => x.need), mmL = sum(mmRows, (x) => x.lo), mmH = sum(mmRows, (x) => x.hi);
   add('minmax', { title: 'الحد الأدنى والأعلى', icon: '🎚' }, 'plan', null, [
-    mmN && `التزمت بالحد الأدنى في ${mmL || 'صفر'} من ${plural(mmN, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')}${pc(mmL, mmN)}`,
+    mmN && `التزمت بالحد الأدنى في ${mmL || 'صفر'} من ${plural(mmN, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')}${pc(mmL, mmN)}${leftTxt(sum(mmRows, (x) => x.left))}`,
     mmN && `وبلغت الحد الأعلى في ${mmH || 'صفر'} منها${pc(mmH, mmN)}`,
-  ], mmRows.map((x) => `«${x.t.title}» (الأدنى: ${isCounted(x.t) ? minN(x.t) : x.t.min}${x.t.max ? ` | الأعلى: ${x.t.max}` : ''}): الأدنى ${x.lo || 'صفر'} من ${x.need} | الأعلى ${x.hi || 'صفر'}`));
+  ], mmRows.map((x) => `«${x.t.title}» (الأدنى: ${isCounted(x.t) ? minN(x.t) : x.t.min}${x.t.max ? ` | الأعلى: ${x.t.max}` : ''}): الأدنى ${x.lo || 'صفر'} من ${plural(x.need, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')} | الأعلى ${x.hi || 'صفر'}${leftTxt(x.left)}`));
 
   // 🌱 بناء العادات
   const habits = S.tasks.filter((t) => isHabit(t)).map((t) => ({ t, ...goalRun(t, P) })).filter((h) => h.total);
   const hT = sum(habits, (h) => h.total), hH = oneDec(sum(habits, (h) => h.hit));
   add('habits', { title: 'بناء العادات', icon: '🌱' }, 'habits', pctOf(hH, hT), [
-    hT && `أدّيت ${hH} من ${plural(hT, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')} لعاداتك${pc(hH, hT)}${leftTxt(sum(habits, (h) => h.left))}`,
-  ], habits.map((h) => `«${h.t.title}»: ${h.hit} من ${h.total} مرات${pc(h.hit, h.total)} | قوتها ${habitStats(h.t, last).strength}٪`));
+    hT && `أدّيت ${hH || 'صفر'} من ${plural(hT, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')} لعاداتك${pc(hH, hT)}${leftTxt(sum(habits, (h) => h.left))}`,
+  ], habits.map((h) => `«${h.t.title}»: ${h.hit || 'صفر'} من ${plural(h.total, 'مرة واحدة', 'مرتين', 'مرات', 'مرة')}${pc(h.hit, h.total)} | قوتها ${habitStats(h.t, last).strength}٪`));
 
   // 🚭 عادات أتركها: clean days over the days it was being left in the period
   const qScores = [], qDetail = [];
@@ -339,7 +341,7 @@ function awareStats(P) {
     }
   }
   const pw = (n) => (n ? plural(n, 'صفحة واحدة', 'صفحتين', 'صفحات', 'صفحة') : 'صفر');
-  let rS = 0, rH = 0, pages = 0, rReq = 0, rDone = 0, rLeftP = 0;
+  let rS = 0, rH = 0, pages = 0, rReq = 0, rDone = 0, rLeftP = 0, rPg = 0; // rPg: the pages read of the books that had pages planned
   const bookLines = [];
   for (const b of S.books) {
     const x = per.get(b.id) || { s: 0, h: 0, left: 0, plan: 0, planLeft: 0 };
@@ -351,7 +353,7 @@ function awareStats(P) {
     const pageThen = P.current ? b.page : ((b.log || []).filter((e) => e.d <= last).sort((a, c) => a.d.localeCompare(c.d)).pop() || {}).p || 0;
     const req = Math.min(x.plan, leftAtStart);
     const lp = Math.max(0, Math.min(x.planLeft, req - pg));
-    rS += x.s; rH += x.h; pages += pg; rReq += req; rDone += Math.min(pg, req); rLeftP += lp;
+    rS += x.s; rH += x.h; pages += pg; rReq += req; rDone += Math.min(pg, req); rLeftP += lp; if (req) rPg += pg;
     if (!x.s && !pg && !fin) continue;
     bookLines.push(`«${b.title}»: ${[
       req ? `قرأت ${pw(pg)} من ${pw(req)} مقررة${pc(Math.min(pg, req), req)}${leftTxt(lp ? pw(lp) : 0)}` : pg ? `قرأت ${pw(pg)}` : 'لم تسجّل صفحات',
@@ -367,7 +369,7 @@ function awareStats(P) {
   const recalls = sum(recallsBy, (x) => x.es.length);
   const pendingRecall = S.books.filter((b) => b.rv && b.status === 'read' && b.rvDue && b.rvDue <= end).length;
   add('books', pageLook('books', 'الكتب', '📚'), 'books', rReq ? pctOf(rDone, rReq) : null, [
-    rReq ? `قرأت ${pw(pages)} من ${pw(rReq)} مقررة في هذا ${P.word}${pc(rDone, rReq)}${leftTxt(rLeftP ? pw(rLeftP) : 0)}` : pages ? `قرأت ${pw(pages)}` : '',
+    rReq ? `قرأت ${pages > rPg ? `${pw(pages)}، منها ${pw(rPg)}` : pw(pages)} من ${pw(rReq)} مقررة في هذا ${P.word}${pc(rDone, rReq)}${leftTxt(rLeftP ? pw(rLeftP) : 0)}` : pages ? `قرأت ${pw(pages)}` : '',
     rS && `جلسات القراءة: ${rH} من ${rS}`,
     finished.length && `أنهيت ${plural(finished.length, 'كتاباً واحداً', 'كتابين', 'كتب', 'كتاباً')}`,
     bens.length && `سجّلت ${plural(bens.length, 'فائدة واحدة', 'فائدتين', 'فوائد', 'فائدة')}`,
@@ -393,7 +395,7 @@ function awareStats(P) {
     jDetail = [w.length && `كتبت: ${w.map(dS).join('، ')}`, miss.length && `لم تكتب: ${miss.map(dS).join('، ')}`];
   }
   add('journal', pageLook('journal', 'يومياتي وتأملاتي', '📔'), 'journal', jDays.length ? pctOf(jHit, jDays.length) : null, [
-    jDays.length && `كتبت في ${plural(jHit, 'يوم واحد', 'يومين', 'أيام', 'يوماً')} من ${jDays.length}${pc(jHit, jDays.length)}${leftTxt(jDays.filter((d) => d >= t0 && !written.has(d)).length)}`,
+    jDays.length && `${jHit ? `كتبت في ${plural(jHit, 'يوم واحد', 'يومين', 'أيام', 'يوماً')}` : 'لم تكتب في أي يوم'} من ${jDays.length}${pc(jHit, jDays.length)}${leftTxt(jDays.filter((d) => d >= t0 && !written.has(d)).length)}`,
     moods.length && `متوسط مزاجك: ${MOODS[Math.round(moods.reduce((a, b) => a + b, 0) / moods.length) - 1].join(' ')}`,
   ], jDetail);
 

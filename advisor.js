@@ -221,9 +221,10 @@ function advTaskLine(t, wk) {
   else when = t.due ? `لمرة: ${t.from ? `أي يوم من أسبوع ${t.from}` : t.due}` : 'بلا موعد';
   let wkDone = '';
   if (isRepeat(t)) {
-    let req = 0, dn = 0;
-    for (let d = wk; d <= end && d <= t0; d = addDays(d, 1)) { if (reqOn(t, d)) req++; if (t.completions[d]) dn++; }
-    if (req || dn) wkDone = ` | هذا الأسبوع: أُنجز ${dn} من ${req}`;
+    // (v341) the whole week asked, and what is left of it, as the report counts it (his choice: «الأسبوع كله مع بقي»)
+    let req = 0, dn = 0, left = 0;
+    for (let d = wk; d <= end; d = addDays(d, 1)) { if (reqOn(t, d) || t.completions[d]) req++; if (t.completions[d]) dn++; else if (reqOn(t, d) && d >= t0) left++; }
+    if (req || dn) wkDone = ` | هذا الأسبوع: أُنجز ${dn} من ${req}${left ? ` | بقي ${left}` : ''}`;
   } else if (t.done) wkDone = ` | أُنجزت ${t.doneAt ? iso(new Date(t.doneAt)) : ''}`;
   const g = t.kgoal && kgOf(t.kgoal), role = khRole(khRoleIdOf ? khRoleIdOf(t) : t.roleId);
   const tm = t.time ? ` | الساعة ${t.time}` : t.prayer ? ` | ${t.prayer.name}${t.prayer.offset ? ` ${t.prayer.offset > 0 ? '+' : ''}${t.prayer.offset} د` : ''}` : '';
@@ -243,7 +244,7 @@ function advTasksText(wk) {
 function advGoalsText() {
   const t0 = today();
   const ws = S.kgoals.filter((g) => g.level === 'week' && g.status === 'open' && kgYear(g));
-  return ws.slice(0, 60).map((g) => { const mg = kgOf(g.parent), yg = kgYear(g); const role = khRole(kgRoleId(g)); return `- [${g.id}] «${g.text}» | هدف السنة «${yg ? yg.text : ''}»${role ? ` | الدور: ${role.name}` : ''}${mg && khChainEnd(mg) && khChainEnd(mg) < t0 ? ' | انتهت أشهره' : ''}`; }).join('\n') || '(لا أهداف أسابيع)';
+  return ws.slice(0, 60).map((g) => { const mg = kgOf(g.parent), yg = kgYear(g); const role = khRole(kgRoleId(g)); return `- [${g.id}] «${g.text}» | هدف السنة «${yg ? yg.text : ''}»${yg && khKeyLabel(yg.period) ? ` (سنة ${khKeyLabel(yg.period)})` : ''}${role ? ` | الدور: ${role.name}` : ''}${mg && khChainEnd(mg) && khChainEnd(mg) < t0 ? ' | انتهت أشهره' : ''}`; }).join('\n') || '(لا أهداف أسابيع)';
 }
 async function advWritingText() {
   try {
@@ -565,7 +566,7 @@ function advMoreText() {
   const pj = S.projects.filter((p) => !p.doneAt).slice(0, 60).map((p) => { const g = kgOf(p.ygoal); return `- [${p.id}] «${p.name}»${g ? ` | هدف السنة «${g.text}»` : ' | ليس هدف سنة بعد'}`; });
   const lv = { life: 'رؤية', year: 'هدف سنة', month: 'هدف شهر', week: 'هدف أسبوع' };
   const gs = S.kgoals.filter((g) => g.level !== 'week' && (g.status === 'open' || (g.closedAt && g.closedAt >= addDays(today(), -30)))).slice(0, 80)
-    .map((g) => { const r = khRole(kgRoleId(g) || g.roleId); return `- [${g.id}] ${lv[g.level]} «${g.text}»${g.level === 'year' ? ` | ${khKeyLabel(g.period)}` : ''}${r ? ` | الدور: ${r.name}` : ''} | ${KH_GSTAT[g.status]}`; });
+    .map((g) => { const r = khRole(kgRoleId(g) || g.roleId); return `- [${g.id}] ${lv[g.level]} «${g.text}»${g.level === 'year' ? ` | ${khKeyLabel(g.period)}` : g.level === 'month' && kgYear(g) ? ` | سنة ${khKeyLabel(kgYear(g).period)}` : ''}${r ? ` | الدور: ${r.name}` : ''} | ${KH_GSTAT[g.status]}`; });
   const yrs = khYearChoices('').filter(([k]) => k[0] === khCt()).map(([k, l]) => `${k} (${l})`).join('، ');
   return `### كتب القراءة\n${bk.join('\n') || '(لا كتب)'}\n### المشاريع\n${pj.join('\n') || '(لا مشاريع)'}\n### أهداف «خطِّط» (الرؤى وأهداف السنة والشهر؛ وأهداف الأسابيع في القسم التالي)\n${gs.join('\n') || '(لا أهداف)'}\n### السنوات الممكنة لهدف سنة جديد (list)\n${yrs}`;
 }

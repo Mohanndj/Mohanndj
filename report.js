@@ -21,7 +21,9 @@ function periodStats(P) {
   const sess = S.sessions.filter((x) => inP(sessionDay(x)));
   const projects = S.projects.map((p) => {
     const st = projectStats(p.id);
-    return { name: p.name, color: p.color, progress: st.progress, total: st.total, doneIn: khProjTasks(p).filter((t) => t.done && inP(dayOfTs(t.doneAt))).length };
+    // (a recurring task of its goal's days counts each day done in the period, as «المهام المتكررة في مشاريعك» counts it)
+    const doneIn = khProjTasks(p).reduce((n, t) => n + (isRepeat(t) ? Object.keys(t.completions).filter(inP).length : t.done && inP(dayOfTs(t.doneAt)) ? 1 : 0), 0);
+    return { name: p.name, color: p.color, progress: st.progress, total: st.total, doneIn };
   }).filter((p) => (p.total || p.progress) && (p.doneIn || P.current));
   return {
     // the same things the areas below count: tasks (not books), goals (not habits or reading), habits, reading sessions
@@ -62,7 +64,7 @@ function viewReport() {
       ${tile(st.pages, 'صفحة قرأتها')}${tile(st.books, 'كتاب أنهيته')}${tile(st.focusMs ? fmtDur(st.focusMs) : '٠', 'وقت التركيز')}${tile(st.activeDays, `يوم أنجزت فيه شيئاً من ${P.days.length}`)}
     </div>
     ${awareReportHTML(P, prevStats)}
-    ${st.best && st.best[1] > 1 ? `<p class="note-text">أنشط أيامك: <b>${esc(fmtDate(st.best[0], { weekday: 'long', day: 'numeric', month: 'long' }))}</b> بـ ${st.best[1]} إنجازات.</p>` : ''}
+    ${st.best && st.best[1] > 1 ? `<p class="note-text">أنشط أيامك: <b>${esc(fmtDate(st.best[0], { weekday: 'long', day: 'numeric', month: 'long' }))}</b> بـ ${plural(st.best[1], 'إنجاز واحد', 'إنجازين', 'إنجازات', 'إنجازاً')}.</p>` : ''}
     ${st.projects.length ? `<section class="panel"><h2>المشاريع</h2><ul class="hbars">${st.projects.map((p) => hbar(`<span class="proj" style="--pc:${p.color}"><i></i>${esc(p.name)}</span>`, `${p.progress}%${p.doneIn ? ` | أنجزت ${plural(p.doneIn, 'مهمة واحدة', 'مهمتين', 'مهام', 'مهمة')}` : ''}`, p.progress, p.color)).join('')}</ul></section>` : ''}
     ${prevNote && prevNote.solutions.trim() ? `<section class="panel rep-prev"><h2>حلول اتفقت عليها في ${esc(prevP.title)}</h2><div class="ai-text">${esc(prevNote.solutions).replace(/\n/g, '<br>')}</div><p class="note-text">قارنها بدرجات هذا ${P.word}: هل نفعت؟</p></section>` : ''}
     <section class="panel rep-notes">
@@ -109,14 +111,27 @@ function reportBody(P, journal) {
   L.push(`الفترة: ${P.title} (${P.sub})${P.current ? '، وهي لم تنتهِ بعد: البيانات حتى اليوم' : ''}`);
   L.push(`من ${P.start} إلى ${P.last} (${plural(P.days.length, 'يوم واحد', 'يومان', 'أيام', 'يوماً')}${P.current ? ` من ${P.all.length}` : ''})`);
   L.push(`تقدّمك العام: ${S1.overall != null ? `${S1.overall}٪` : 'غير متاح'}${S0.overall != null ? ` (الفترة السابقة ${S0.overall}٪)` : ''}`);
-  L.push(`أرقام عامة: ${st.tasks} مهمة منجزة | ${st.goalDays} مرة التزام بهدف | ${st.habitDays} مرة أداء عادة | ${st.readings} جلسة قراءة | ${st.pages} صفحة | ${st.books} كتاب أُنهي | ${st.benefits} فائدة | ${st.steps} خطوة | تركيز ${Math.round(st.focusMs / 60000)} دقيقة | ${st.activeDays} يوماً نشطاً من ${P.days.length}`);
+  // (the words of each number as Arabic counts them: «٣ مهام»، «يومان»، and «صفر» for nothing)
+  const nw = (n, one, two, few, many) => (n ? plural(n, one, two, few, many) : 'صفر');
+  L.push(`أرقام عامة: ${[
+    `المهام المنجزة: ${nw(st.tasks, 'مهمة واحدة', 'مهمتان', 'مهام', 'مهمة')}`,
+    `الالتزام بالأهداف: ${nw(st.goalDays, 'مرة واحدة', 'مرتان', 'مرات', 'مرة')}`,
+    `أداء العادات: ${nw(st.habitDays, 'مرة واحدة', 'مرتان', 'مرات', 'مرة')}`,
+    `جلسات القراءة: ${nw(st.readings, 'جلسة واحدة', 'جلستان', 'جلسات', 'جلسة')}`,
+    `الصفحات: ${nw(st.pages, 'صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة')}`,
+    `الكتب التي أنهيتها: ${nw(st.books, 'كتاب واحد', 'كتابان', 'كتب', 'كتاباً')}`,
+    `الفوائد: ${nw(st.benefits, 'فائدة واحدة', 'فائدتان', 'فوائد', 'فائدة')}`,
+    `الخطوات: ${nw(st.steps, 'خطوة واحدة', 'خطوتان', 'خطوات', 'خطوة')}`,
+    `التركيز: ${nw(Math.round(st.focusMs / 60000), 'دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة')}`,
+    `الأيام النشطة: ${st.activeDays || 'صفر'} من ${P.days.length}`,
+  ].join(' | ')}`);
   for (const a of S1.aspects) {
     const before = (S0.aspects.find((x) => x.key === a.key) || {}).score;
     L.push(`### ${a.title}: ${a.score != null ? `${a.score}٪` : 'بلا نسبة'}${before != null ? ` (السابقة ${before}٪)` : ''}`);
     if (a.detail.length) { L.push('التفاصيل:'); for (const d of a.detail) L.push(`- ${d}`); }
     if (a.facts.length) { L.push('الإجمالي:'); for (const f of a.facts) L.push(`- ${f}`); }
   }
-  if (st.projects.length) { L.push('### المشاريع'); for (const p of st.projects) L.push(`- ${p.name}: ${p.progress}٪ مكتمل، أُنجز منه ${p.doneIn} في هذه الفترة`); }
+  if (st.projects.length) { L.push('### المشاريع'); for (const p of st.projects) L.push(`- ${p.name}: ${p.progress}٪ مكتمل، ${p.doneIn ? `أنجزت منه ${plural(p.doneIn, 'مهمة واحدة', 'مهمتين', 'مهام', 'مهمة')}` : 'لم تُنجز منه مهمة'} في هذه الفترة`); }
   const prioWeeks = S.weeks.filter((w) => w.id >= addDays(P.start, -6) && w.id <= P.last && w.focus.some(Boolean));
   if (prioWeeks.length) { L.push('### أولوياتي التي حددتها'); for (const w of prioWeeks) L.push(`- أسبوع ${w.id}: ${w.focus.filter(Boolean).join('، ')}`); }
   if (prevNote && (prevNote.summary.trim() || prevNote.solutions.trim())) {
@@ -138,7 +153,8 @@ function reportBody(P, journal) {
 function reportExport(P) {
   const prevNote = reportNote(periodOf(P.type, P.prev).id);
   const next = { week: 'الأسبوع القادم', month: 'الشهر القادم', year: 'العام القادم' }[P.type];
-  return [`# تقرير ${PERIOD_KIND[P.type]} من تطبيق «الوعي الشخصي»`, '', ...reportAsk(P.word, next, prevNote && prevNote.solutions.trim()), '', `## ${P.title}`, ...reportBody(P, repUi.journal)].join('\n');
+  // (in the app's digits: «اجعل كل الأرقام في التطبيق… بأرقام عربية», v292)
+  return digitsOut([`# تقرير ${PERIOD_KIND[P.type]} من تطبيق «الوعي الشخصي»`, '', ...reportAsk(P.word, next, prevNote && prevNote.solutions.trim()), '', `## ${P.title}`, ...reportBody(P, repUi.journal)].join('\n'));
 }
 
 // ---------- Word: one period, or chosen months together, ready for an outside AI ----------
