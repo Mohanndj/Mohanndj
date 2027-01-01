@@ -2325,7 +2325,8 @@ function wrTmDone(full) {
   // (v327) the task of the day it began: 11:45 pm to 12:15 ticks that day's, not the next's (the owner: «ينبني على أوله»)
   const d0 = iso(new Date(end - ms));
   if (full && was.daily && ms >= DAILY_MIN * 60000 && iso(new Date(end)) === today()) { // (one that ended on a day gone by, the app closed: not today's)
-    if (was.daily === 'read') { const b = getBook(was.bk); if (b) line = planTickedLine(planTickTasks(bookPlanToday(b, d0), d0)); }
+    // (v351) the reader's half hour ticks nothing: his book's task is ticked by his hand alone (the owner, 1 Jan 2027: «فك الربط بين تمام المؤقت والإنجاز»)
+    if (was.daily === 'read') { /* nothing */ }
     else if (was.daily.startsWith('w:')) {
       const id = was.daily.slice(2), t = wrPlanOf(id);
       if (!t && (S.settings.wrPlan || {})[id] !== '-') pick = () => wrPlanPick(id, was.label, true); // (none picked, or its task deleted)
