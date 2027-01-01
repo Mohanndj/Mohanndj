@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 343;
+const APP_VERSION = 344;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1170,6 +1170,7 @@ function render() {
   syncReading();
   syncStudy(); // a science's task in «خطِّط» follows its science (study.js, v137)
   syncHifz(); // a memorising plan's days are its tasks' in «خطِّط» (hifz.js, v142)
+  if (S.settings.readingGoal && !S.settings.readingGoalFrom) { S.settings.readingGoalFrom = khMoStart(today()); save(); } // (v343) a goal set before: its pace from this month
   if (rprojTidy()) save(); // (v340) once: a deleted book's month goal, and a reading project's goal left empty
   khMemo.clear();
   const active = document.activeElement && view.contains(document.activeElement) ? document.activeElement.id : null;
@@ -2949,7 +2950,7 @@ document.addEventListener('click', (e) => {
     case 'wipe':
       if (confirm(Sync.connected() ? 'سيُحذف كل شيء نهائياً من هذا الجهاز ومن نسختك السحابية وكل أجهزتك المزامنة. هل أنت متأكد؟' : 'سيُحذف كل شيء نهائياً من هذا الجهاز. هل أنت متأكد؟')) {
         S.tasks = []; S.projects = []; S.sessions = []; S.memos = []; S.books = []; S.benefits = []; S.inspire = []; S.archive = []; S.ideas = []; S.journal = []; S.jtemplates = DEFAULT_TEMPLATES.map(normalizeJTemplate); S.hifz = []; S.hplans = []; S.finPlans = []; S.finDebts = []; S.finRights = []; S.finProjects = []; S.finTx = []; S.cvs = []; S.meals = []; S.mealDone = []; S.shop = []; S.lists = DEFAULT_LISTS.map(normalizeList); S.fines = []; S.reports = []; S.subs = []; S.later = []; S.weeks = []; S.people = []; S.decisions = []; S.quits = []; S.reminders = []; S.study = []; S.kunnasha = []; S.wrIdeas = []; S.advisor = []; S.roles = khWithSaw([]); S.kgoals = []; S.fired = {}; S.snoozed = {}; S.timer = null;
-        for (const k of ['health', 'readingGoal', 'payDay', 'closed', 'closeSkip', 'finActive', 'decTpl', 'benCats', 'wrKey', 'affTabs', 'lbShelves', 'aiRules', 'wrPlan', 'advRules', 'advAbout', 'advCR', 'wrChat']) delete S.settings[k];
+        for (const k of ['health', 'readingGoal', 'readingGoalFrom', 'payDay', 'closed', 'closeSkip', 'finActive', 'decTpl', 'benCats', 'wrKey', 'affTabs', 'lbShelves', 'aiRules', 'wrPlan', 'advRules', 'advAbout', 'advCR', 'wrChat']) delete S.settings[k];
         try { indexedDB.deleteDatabase('mahami-media'); } catch {}
         try { RdFiles.forget(); indexedDB.deleteDatabase('mahami-reader'); } catch {} // (v219) the books' files of «القارئ»
         try { if (typeof WBooks !== 'undefined') { WrCloud.wipe(); WBooks.forget(); indexedDB.deleteDatabase('mahami-writing'); wrUi.list = null; wrUi.book = ''; } } catch {}

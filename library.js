@@ -100,9 +100,11 @@ function readingGoalState() {
   if (!goal) return null;
   const ry = readYear(), y = ry.y;
   const done = S.books.filter((b) => readInYear(b, ry)).length;
-  const dayOfYear = daysBetween(ry.from, today()) + 1;
-  const yearDays = daysBetween(ry.from, ry.to);
-  const expected = (goal * dayOfYear) / yearDays;
+  // the pace runs from the month the goal was set (Rajab 1448 for his), not from the year's first day (v343);
+  // what was finished before it stays counted, and the rest is spread over what is left of the year
+  const gf = S.settings.readingGoalFrom, from = gf && gf > ry.from && gf < ry.to ? gf : ry.from;
+  const before = S.books.filter((b) => readInYear(b, ry) && b.end < from).length;
+  const expected = before + (Math.max(0, goal - before) * (daysBetween(from, today()) + 1)) / daysBetween(from, ry.to);
   const diff = Math.round(done - expected);
   return { goal, done, y, diff, pct: pct(done, goal) };
 }
@@ -996,7 +998,7 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const wasNew = ldraft.isNew;
   if (ldraft.kind === 'rgoal') {
-    S.settings.readingGoal = Math.max(0, parseInt($('lGoal').value, 10) || 0);
+    { const n = Math.max(0, parseInt($('lGoal').value, 10) || 0); if (n !== (Number(S.settings.readingGoal) || 0)) S.settings.readingGoalFrom = n ? khMoStart(today()) : ''; S.settings.readingGoal = n; }
     save(); closeLib(); render(); toast(S.settings.readingGoal ? 'حُفظ هدف القراءة' : 'أُلغي هدف القراءة');
     return;
   }
