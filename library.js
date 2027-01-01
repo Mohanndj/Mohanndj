@@ -559,6 +559,8 @@ function saveLib() {
     if (keepTs.length && !ldraft.planKeep) { toast('اختر ما تفعل بمهامه في «خطِّط»: احذفها أو أبقها.'); return false; }
     if (keepTs.length && ldraft.planKeep === 'del') for (const t of keepTs) dropTask(t.id);
     if (keepTs.length && ldraft.planKeep === 'keep' && !(v('lTopic') && topicProject(v('lTopic')))) ldraft.rdays = []; // (in a reading project: its card's days stay, v151)
+    const rproj = typeof rprojRead === 'function' ? rprojRead() : null; // (v339) its reading project, read before it is saved
+    if (rproj === false) return false;
     const b = normalizeBook({ ...(old || {}), id, title, author: v('lAuthor'), status, start, end, hyear: status === 'read' && !start ? v('lHyear') : '', summary: $('lSummary').value.trim(), pages, page, log, ...rvFields, studyId: $('lStudy') ? $('lStudy').value : old ? old.studyId : '', topic: v('lTopic'), rdays: ldraft.rdays || [], rpages: parseInt(v('lRpages'), 10) || 0, ygoal: $('lGoal') ? $('lGoal').value : old ? old.ygoal : '' });
     if (old) {
       // keep the benefits' book name in sync
@@ -568,6 +570,7 @@ function saveLib() {
     libUi.bookStatus = b.status;
     // a book now read and not in «خطِّط» yet: its steps open, from the vision to its days (as a new science's do, v140)
     const bk = getBook(id);
+    if (rproj) rprojApply(bk, rproj);
     if (bk.status === 'reading' && !(old && old.status === 'reading') && bookNeedLink(bk) && !bookGoal(bk)) setTimeout(() => khWizard({ step: 0, book: bk.id, yText: `قراءة «${bk.title}»` }), 0);
   } else {
     const title = v('lTitle'), text = $('lText') ? $('lText').value.trim() : '', lesson = $('lLesson').value.trim(), bookName = v('lBook');

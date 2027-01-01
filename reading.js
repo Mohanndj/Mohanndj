@@ -130,6 +130,66 @@ function bookChain(b) {
     readingChanged = true;
   });
 }
+// (v339) a book put in a reading project from its own window (his words: «أضع الكتاب وفيه مثلا مشروع معين، خلاص ينتقل هذا
+// المشروع إلى هدف سنة. وينتقل لصفحة المشاريع كذلك… ما يدخل هنا يدخل هناك»): the projects are the open year goals that hold a
+// book's month goal; a new name makes its year goal (this year of the plan's calendar, the role of the other reading projects or
+// «متعلّم», under its vision) and its project of the same name (khSetProj); the book then gets, as Claude made them in v337, a
+// month goal «…» في شهري (this month to the month its pages left end in at its least a day, else two months, inside the year),
+// a week goal, and «اقرأ من «…»» every day with its least and most. Another project, or none: its month goal goes (kgDrop)
+const rprojList = () => S.kgoals.filter((g) => g.level === 'year' && g.status === 'open' && kgKids(g, 'month').some((m) => m.bk));
+function rprojRole() {
+  const y = rprojList()[0];
+  if (y && y.roleId) return y.roleId;
+  const r = S.roles.find((x) => /متعل/.test(x.name));
+  return r ? r.id : '';
+}
+function rprojFieldHTML(b) {
+  const mg = bookMG(b), cur = mg ? kgOf(mg.parent) : null, ts = mg ? bookMGTasks(mg) : [], t = ts.find((x) => x.min || x.max) || ts[0];
+  const ys = rprojList(); if (cur && !ys.includes(cur)) ys.push(cur);
+  return `<div class="brv-box rproj"><b>📚 مشروع القراءة</b>
+    <label class="field"><span>المشروع</span><select id="lRProj"><option value="">ليس في مشروع قراءة</option>${ys.map((y) => `<option value="${y.id}"${cur && cur.id === y.id ? ' selected' : ''}>${esc(y.text)}</option>`).join('')}<option value="new">مشروع جديد…</option></select></label>
+    <label class="field" id="lRPNameBox" hidden><span>اسم المشروع الجديد</span><input type="text" id="lRPName" autocomplete="off" placeholder="مثل: قراءات فكرية"></label>
+    <div class="rproj-mm"><label class="field"><span>الأدنى يومياً</span><input type="text" id="lRMin" value="${esc(t ? t.min : '')}" placeholder="مثال: ٥ صفحات"></label><label class="field"><span>الأعلى يومياً</span><input type="text" id="lRMax" value="${esc(t ? t.max : '')}" placeholder="مثال: ١٠ صفحات"></label></div>
+    <p class="note-text">يصير المشروع هدف سنة في «خطِّط» ومشروعاً في «المشاريع» بالاسم نفسه، والكتاب هدف شهر تحته، ومهمته «اقرأ من «${esc(b.title || 'الكتاب')}»» كل يوم بحدّيها.</p></div>`;
+}
+document.addEventListener('change', (e) => { if (e.target.id === 'lRProj') { const x = document.getElementById('lRPNameBox'); if (x) x.hidden = e.target.value !== 'new'; } });
+// read before the book is saved: false stops the save (a new project with no name)
+function rprojRead() {
+  const el = document.getElementById('lRProj');
+  if (!el) return null;
+  const sel = el.value, name = (document.getElementById('lRPName') || {}).value || '';
+  if (sel === 'new' && !name.trim()) { toast('اكتب اسم مشروع القراءة الجديد.'); return false; }
+  return { sel, name: name.trim(), min: document.getElementById('lRMin').value.trim(), max: document.getElementById('lRMax').value.trim() };
+}
+function rprojApply(b, r) {
+  if (!r || !b) return;
+  const mg = bookMG(b), cur = mg ? kgOf(mg.parent) : null;
+  let yg = r.sel === 'new' ? null : r.sel ? kgOf(r.sel) : null;
+  if (r.sel === 'new') { const ex = rprojList().find((y) => y.text === r.name); if (ex) yg = ex; }
+  if (cur && yg && cur.id === yg.id) { for (const t of bookMGTasks(mg)) Object.assign(t, { min: r.min, max: r.max }); return; }
+  if (mg) kgDrop(mg);
+  if (!r.sel || b.status !== 'reading') return;
+  if (!yg) {
+    const roleId = rprojRole(), life = khVisions(roleId)[0], yk = khYearOpts()[0][0];
+    yg = normalizeKGoal({ level: 'year', roleId, text: r.name, parent: life ? life.id : '', period: yk, laws: Object.fromEntries(KH_LAWS.map(([k]) => [k, true])), created: Date.now() });
+    S.kgoals.push(yg);
+    const keep = typeof ldraft !== 'undefined' ? ldraft : null; ldraft = {}; khSetProj(yg, 'new', roleId); ldraft = keep;
+  }
+  khIn(kgCal(yg), () => {
+    const sp = khKeySpan(yg.period), now = khMoStart(today()), left = khSpanMonths(sp).filter((m) => khMoNext(m) > now);
+    if (!left.length) return;
+    const per = parseInt(String(r.min).replace(/[٠-٩]/g, (c) => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)), 10);
+    let ms = left.slice(0, 2);
+    if (per > 0 && b.pages > (b.page || 0)) { const end = khMoStart(addDays(today(), Math.ceil((b.pages - (b.page || 0)) / per))); ms = left.filter((m) => m <= end); if (!ms.length) ms = left.slice(0, 1); }
+    const from = weekStartOf(today());
+    const m = normalizeKGoal({ level: 'month', parent: yg.id, text: `«${b.title}» في شهري`, months: ms.map(khMoRange), bk: b.id, from, created: Date.now() });
+    const w = normalizeKGoal({ level: 'week', parent: m.id, text: `«${b.title}» في أسبوعي`, from, created: Date.now() });
+    S.kgoals.push(m, w);
+    khMemo.clear();
+    S.tasks.push(normalize({ kind: 'goal', title: `اقرأ من «${b.title}»`, repeat: { days: [...DAY_ORDER], start: today(), until: khChainEnd(m) }, kgoal: w.id, roleId: yg.roleId, priority: 'mid', min: r.min, max: r.max, created: Date.now() }));
+  });
+  readingChanged = true;
+}
 // (v337) a project's book finished: its month goal achieved (once: one he opened again by hand stays open) and its days end;
 // its finishing taken back the same day: open again
 function bookMGDone(b, mg) {
@@ -542,7 +602,7 @@ function bookReadingFieldsHTML(b) {
   ldraft.rdays = [...b.rdays];
   const planned = (!!bookGoal(b) || !!bookMG(b)) && !inReadingProject(b); // (in a reading project: its days its task's, v151)
   const dayNames = [...new Set(bookPlanTasks(b).map(khDaysText))].join('، ');
-  return `<label class="field"><span>الموضوع (اختياري)</span><input type="text" id="lTopic" value="${esc(b.topic)}" list="bookTopicList" autocomplete="off" placeholder="مثل: سيرة، فقه، إدارة"><datalist id="bookTopicList">${bookTopics().map((t) => `<option value="${esc(t)}">`).join('')}</datalist></label>
+  return `${b.status === 'reading' ? rprojFieldHTML(b) : ''}<label class="field"><span>الموضوع (اختياري)</span><input type="text" id="lTopic" value="${esc(b.topic)}" list="bookTopicList" autocomplete="off" placeholder="مثل: سيرة، فقه، إدارة"><datalist id="bookTopicList">${bookTopics().map((t) => `<option value="${esc(t)}">`).join('')}</datalist></label>
     ${bookPlanHTML(b)}
     <label class="field"><span>هدف السنة في «خطِّط»</span><select id="lGoal">${bookGoalOptions(b)}</select></label>
     <div id="bkKeep"></div>
