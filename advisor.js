@@ -430,7 +430,7 @@ async function advAsk(c, review, fin, onText) {
     fin ? 'المطلوب الآن: اكتب له النسخة الأخيرة من مراجعة هذا الأسبوع كاملة بمربعاتها، آخذاً بملاحظات Claude، فهو أعرف به منك بما خارج التطبيق؛ وإن رأيت ملاحظة تخالف البيانات مخالفة بيّنة فاتركها وقل ذلك. وفي changed اكتب ما تغيّر عن مسودتك بمراجعة Claude، كل تغيير جملة تامة، ولا تذكر فيه ما لم يتغير. ولا تقل في text إن Claude راجعها: التطبيق يكتب ذلك.'
     : review ? 'المطلوب الآن: مراجعة هذا الأسبوع: ما أنجز، وما أخفق فيه، والأسباب المرجّحة، وأسئلتك إن احتجت. وإن لم تحتج إلى سؤال فأعطه حلولك الشاملة وتعديلاتك الآن.' : 'المطلوب الآن: أجبه عن رسالته الأخيرة بما يخدم غايته، وإن كفتك أجوبته فأعطه حلولك الشاملة وتعديلاتك.',
   ].filter(Boolean).join('\n\n');
-  return AI.ask({ system: ADV_SYSTEM, cache: data, prompt, schema: ADV_SCHEMA, effort: 'high', maxTokens: 12000, model: ADV_MODEL, onText });
+  return AI.ask({ system: ADV_SYSTEM, cache: data, prompt, schema: ADV_SCHEMA, effort: review || fin ? 'high' : 'medium', maxTokens: 12000, model: ADV_MODEL, onText });
 }
 
 async function advRun(c, review) {
