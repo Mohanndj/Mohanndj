@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = 339;
+const APP_VERSION = 340;
 
 // ---------- constants ----------
 const KEY = 'mahami-v2';
@@ -1170,6 +1170,7 @@ function render() {
   syncReading();
   syncStudy(); // a science's task in «خطِّط» follows its science (study.js, v137)
   syncHifz(); // a memorising plan's days are its tasks' in «خطِّط» (hifz.js, v142)
+  if (rprojTidy()) save(); // (v340) once: a deleted book's month goal, and a reading project's goal left empty
   khMemo.clear();
   const active = document.activeElement && view.contains(document.activeElement) ? document.activeElement.id : null;
   const caret = active && 'selectionStart' in document.activeElement ? document.activeElement.selectionStart : null;
@@ -1969,6 +1970,8 @@ $('projForm').addEventListener('submit', (e) => {
   const existing = getProject(pdraft.id);
   const p = normalizeProject({ ...(existing || { created: Date.now() }), id: pdraft.id, name, color: pdraft.color, desc: $('pDesc').value.trim(), due: existing ? existing.due : '', roleId: $('pRole').value, area: $('pRole').value === KH_SAW ? $('pArea').value : '', ygoal: $('pYGoal').value });
   if (existing) Object.assign(existing, p); else S.projects.push(p);
+  // (v340) renamed here, its year goal in «خطِّط» takes the name too (as the project follows its goal, khNameProj)
+  { const yg = existing && kgOf(p.ygoal); if (yg && yg.level === 'year' && yg.text.trim() !== name) yg.text = name; }
   if (pdraft.onSaved) pdraft.onSaved(p);
   save();
   const isNew = pdraft.isNew;
@@ -2741,7 +2744,8 @@ document.addEventListener('click', (e) => {
       if (!projArmed) {
         projArmed = true;
         btn.classList.add('armed');
-        btn.textContent = (S.projects.find((p) => p.id === pdraft.id) || {}).topic ? 'تأكيد: تبقى كتبه في «الكتب»' : 'تأكيد: تنتقل مهامه إلى «مهام عامة»';
+        const gp = S.projects.find((p) => p.id === pdraft.id) || {};
+        btn.textContent = gp.topic ? 'تأكيد: تبقى كتبه في «الكتب»' : rprojIs(kgOf(gp.ygoal)) ? 'تأكيد: يُحذف هدفه في «خطِّط» وتبقى كتبه' : 'تأكيد: تنتقل مهامه إلى «مهام عامة»';
         setTimeout(() => { projArmed = false; if (btn.isConnected) { btn.classList.remove('armed'); btn.textContent = 'حذف المشروع'; } }, 3500);
         break;
       }
@@ -2751,11 +2755,13 @@ document.addEventListener('click', (e) => {
       const gone = S.projects.find((p) => p.id === pid) || {};
       const wasReading = !!gone.topic;
       // its tasks keep the role they had through it («خطِّط»), not «بلا دور»; its book tasks go (dropReadingProject)
+      const rpGoal = !wasReading && rprojIs(kgOf(gone.ygoal)); // (v340) a reading project's year goal goes with it
+      if (rpGoal) rprojProjGone(gone);
       if (gone.id) dropReadingProject(gone);
       save();
       closeProjectSheet();
       go('tasks', '');
-      toast(wasReading ? 'حُذف المشروع القرائي، وبقيت كتبه في «الكتب»' : 'حُذف المشروع، ومهامه الآن في «مهام عامة»');
+      toast(rpGoal ? 'حُذف مشروع القراءة وهدفه في «خطِّط»، وبقيت كتبه في «الكتب»' : wasReading ? 'حُذف المشروع القرائي، وبقيت كتبه في «الكتب»' : 'حُذف المشروع، ومهامه الآن في «مهام عامة»');
       break;
     }
     // a task of a chain in «خطِّط», tapped in «اليوم»: its place in its chain (v143)

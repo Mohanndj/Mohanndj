@@ -643,6 +643,7 @@ function deleteLib() {
     // benefits keep the book's name as text
     for (const f of benefitsOf(id)) { f.book = getBook(id).title; f.bookId = ''; }
     S.books = S.books.filter((b) => b.id !== id);
+    rprojBookGone(id); // (v340) its month goal in its reading project, with its days
     RdFiles.del(id).catch(() => {}); // (v219) its file in «القارئ», on this device
   }
   if (kind === 'benefit') { for (const x of (getBenefit(id) || {}).voices || []) Media.del(x.mediaId).catch(() => {}); S.benefits = S.benefits.filter((f) => f.id !== id); S.wrIdeas = S.wrIdeas.filter((x) => x.ben !== id); }

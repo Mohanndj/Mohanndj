@@ -184,6 +184,7 @@ function normalizeKGoal(g) {
     ticks: g.ticks && typeof g.ticks === 'object' ? g.ticks : {}, created: g.created || Date.now(), tpl: g.tpl || '', // (tpl: made by a template, v109)
     prev: g.prev || '', // v126: a year goal carried on from the year before («امدده إلى السنة التالية»)
     min: String(g.min || '').slice(0, 80), max: String(g.max || '').slice(0, 80), // (v336) a goal's minimum and maximum: the year's, then its months' and weeks' from it
+    rp: !!g.rp, // (v340) a year goal made as a reading project: its project and it go together
     bk: g.bk || '', bkAt: /^\d{4}-\d{2}-\d{2}$/.test(g.bkAt || '') ? g.bkAt : '', // (v325) a book's chain the app made under it, and the day its finishing achieved it
   };
 }
@@ -382,6 +383,8 @@ function kgDrop(g) {
 function kgDropNote(g) {
   if (g.level === 'life') return kgKids(g, 'year').length ? 'حذف الرؤية لا يحذف أهداف السنة التي تخدمها: تبقى بلا ربط.' : '';
   const sub = kgSub(g), ng = sub.length - 1, nt = S.tasks.filter((t) => isRepeat(t) && sub.some((x) => x.id === t.kgoal)).length;
+  const rpj = g.level === 'year' && rprojIs(g) ? S.projects.filter((p) => p.ygoal === g.id && !p.topic) : [];
+  if (rpj.length) return `يُحذف معه ما تحته، ومشروعه «${rpj[0].name}» من «المشاريع».`;
   return ng || nt ? `يُحذف معه ما تحته: ${[ng ? plural(ng, 'هدف واحد', 'هدفان', 'أهداف', 'هدفاً') : '', nt ? plural(nt, 'مهمة واحدة', 'مهمتان', 'مهام', 'مهمة') : ''].filter(Boolean).join(' و')}.` : '';
 }
 // what was done in a period (as the report counts it: a task done, a day of a recurring goal, a reading session),
@@ -1872,7 +1875,7 @@ document.addEventListener('click', (e) => {
     case 'kh-kg-del': {
       if (!ldraft || ldraft.kind !== 'khgoal' || !selArmed(el)) break;
       const g = kgOf(ldraft.x.id);
-      if (g && g.level === 'life') { for (const y of kgKids(g, 'year')) y.parent = ''; S.kgoals = S.kgoals.filter((x) => x.id !== g.id); } else if (g) kgDrop(g);
+      if (g && g.level === 'life') { for (const y of kgKids(g, 'year')) y.parent = ''; S.kgoals = S.kgoals.filter((x) => x.id !== g.id); } else if (g) { rprojGoalGone(g); kgDrop(g); }
       save(); closeLib(); render(); toast('حُذف');
       break;
     }
@@ -1880,7 +1883,7 @@ document.addEventListener('click', (e) => {
       if (!ldraft || ldraft.kind !== 'khwiz') break;
       const w = ldraft, op = el.dataset.op;
       if (op === 'del' && w.edit === 'day') { if (w.book || !selArmed(el)) break; dropTask(w.taskId); save(); closeLib(); render(); toast('حُذفت المهمة'); break; }
-      if (op === 'del') { if (!selArmed(el)) break; const g = kgOf(w.edit === 'year' ? w.yearId : w.edit === 'month' ? w.monthId : w.weekId); if (g) kgDrop(g); save(); closeLib(); render(); toast('حُذف'); break; }
+      if (op === 'del') { if (!selArmed(el)) break; const g = kgOf(w.edit === 'year' ? w.yearId : w.edit === 'month' ? w.monthId : w.weekId); if (g) { rprojGoalGone(g); kgDrop(g); } save(); closeLib(); render(); toast('حُذف'); break; }
       khWizKeep();
       if (op === 'bkkeep') { w.bkKeep = el.dataset.v; khWizDraw(); break; }
       if (op === 'later') {

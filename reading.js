@@ -161,6 +161,32 @@ function rprojRead() {
   if (sel === 'new' && !name.trim()) { toast('اكتب اسم مشروع القراءة الجديد.'); return false; }
   return { sel, name: name.trim(), min: document.getElementById('lRMin').value.trim(), max: document.getElementById('lRMax').value.trim() };
 }
+// (v340, the owner: «حذفته من الكتب حذفته من المشاريع، وبقي في خطط») a reading project is one thing in three places:
+// its year goal in «خطِّط», its project in «المشاريع», and its books as month goals under it. What is deleted in one goes in the others
+const rprojIs = (yg) => !!yg && yg.level === 'year' && (yg.rp || kgKids(yg, 'month').some((m) => m.bk));
+// a book deleted: its month goal (and its week goal and daily task) goes; its project stays for its other books
+function rprojBookGone(id) {
+  for (let mg; (mg = S.kgoals.find((g) => g.level === 'month' && g.bk === id));) { const yg = kgOf(mg.parent); if (yg) yg.rp = true; kgDrop(mg); }
+}
+// a reading project deleted in «المشاريع»: its year goal goes from «خطِّط»
+function rprojProjGone(p) {
+  const yg = p && kgOf(p.ygoal);
+  if (rprojIs(yg)) kgDrop(yg);
+}
+// a reading project's year goal deleted in «خطِّط»: its project goes from «المشاريع» (its other tasks to «مهام عامة»)
+function rprojGoalGone(g) {
+  if (!rprojIs(g)) return;
+  for (const p of S.projects.filter((x) => x.ygoal === g.id && !x.topic)) dropReadingProject(p);
+}
+// (v340) once: what was left before this: a book's month goal whose book was deleted, and a reading project's
+// year goal left with nothing under it and no project
+function rprojTidy() {
+  if (S.settings.fix340) return false;
+  S.settings.fix340 = true;
+  for (const mg of S.kgoals.filter((g) => g.level === 'month' && g.bk && !getBook(g.bk))) rprojBookGone(mg.bk);
+  for (const yg of S.kgoals.filter((g) => g.level === 'year' && g.rp && !S.kgoals.some((x) => x.parent === g.id) && !S.projects.some((p) => p.ygoal === g.id))) kgDrop(yg);
+  return true;
+}
 function rprojApply(b, r) {
   if (!r || !b) return;
   const mg = bookMG(b), cur = mg ? kgOf(mg.parent) : null;
@@ -172,7 +198,7 @@ function rprojApply(b, r) {
   if (!yg) {
     const roleId = rprojRole(), life = khVisions(roleId)[0], yk = khYearOpts()[0][0];
     yg = normalizeKGoal({ level: 'year', roleId, text: r.name, parent: life ? life.id : '', period: yk, laws: Object.fromEntries(KH_LAWS.map(([k]) => [k, true])), created: Date.now() });
-    S.kgoals.push(yg);
+    yg.rp = true; S.kgoals.push(yg);
     const keep = typeof ldraft !== 'undefined' ? ldraft : null; ldraft = {}; khSetProj(yg, 'new', roleId); ldraft = keep;
   }
   khIn(kgCal(yg), () => {
