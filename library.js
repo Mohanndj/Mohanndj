@@ -88,13 +88,20 @@ function bookPace(b) {
 const paceLine = (pc) => (pc.eta == null ? 'سجّل صفحتك في الأيام القادمة ليُقدَّر موعد إنهائه' : pc.byPlan ? `بجدول قراءتك تنهيه ${pc.eta ? afterDays(pc.eta) : 'اليوم'}` : `بسرعتك الحالية (${Math.round(pc.rate * 10) / 10} صفحة يومياً) تنهيه ${afterDays(pc.eta)}`);
 
 // yearly reading goal progress
+// the year of the app's calendar (Hijri when «التقويم» is Hijri, v343): its first day, the next year's first day, its number
+function readYear(d = today()) {
+  if (!calHijri()) { const y = d.slice(0, 4); return { from: `${y}-01-01`, to: `${Number(y) + 1}-01-01`, y }; }
+  const from = khYrStart(d), to = khYrStart(addDays(from, 370));
+  return { from, to, y: String(khHij(from).y) };
+}
+const readInYear = (b, ry) => b.status === 'read' && !!b.end && b.end >= ry.from && b.end < ry.to;
 function readingGoalState() {
   const goal = Number(S.settings.readingGoal) || 0;
   if (!goal) return null;
-  const y = today().slice(0, 4);
-  const done = S.books.filter((b) => b.status === 'read' && (b.end || '').slice(0, 4) === y).length;
-  const dayOfYear = daysBetween(`${y}-01-01`, today()) + 1;
-  const yearDays = daysBetween(`${y}-01-01`, `${y}-12-31`) + 1;
+  const ry = readYear(), y = ry.y;
+  const done = S.books.filter((b) => readInYear(b, ry)).length;
+  const dayOfYear = daysBetween(ry.from, today()) + 1;
+  const yearDays = daysBetween(ry.from, ry.to);
   const expected = (goal * dayOfYear) / yearDays;
   const diff = Math.round(done - expected);
   return { goal, done, y, diff, pct: pct(done, goal) };
@@ -171,7 +178,7 @@ const xlsBtn = (kind) => `<button type="button" class="xls-btn" data-action="lib
 
 // ---------- «المزيد» page ----------
 function moreTiles() {
-  const readThisYear = S.books.filter((b) => b.status === 'read' && (b.end || '').slice(0, 4) === today().slice(0, 4)).length;
+  const readThisYear = ((ry) => S.books.filter((b) => readInYear(b, ry)).length)(readYear());
   return [
     // under each name a short fact, or nothing (never a sentence describing the page)
     ['reminders', 'bell', 'التذكيرات', remActive().length ? `باقٍ: ${remActive().length}` : ''],
@@ -935,7 +942,7 @@ document.addEventListener('click', (e) => {
     case 'lib-set-goal': {
       const f = $('libForm');
       ldraft = { kind: 'rgoal', id: 'goal', isNew: false };
-      f.innerHTML = `<div class="sheet-head"><h2>هدف القراءة لعام ${today().slice(0, 4)}</h2>
+      f.innerHTML = `<div class="sheet-head"><h2>هدف القراءة لعام ${readYear().y}</h2>
         <button type="button" class="icon-btn" data-action="lib-close" aria-label="إغلاق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
         <label class="field"><span>كم كتاباً تريد أن تقرأ هذا العام؟</span><input type="number" id="lGoal" min="0" max="500" inputmode="numeric" value="${S.settings.readingGoal || ''}" placeholder="مثال: 24"></label>
         <p class="note-text explain">نقارن ما أنهيته بما يُفترض أن تكون وصلت إليه حتى اليوم، لتعرف هل أنت متقدّم أو متأخر. اكتب ٠ لإلغاء الهدف.</p>
