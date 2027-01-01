@@ -109,26 +109,6 @@ final class Store {
         }
     }
 
-    // v353 (his «ليش … ورد الختمة غاب»): a task's minimum ticked in Claude's reminder window left the day's list above
-    // (done, as the app counts it) but was not in the page's list of the day's half tasks until the page ran again, so
-    // the next plan window dropped it instead of showing it half. It joins that list here at once, as the page would
-    // put it; the page's own lists replace both the next time it runs
-    static synchronized void widgetHalf(Context c, String day, String id) {
-        JSONObject w = widget(c), d = w.optJSONObject("days") == null ? null : w.optJSONObject("days").optJSONObject(day);
-        if (d == null || d.optJSONArray("items") == null) return;
-        try {
-            JSONArray half = d.optJSONArray("half");
-            if (half == null) { half = new JSONArray(); d.put("half", half); }
-            for (int i = 0; i < half.length(); i++) {
-                JSONObject x = half.optJSONObject(i);
-                if (x != null && id.equals(x.optString("id"))) return;
-            }
-            half.put(new JSONObject().put("id", id));
-            setWidget(c, w);
-        } catch (JSONException ignored) {
-        }
-    }
-
     // the widget's circles carry it: what ticks a task comes from the widget itself
     static synchronized String widgetToken(Context c) {
         String t = prefs(c).getString("wtok", "");
