@@ -165,7 +165,9 @@ function awareStats(P) {
   const kWeeks = khWeekStarts(start, addDays(end, 1)), kMonths = [];
   for (let m = khMoStart(start); m <= end; m = khMoNext(m)) if (m >= start) kMonths.push(m);
   const kgRun = (g, list, done, need) => { const xs = list.filter((x) => done(g, x) || need(g, x)); return { g, n: xs.length, d: xs.filter((x) => done(g, x)).length }; };
-  const wgRun = S.kgoals.filter((g) => g.level === 'week').map((g) => kgRun(g, kWeeks, wgDone, wgActive)).filter((x) => x.n);
+  // (a week goal with no task asked of it that week, fixed or any day of the week, is not counted in it: nothing was asked)
+  const wgAsked = (g, k) => wgActive(g, k) && kgTasks(g).some((t) => (isRepeat(t) ? khDays(k).some((d) => khPlannedOn(t, d)) : t.due >= k && t.due <= addDays(k, 6)));
+  const wgRun = S.kgoals.filter((g) => g.level === 'week').map((g) => kgRun(g, kWeeks, wgDone, wgAsked)).filter((x) => x.n);
   const mgRun = S.kgoals.filter((g) => g.level === 'month').map((g) => kgRun(g, kMonths, mgDone, mgActive)).filter((x) => x.n);
   const lifeN = khLifeRec(start, addDays(end, 1)).length;
   add('goals', { title: 'الأهداف', icon: '🎯' }, 'plan', pctOf(gH, gT), [
