@@ -79,27 +79,29 @@ runt() {
   adb logcat -c
   sleep "$SEC"; sleep 4; aud "rang +4s"; nl
 }
-# G: a task's alarm: removed from recents, then «Clear all»
-runt ctG "task alarm: recents, then «Clear all»"
-recents_remove; aud "after removing the app from recents"; nl
-clear_all; aud "after «Clear all»"; nl
-sleep 20; aud "20 s later"; nl
-adb logcat -d | grep -E 'NotificationService|WaiApp|ActivityManager: (Killing|Process)' | tail -15
-adb shell am force-stop $P; sleep 3
-# H: a task's alarm: only «Clear all»
-runt ctH "task alarm: only «Clear all»"
-clear_all; aud "after «Clear all»"; nl
-sleep 20; aud "20 s later"; nl
-adb shell am force-stop $P; sleep 3
-# I: a task's alarm: the process killed (as some phones do on removing from recents), then «Clear all»
-runt ctI "task alarm: process killed, then «Clear all»"
-adb shell run-as $P kill -9 $(adb shell pidof $P | tr -d '\r'); sleep 3; aud "after kill -9"; nl
-clear_all; aud "after «Clear all»"; nl
-sleep 20; aud "20 s later"; nl
-# J: a task's alarm left 6 minutes (its quiet repost), then «Clear all»
+# J: a task's alarm left ringing: it must be quiet after its 5 minutes (exact now)
 runt ctJ "task alarm: left ringing past its 5 minutes"
-sleep 330; aud "after 5.5 min"; nl
-clear_all; aud "after «Clear all»"; nl
-sleep 20; aud "20 s later"; nl
-adb logcat -d | grep -E 'NotificationService' | tail -10
+sleep 290; aud "after 4 min 55 s (still ringing)"
+sleep 40; aud "after 5 min 35 s (quiet)"; nl
+clear_all; aud "after «Clear all»"
+adb shell am force-stop $P; sleep 3
+# G: a task's alarm: recents, then «Clear all»
+runt ctG "task alarm: recents, then «Clear all»"
+recents_remove; aud "after removing the app from recents"
+clear_all; aud "after «Clear all»"
+sleep 15; aud "15 s later"
+adb shell am force-stop $P; sleep 3
+# K: a spoken reminder whose notification is removed by the app itself (not a swipe): its words stop with its window
+run ccK "spoken, its notification cancelled by the page"
+sleep 32; aud "+35s (words)"
+page "(() => { WaiNative.closeNotify(Object.keys(S.fired).filter((k) => k.startsWith('rem:ccK')).pop() || 'rem:ccK|' + iso(new Date()) + '|0'); return 1; })()" > /dev/null
+sleep 4; aud "after the notification went by the app (window closes)"
+sleep 10; aud "10 s later"
+adb logcat -d | grep -E 'WaiVoice' | tail -5
+adb shell am force-stop $P; sleep 3
+# A again: his case with the spoken one
+run ccA "spoken: recents, then «Clear all»"
+sleep 32; aud "+35s (words)"
+recents_remove; clear_all; aud "after recents and «Clear all»"
+sleep 10; aud "10 s later"
 echo "diag done"

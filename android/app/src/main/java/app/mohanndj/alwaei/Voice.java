@@ -352,6 +352,11 @@ final class Voice {
         }).start();
     }
 
+    /** Stops them if they are this alarm's (its bell, the wait before its words, or its words). */
+    static synchronized void stopFor(String key) {
+        if (key != null && key.equals(played)) stop();
+    }
+
     static synchronized void stop() {
         if (pending != null) {
             main.removeCallbacks(pending);

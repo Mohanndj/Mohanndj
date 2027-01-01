@@ -4,7 +4,7 @@ name: Diagnose the spoken reminder's sound
 on:
   push:
     branches: [claude/project-thread-nj7mi6]
-    paths: ['android/ci-diag-voice.sh', '.github/workflows/diag-voice.yml']
+    paths: ['android/**', '.github/workflows/diag-voice.yml']
   workflow_dispatch:
 permissions:
   contents: read
