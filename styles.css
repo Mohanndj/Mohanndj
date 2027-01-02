@@ -3807,3 +3807,13 @@ dialog.sr-page[open] { animation: sr-in .25s ease; }
 .sr-nav button { background: color-mix(in srgb, var(--cc) 12%, var(--card)); color: var(--cc); border: 0; border-radius: 12px; padding: 8px 16px; font: 16px var(--font-display); min-height: 44px; cursor: pointer; }
 .sr-nav button:disabled { opacity: .35; }
 @media (prefers-reduced-motion: reduce) { .sr-inner, .sr-opt, .sr-circ.next .sr-ring, dialog.sr-page[open] { transition: none; animation: none; } }
+/* (v360) several questions in a card: a circle for each, then the result */
+.sr-qdots { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin: 6px 0 8px; }
+.sr-qdots i { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font: 700 13px var(--font-body); font-style: normal; border: 1.5px solid var(--line); color: var(--muted); }
+.sr-qdots i.cur { border: 2px solid var(--c); color: var(--c); }
+.sr-qdots i.ok { background: #16a34a; border-color: #16a34a; color: #fff; }
+.sr-qdots i.no { background: #dc2626; border-color: #dc2626; color: #fff; }
+.sr-next { display: block; width: 100%; margin-top: 12px; border: 0; border-radius: 14px; min-height: 46px; background: var(--c); color: #fff; font: 700 17px var(--font-display); cursor: pointer; }
+.sr-sum { text-align: center; background: var(--card); border-radius: 18px; box-shadow: 0 6px 20px rgba(0,0,0,.1); padding: 14px; }
+.sr-sum .sr-why { text-align: start; }
+.sr-score { font: 700 24px var(--font-display); margin: 6px 0; }

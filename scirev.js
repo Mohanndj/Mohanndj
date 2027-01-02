@@ -60,21 +60,37 @@ function normalizeSciRev(x) {
     q: srStr(x.q), o, a, e: srStr(x.e),
     pick: Number.isInteger(x.pick) && x.pick >= 0 && x.pick < o.length ? x.pick : null,
     at: Number(x.at) || 0, // when he answered
+    qs: srQsOf(x, o, a), // (v360) its questions, one after another; the single q/o/a/e above is the first, for older versions
     created,
   };
+}
+// (v360) his request: «أسئلة أكثر من سؤال واحد… أسئلة ذكية تكشف فعلاً إذا أنا عرفت وفهمت»
+function srQsOf(x, o1, a1) {
+  const one = (q) => {
+    q = q && typeof q === 'object' ? q : {};
+    const o = (Array.isArray(q.o) ? q.o : []).map(srStr).filter(Boolean).slice(0, 6);
+    const a = Number.isInteger(q.a) && q.a >= 0 && q.a < o.length ? q.a : -1;
+    return { q: srStr(q.q), o, a, e: srStr(q.e), pick: Number.isInteger(q.pick) && q.pick >= 0 && q.pick < o.length ? q.pick : null, at: Number(q.at) || 0 };
+  };
+  const qs = (Array.isArray(x.qs) ? x.qs : []).map(one).filter((q) => q.q && q.o.length > 1 && q.a >= 0).slice(0, 12);
+  if (qs.length) return qs;
+  const q = one({ q: x.q, o: o1, a: a1, e: x.e, pick: x.pick, at: x.at });
+  return q.q && q.o.length > 1 && q.a >= 0 ? [q] : [];
 }
 const srFrom = (x) => x.day || addDays(x.week, 6); // its first day in «اليوم»: its day, or the Saturday of its week
 function srCards(d = today()) {
   return (S.sciRev || []).filter((x) => x.week === weekStartOf(d) && srFrom(x) <= d).sort((a, b) => a.created - b.created);
 }
-const srHasQ = (x) => !!x.q && x.o.length > 1 && x.a >= 0;
-const srDone = (x) => !srHasQ(x) || x.pick !== null;
+const srHasQ = (x) => x.qs.length > 0;
+const srDone = (x) => x.qs.every((q) => q.pick !== null);
+const srNextQ = (x) => x.qs.findIndex((q) => q.pick === null); // -1: all answered
+function srSync1(x) { const q = x.qs[0]; if (q) { x.q = q.q; x.o = q.o; x.a = q.a; x.e = q.e; x.pick = q.pick; x.at = q.at; } } // what an older version reads
 
 // ---------- in «اليوم»: a line of circles, one for each science ----------
 function sciRevTodayHTML() {
   const list = srCards();
   if (!list.length) return '';
-  const q = list.filter(srHasQ), done = q.filter((x) => x.pick !== null).length, nx = list.find((x) => !srDone(x));
+  const q = list.filter(srHasQ), done = q.filter(srDone).length, nx = list.find((x) => !srDone(x));
   const cnt = q.length ? (done === q.length ? 'راجعتها كلها ✓' : `راجعت ${done ? done : 'صفر'} من ${q.length}`) : '';
   return todayBlock('مراجعة الأسبوع', '', `<div class="sr-circles">${list.map((x) => {
     const L = srLook(x);
@@ -94,13 +110,36 @@ function srPage() {
   d.addEventListener('close', () => render());
   return d;
 }
-function srBackHTML(x) {
-  const ok = x.pick === x.a;
-  return `<div class="sr-res ${ok ? 'ok' : 'bad'}">${ok ? '✓ أصبت' : '✗ لم تُصب هذه المرة'}</div>
-    ${ok ? '' : `<div class="sr-my">اخترت: ${esc(x.o[x.pick] || '')}</div>`}
-    <div class="sr-right"><b>الجواب:</b> ${esc(x.o[x.a])}</div>
-    ${x.e ? `<div class="sr-why"><b>لماذا؟</b> ${esc(x.e)}</div>` : ''}
-    <button type="button" class="sr-again" data-sr="again" data-v="${esc(x.id)}">↺ أجب مرة أخرى</button>`;
+function srDotsHTML(x, cur) { // a circle for each question: ✓ right, ✕ wrong, its number otherwise
+  if (x.qs.length < 2) return '';
+  return `<div class="sr-qdots">${x.qs.map((q, k) => q.pick === null ? `<i class="${k === cur ? 'cur' : ''}">${k + 1}</i>` : q.pick === q.a ? '<i class="ok">✓</i>' : '<i class="no">✕</i>').join('')}</div>`;
+}
+function srQNo(x, k) { return x.qs.length > 1 ? `سؤال ${k + 1} من ${x.qs.length}` : 'سؤال المراجعة'; }
+function srBackHTML(x, k) {
+  const q = x.qs[k], ok = q.pick === q.a, last = srNextQ(x) < 0;
+  return `<div class="sr-qt">${srQNo(x, k)}</div>${srDotsHTML(x, -1)}
+    <div class="sr-res ${ok ? 'ok' : 'bad'}">${ok ? '✓ أصبت' : '✗ لم تُصب هذه المرة'}</div>
+    ${ok ? '' : `<div class="sr-my">اخترت: ${esc(q.o[q.pick] || '')}</div>`}
+    <div class="sr-right"><b>الجواب:</b> ${esc(q.o[q.a])}</div>
+    ${q.e ? `<div class="sr-why"><b>لماذا؟</b> ${esc(q.e)}</div>` : ''}
+    ${x.qs.length > 1 ? `<button type="button" class="sr-next" data-sr="next" data-v="${esc(x.id)}">${last ? 'نتيجتك ←' : 'السؤال التالي ←'}</button>`
+      : `<button type="button" class="sr-again" data-sr="again" data-v="${esc(x.id)}">↺ أجب مرة أخرى</button>`}`;
+}
+function srSumHTML(x) { // after the last question: how many he got, and which to go back to
+  const bad = x.qs.map((q, k) => (q.pick === q.a ? 0 : k + 1)).filter(Boolean), n = x.qs.length - bad.length;
+  return `<div class="sr-sum"><div class="sr-qt">نتيجتك في ${esc(x.sci)}</div>${srDotsHTML(x, -1)}
+    <div class="sr-score">${n === x.qs.length ? `أصبت فيها كلها ✓` : `أصبت ${n ? n : 'صفر'} من ${x.qs.length}`}</div>
+    ${bad.length ? `<div class="sr-why"><b>راجع:</b> ${bad.length > 1 ? 'الأسئلة' : 'السؤال'} ${bad.join(' و')}، ثم أعدها.</div>` : ''}
+    <button type="button" class="sr-again" data-sr="again" data-v="${esc(x.id)}">↺ أعد الأسئلة</button></div>`;
+}
+function srQuizHTML(x, back) { // back: the answer of the question just picked is showing
+  const nx = srNextQ(x);
+  if (nx < 0 && x.qs.length > 1 && back == null) return srSumHTML(x);
+  const k = back != null ? back : nx < 0 ? 0 : nx, q = x.qs[k];
+  return `<div class="sr-flip${back != null || nx < 0 ? ' on' : ''}" id="srf-${esc(x.id)}" data-k="${k}"><div class="sr-inner">
+    <div class="sr-side sr-f"><div class="sr-qt">${srQNo(x, k)}</div>${srDotsHTML(x, k)}<div class="sr-q">${esc(q.q)}</div>
+      ${q.o.map((t, j) => `<button type="button" class="sr-opt" data-sr="pick" data-v="${esc(x.id)}" data-k="${j}"><b>${SR_LETTERS[j]}</b><span>${esc(t)}</span></button>`).join('')}</div>
+    <div class="sr-side sr-b" id="srb-${esc(x.id)}">${back != null || nx < 0 ? srBackHTML(x, k) : ''}</div></div></div>`;
 }
 function srSlideHTML(x) {
   const L = srLook(x);
@@ -110,10 +149,7 @@ function srSlideHTML(x) {
     ${x.why ? `<div class="sr-big"><b>لماذا هذه هي الأساس؟</b>${esc(x.why)}</div>` : ''}
     ${x.mem.length ? `<div class="sr-mem"><b>ما يجب حفظه</b>${x.mem.map((m, i) => `<div class="sr-mi"><span class="sr-n">${i + 1}</span><span>${esc(m)}</span></div>`).join('')}</div>` : ''}
     ${srHasQ(x) ? '<div class="sr-qhead">اختبر فهمك</div>' : ''}</div>` : '';
-  const quiz = srHasQ(x) ? `<div class="sr-flip${x.pick !== null ? ' on' : ''}" id="srf-${esc(x.id)}"><div class="sr-inner">
-    <div class="sr-side sr-f"><div class="sr-qt">سؤال المراجعة</div><div class="sr-q">${esc(x.q)}</div>
-      ${x.o.map((t, k) => `<button type="button" class="sr-opt" data-sr="pick" data-v="${esc(x.id)}" data-k="${k}"><b>${SR_LETTERS[k]}</b><span>${esc(t)}</span></button>`).join('')}</div>
-    <div class="sr-side sr-b" id="srb-${esc(x.id)}">${x.pick !== null ? srBackHTML(x) : ''}</div></div></div>` : '';
+  const quiz = srHasQ(x) ? `<div class="sr-quiz" id="srq-${esc(x.id)}">${srQuizHTML(x)}</div>` : '';
   return `<div class="sr-slide" style="--c:${L.c}">
     <div class="sr-hero">${srSvg(L.k, 'sr-wm')}<h3>${srSvg(L.k)}${esc(x.sci)}</h3>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</div>
     <div class="sr-body">${lesson}${quiz}</div></div>`;
@@ -180,20 +216,28 @@ document.addEventListener('click', (e) => {
     case 'pick': {
       const f = $(`srf-${v}`);
       if (!x || !f || f.classList.contains('on')) break;
-      x.pick = Number(b.dataset.k); x.at = Date.now();
+      const k = Number(f.dataset.k), q = x.qs[k];
+      if (!q || q.pick !== null) break;
+      q.pick = Number(b.dataset.k); q.at = Date.now(); srSync1(x);
       save();
       b.classList.add('pick');
-      $(`srb-${v}`).innerHTML = srBackHTML(x);
+      $(`srb-${v}`).innerHTML = srBackHTML(x, k);
       setTimeout(() => { f.classList.add('on'); haptic(); }, 220);
       break;
     }
+    case 'next': { // the next question, or the result after the last
+      const w = $(`srq-${v}`);
+      if (!x || !w) break;
+      w.innerHTML = srQuizHTML(x);
+      w.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      break;
+    }
     case 'again': {
-      const f = $(`srf-${v}`);
-      if (!x || !f) break;
-      x.pick = null; x.at = 0;
+      const w = $(`srq-${v}`);
+      if (!x || !w) break;
+      x.qs.forEach((q) => { q.pick = null; q.at = 0; }); srSync1(x);
       save();
-      f.classList.remove('on');
-      f.querySelectorAll('.sr-opt').forEach((o) => o.classList.remove('pick'));
+      w.innerHTML = srQuizHTML(x);
       break;
     }
   }
