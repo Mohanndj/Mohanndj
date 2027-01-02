@@ -69,7 +69,14 @@ function normalizeInk(s) {
 // (v260) «✎ نص»: a text box he writes on the page, in a font, colour and size he picks, with a thin frame. x, y, w are
 // fractions of the page; s is the size in thousandths of the page's width, so it grows and shrinks with the page
 const normalizeRdTx = (x) => ({ id: String(x.id), p: Math.max(1, Math.round(Number(x.p) || 1)), x: Math.min(.98, Math.max(0, Number(x.x) || 0)), y: Math.min(.99, Math.max(0, Number(x.y) || 0)), w: Math.min(1, Math.max(.06, Number(x.w) || .5)), t: String(x.t || '').slice(0, 4000), f: String(x.f || ''), c: String(x.c || 'r'), s: Math.min(120, Math.max(10, Number(x.s) || 28)), at: Number(x.at) || Date.now() });
-const normalizeBm = (x) => ({ id: String(x.id), p: Math.max(1, Math.round(Number(x.p) || 1)), n: String(x.n || '').trim().slice(0, 80), at: Number(x.at) || Date.now() });
+// (v357) a bookmark holds many pages, his words «أريد أن أضيف عليها صفحات أخرى»: ps the pages (sorted), p the first one
+// (kept so a device on an older version still opens it at its first page)
+const normalizeBm = (x) => {
+  const pg = (v) => Math.max(1, Math.round(Number(v) || 1));
+  const ps = [...new Set([...(Array.isArray(x.ps) ? x.ps : []), x.p].filter((v) => Number(v) > 0).map(pg))].sort((a, b) => a - b).slice(0, 500);
+  if (!ps.length) ps.push(1);
+  return { id: String(x.id), p: ps[0], ps, n: String(x.n || '').trim().slice(0, 80), at: Number(x.at) || Date.now() };
+};
 // «اشرح لي» (v222): the explanations Claude gave of a highlight, one for each way, kept so they are not paid for twice
 const RD_EX = [['s', 'ببساطة'], ['e', 'بمثال'], ['w', 'معاني الكلمات']];
 function rdExKeep(x) { const o = {}; if (x && typeof x === 'object') for (const [k] of RD_EX) if (typeof x[k] === 'string' && x[k].trim()) o[k] = x[k]; return o; }
@@ -157,6 +164,8 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest && e.target.closest('[data-rd]');
   if (!el) return;
   const a = el.dataset.rd, v = el.dataset.v;
+  if (a === 'bmcopy' || a === 'bmsend') { const b = rdState ? rdBook() : getBook(el.dataset.b), x = b && b.bm.find((y) => y.id === v); if (x) (a === 'bmcopy' ? rdBmCopy : rdBmSend)(b, x, el); return; }
+  if (a === 'bmopen') { const [id, p] = String(v).split(':'); rdOpen(id, Number(p)); return; }
   if (a === 'open') {
     if (ldraft && ldraft.kind === 'book' && !saveLib()) return; // what was changed in the book is kept first
     closeLib(); render();
@@ -192,8 +201,14 @@ function viewLibrary() {
     ${lbFd.mv === b.id ? lbMoveHTML(b) : ''}</div>`;
   };
   const sums = S.books.flatMap((b) => b.sums.map((x) => ({ b, x }))).sort((p, q) => q.x.at - p.x.at);
-  const tags = lbTags();
-  const tabs = `<div class="seg lb-tabs"><button type="button" data-action="lb-tab" data-v="books" aria-pressed="${libShelf.tab !== 'sums' && libShelf.tab !== 'tags'}">الكتب</button><button type="button" data-action="lb-tab" data-v="sums" aria-pressed="${libShelf.tab === 'sums'}">مختصرات${sums.length ? ` (${sums.length})` : ''}</button><button type="button" data-action="lb-tab" data-v="tags" aria-pressed="${libShelf.tab === 'tags'}">المواضيع${benCats().length ? ` (${benCats().length})` : ''}</button></div>`;
+  const tags = lbTags(), bmN = S.books.reduce((n, b) => n + b.bm.length, 0);
+  const tabs = `<div class="seg lb-tabs"><button type="button" data-action="lb-tab" data-v="books" aria-pressed="${libShelf.tab !== 'sums' && libShelf.tab !== 'tags'}">الكتب</button><button type="button" data-action="lb-tab" data-v="sums" aria-pressed="${libShelf.tab === 'sums'}">مختصرات${sums.length ? ` (${sums.length})` : ''}</button><button type="button" data-action="lb-tab" data-v="tags" aria-pressed="${libShelf.tab === 'tags'}">المواضيع${benCats().length ? ` (${benCats().length})` : ''}</button><button type="button" data-action="lb-tab" data-v="bms" aria-pressed="${libShelf.tab === 'bms'}">الإشارات${bmN ? ` (${bmN})` : ''}</button></div>`;
+  if (libShelf.tab === 'bms') return `${moreCrumb()}
+  <section class="section">
+    <div class="section-head"><h2>المكتبة</h2></div>
+    ${tabs}
+    ${lbBmsHTML()}
+  </section>`;
   if (libShelf.tab === 'tags') return `${moreCrumb()}
   <section class="section">
     <div class="section-head"><h2>المكتبة</h2></div>
@@ -222,6 +237,17 @@ function viewLibrary() {
   </section>`;
 }
 Object.assign(LibraryViews, { library: viewLibrary });
+// (v357) «الإشارات» in «المكتبة»: every book's bookmarks, each with its pages, «انسخ الصفحات» and «أرسلها مع صفحاتها»
+function lbBmsHTML() {
+  const books = S.books.filter((b) => b.bm.length).sort((x, y) => x.title.localeCompare(y.title, 'ar'));
+  if (!books.length) return '<p class="empty">لا إشارات بعد. افتح كتاباً في القارئ، واضغط «🔖 إشارات» في أعلاه.</p>';
+  const has = new Set((rdShelf || []).map((f) => f.id));
+  return `<div class="lb-bms">${books.map((b) => `<div class="lb-bmbook"><p class="lb-lbl">📖 ${esc(b.title)}</p>${b.bm.slice().sort((x, y) => x.p - y.p || x.at - y.at).map((x) => `<div class="rd-bmrow lb-bm">
+    <div class="rd-bmtop"><span class="rd-bmgo"><b>${esc(x.n || 'بلا اسم')}</b><small>${rdBmCount(x)}</small></span></div>
+    <div class="rd-bmpgs">${x.ps.map((p) => has.has(b.id) ? `<button type="button" class="rd-bmpg" data-rd="bmopen" data-v="${b.id}:${p}">${esc(rdPageLabel(b, p))}</button>` : `<span class="rd-bmpg">${esc(rdPageLabel(b, p))}</span>`).join('')}</div>
+    <div class="rd-bmacts"><button type="button" class="ghost" data-rd="bmcopy" data-b="${b.id}" data-v="${x.id}">📋 انسخ الصفحات</button>${has.has(b.id) ? `<button type="button" class="ghost" data-rd="bmsend" data-b="${b.id}" data-v="${x.id}">📤 أرسلها مع صفحاتها</button>` : ''}</div>
+  </div>`).join('')}</div>`).join('')}</div>`;
+}
 // ---------- (v290) «المكتبة»: «آخر ما فتحت», the folders («ملفات»), each book's first page and what is left of it ----------
 // His words: «إمكانية تصنيف الكتب داخل ملفات مع أعلاه سطر بثلاث كتب آخر ما فتحت / وأيضًا ضع لي في بطاقة أي كتاب صفحة
 // الكتاب الأولى + كم بقي منه لإتمامه», his choice «أ: نعم، نفذه وانشره» after the picture.
@@ -826,7 +852,7 @@ function rdHeadShow() {
   $('rdPgTag').textContent = `${st.cur} من ${st.n}`;
   const n = rdPageBens(b, st.cur).length;
   $('rdBenBtn').textContent = `💡 ${n || 'صفر'}`;
-  $('rdBmBtn').classList.toggle('on', b.bm.some((x) => x.p === st.cur));
+  $('rdBmBtn').classList.toggle('on', b.bm.some((x) => x.ps.includes(st.cur)));
   rdAskNoteShow();
 }
 
@@ -866,6 +892,8 @@ function rdAction(a, el, e) {
   if (a === 'bmgo') { const x = rdBook().bm.find((y) => y.id === el.dataset.v); if (x) { rdPopHide(); rdGo(x.p); rdPanelShow(); rdSaveAt(); } return; }
   if (a === 'bmed') { st.bmEd = st.bmEd === el.dataset.v ? '' : el.dataset.v; rdBmPop(); setTimeout(() => { const i = $('rdBmIn'); if (i) { i.focus(); i.select(); } }, 30); return; }
   if (a === 'bmdel') { rdBmDel(el); return; }
+  if (a === 'bmp') { rdPopHide(); rdGo(Number(el.dataset.v)); rdPanelShow(); rdSaveAt(); return; }
+  if (a === 'bmpg') { rdBmPage(el.dataset.v); return; }
   if (a === 'pimg') { rdPimOpen(); return; }
   if (a === 'pimx') { rdPimClose(); return; }
   if (a === 'pimpart') { if (st.pim) { st.pim.part = el.dataset.v === '1'; rdPimShow(); } return; }
@@ -980,7 +1008,7 @@ function rdPgGo() {
 function rdBmPaint() {
   const b = rdBook(), st = rdState;
   if (!b || !st) return;
-  const on = new Set(b.bm.map((x) => x.p));
+  const on = new Set(b.bm.flatMap((x) => x.ps));
   for (const pg of $('rdPages').children) { const i = pg.querySelector('.rd-bmk'); if (i) i.hidden = !on.has(Number(pg.dataset.p)); }
   if ($('rdBmBtn')) $('rdBmBtn').classList.toggle('on', on.has(st.cur));
 }
@@ -994,7 +1022,9 @@ function rdBmPop() {
   pop.className = 'rd-pop rd-bmpop';
   pop.innerHTML = `<b class="rd-pop-h">🔖 إشاراتك</b>
     <label class="field"><span>${ed ? `اسم الإشارة في ${esc(rdPageLabel(b, ed.p))}` : `ضع إشارة على هذه الصفحة (${esc(rdPageLabel(b, st.cur))})`}</span><span class="rd-inrow"><input type="text" id="rdBmIn" maxlength="80" placeholder="مثال: تعريف الإيمان" value="${ed ? esc(ed.n) : ''}"><button type="button" class="primary" data-rd="bmadd">${ed ? 'احفظ الاسم' : 'ضع إشارة'}</button></span></label>
-    ${list.length ? `<div class="rd-bmlist">${list.map((x) => `<div class="rd-bmrow${x.id === st.bmEd ? ' ed' : ''}${x.p === st.cur ? ' here' : ''}"><button type="button" class="rd-bmgo" data-rd="bmgo" data-v="${x.id}"><b>${esc(x.n || 'بلا اسم')}</b><small>${esc(rdPageLabel(b, x.p))}</small></button><button type="button" class="ghost" data-rd="bmed" data-v="${x.id}" aria-label="عدّل اسمها">✎</button><button type="button" class="ghost" data-rd="bmdel" data-v="${x.id}" aria-label="احذفها">✕</button></div>`).join('')}</div>` : '<p class="note-text">لا إشارات في هذا الكتاب بعد.</p>'}
+    ${list.length ? `<div class="rd-bmlist">${list.map((x) => { const here = x.ps.includes(st.cur); return `<div class="rd-bmrow${x.id === st.bmEd ? ' ed' : ''}${here ? ' here' : ''}"><div class="rd-bmtop"><button type="button" class="rd-bmgo" data-rd="bmgo" data-v="${x.id}"><b>${esc(x.n || 'بلا اسم')}</b><small>${rdBmCount(x)}</small></button><button type="button" class="ghost" data-rd="bmed" data-v="${x.id}" aria-label="عدّل اسمها">✎</button><button type="button" class="ghost" data-rd="bmdel" data-v="${x.id}" aria-label="احذفها">✕</button></div>
+      <div class="rd-bmpgs">${x.ps.map((p) => `<button type="button" class="rd-bmpg${p === st.cur ? ' on' : ''}" data-rd="bmp" data-v="${p}">${esc(rdPageLabel(b, p))}</button>`).join('')}</div>
+      <div class="rd-bmacts">${here ? (x.ps.length > 1 ? `<button type="button" class="ghost" data-rd="bmpg" data-v="${x.id}">− أزل هذه الصفحة منها</button>` : '') : `<button type="button" class="ghost" data-rd="bmpg" data-v="${x.id}">＋ أضف هذه الصفحة (${esc(rdPageLabel(b, st.cur))})</button>`}<button type="button" class="ghost" data-rd="bmcopy" data-v="${x.id}">📋 انسخ الصفحات</button><button type="button" class="ghost" data-rd="bmsend" data-v="${x.id}">📤 أرسلها مع صفحاتها</button></div></div>`; }).join('')}</div>` : '<p class="note-text">لا إشارات في هذا الكتاب بعد.</p>'}
     <button type="button" class="ghost" data-rd="popx">إغلاق</button>`;
   pop.hidden = false;
 }
@@ -1009,6 +1039,76 @@ function rdBmAdd() {
   save();
   rdBmPaint();
   rdBmPop();
+}
+// the page open now goes into the bookmark, or out of it (never its last page: «✕» deletes the bookmark)
+function rdBmPage(id) {
+  const st = rdState, b = rdBook(), x = b && b.bm.find((y) => y.id === id);
+  if (!st || !x) return;
+  if (x.ps.includes(st.cur)) {
+    if (x.ps.length < 2) return;
+    Object.assign(x, normalizeBm({ ...x, ps: x.ps.filter((p) => p !== st.cur), p: 0 }));
+    rdMsg(`أُزيلت ${rdPageLabel(b, st.cur)} من «${x.n}»`);
+  } else {
+    Object.assign(x, normalizeBm({ ...x, ps: [...x.ps, st.cur] }));
+    rdMsg(`أُضيفت ${rdPageLabel(b, st.cur)} إلى «${x.n}»`);
+  }
+  save(); rdBmPaint(); rdBmPop();
+}
+const rdBmCount = (x) => plural(x.ps.length, 'صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة');
+// (v357) the text he pastes to Claude with the book: his words «نسخ لهذه الـ10 صفحات أو لأرقام الصفحات… وأقول استخرج لي ما هو في هذا الباب»
+// and «زر… أرسل لك الكتاب زائد هذه الإشارة بأرقام الصفحات». The file's page numbers always, the printed ones too when known.
+function rdBmText(b, x, sent) {
+  const d = (a) => digitsOut(a.join('، '));
+  const printed = b.rdOff ? x.ps.map((p) => rdBookPage(b, p)).filter(Boolean) : [];
+  return [`الكتاب: ${b.title}`, `الإشارة: ${x.n || 'بلا اسم'}`,
+    `أرقام الصفحات في ملف PDF: ${d(x.ps)}`,
+    printed.length ? `وأرقامها المطبوعة في الكتاب: ${d(printed)}` : '',
+    sent ? 'الملف المرفق فيه هذه الصفحات وحدها بترتيبها.' : '',
+    'استخرج لي ما في هذه الصفحات.'].filter(Boolean).join('\n');
+}
+function rdBmCopy(b, x) {
+  (navigator.clipboard ? navigator.clipboard.writeText(rdBmText(b, x)) : Promise.reject()).then(() => toast(`نُسخت صفحات «${x.n}»`), () => toast('تعذّر النسخ'));
+}
+// the bookmark's pages drawn into a small PDF (a whole book is too big to send), the text copied at the press and sent with it
+let rdBmBusy = false;
+async function rdBmSend(b, x, el) {
+  if (rdBmBusy) return;
+  const text = rdBmText(b, x, true);
+  if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); // now, while the press counts
+  let rec = null;
+  try { rec = await RdFiles.get(b.id); } catch {}
+  if (!rec) { toast('ملف هذا الكتاب ليس في هذا الجهاز. نُسخت الصفحات وحدها.'); return; }
+  rdBmBusy = true;
+  const was = el.textContent;
+  el.disabled = true;
+  try {
+    const lib = await rdLib();
+    const doc = await lib.getDocument({ data: new Uint8Array(await rec.blob.arrayBuffer()), cMapUrl: './vendor/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: './vendor/pdfjs/standard_fonts/', isEvalSupported: false }).promise;
+    const ps = x.ps.filter((p) => p <= doc.numPages).slice(0, 80), pages = [];
+    for (let i = 0; i < ps.length; i++) {
+      el.textContent = `يُجهَّز ${digitsOut(i + 1)} من ${digitsOut(ps.length)}…`;
+      const pg = await doc.getPage(ps[i]), vp0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 1240 / vp0.width });
+      const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      await pg.render({ canvasContext: cx, viewport: vp }).promise;
+      const blob = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.8));
+      pages.push({ w: cv.width, h: cv.height, bytes: new Uint8Array(await blob.arrayBuffer()) });
+    }
+    doc.destroy();
+    if (!pages.length) throw new Error('no pages');
+    const blob = bcPdf(pages), name = `mahami-bookmark-${today()}.pdf`, file = new File([blob], name, { type: 'application/pdf' });
+    el.textContent = was; el.disabled = false; rdBmBusy = false;
+    toast('نُسخ نص الإشارة: الصقه مع الملف في Claude');
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: x.n, text }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    downloadBlob(blob, name);
+    toast('حُفظ ملف الصفحات في التنزيلات، ونُسخ نص الإشارة: أرسلهما معاً');
+  } catch {
+    toast('تعذّر تجهيز ملف الصفحات. نُسخ نص الإشارة وحده.');
+  }
+  if (el.isConnected) { el.textContent = was; el.disabled = false; }
+  rdBmBusy = false;
 }
 let rdBmArmed = { id: '', at: 0 };
 function rdBmDel(el) {
