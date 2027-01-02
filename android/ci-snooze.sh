@@ -68,34 +68,38 @@ import re,sys
 x=open(sys.argv[1]+'.xml',encoding='utf-8').read()
 m=re.search(r'text=\"[^\"]*'+re.escape(sys.argv[2])+r'\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"', x)
 print('' if not m else '%d %d' % ((int(m.group(1))+int(m.group(3)))//2, (int(m.group(2))+int(m.group(4)))//2))" "$1" "$2"; }
-# a reminder shaped as the plan batches: times half an hour apart, each in its own message, with a plan list
+# a reminder shaped as the plan batches (each time in its own message, a plan list), its times $2 s apart
 send() { page "(() => { const m1 = Math.ceil((Date.now() + 40000) / 60000) * 60000, d = iso(new Date(m1)), hm = (x) => { const t = new Date(x); return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); };
-  const ts = [m1, m1 + 1800000], id = '$1';
-  const r = { id, text: 'باقٍ عليك اليوم: العواصم', due: d, time: hm(ts[0]), times: ts.map(hm), by: 'claude', plan: { day: d, items: [{ id: 'px1', t: 'اقرأ من العواصم', say: '' }, { id: 'px2', t: 'المشي', say: '' }], head: '', tail: '', all: '' } };
-  for (const at of ts) WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:' + id + '@' + hm(at).replace(':', '') + '|' + d + '|0', id: 'rem:' + id + '@' + hm(at).replace(':', ''), at, title: 'منبه', body: r.text, cc: true }]) }));
+  const ts = [m1, m1 + $2 * 1000, m1 + 2 * $2 * 1000], id = '$1';
+  const r = { id, text: 'باقٍ عليك اليوم: العواصم', due: d, time: hm(ts[0]), times: ts.map(hm), by: 'claude' };
+  for (const at of ts) WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:' + id + '@' + hm(at).replace(':', '') + '|' + d + '|0', id: 'rem:' + id + '@' + hm(at).replace(':', ''), at, title: 'منبه | ' + hm(at), body: r.text, cc: true }]) }));
   return Math.round((m1 - Date.now()) / 1000); })()"; }
-watchit() { # $1 name, $2 seconds
-  local n=0 seen=0
-  while [ $n -lt $2 ]; do sleep 10; n=$((n+10)); T=$(top); if echo "$T" | grep -q AlarmActivity; then echo "SNOOZE-BUG $1: the window is back $n s after «غفوة»"; seen=1; look "$1back$n"; break; fi; done
-  echo "$1: page snoozed: $(page "JSON.stringify(S.snoozed)") fired: $(page "JSON.stringify(Object.keys(S.fired).filter(k=>k.startsWith('rem:')))")"
-  echo "$1: phone alarms: $(adb shell dumpsys alarm | grep -A2 'app.mohanndj.alwaei' | grep -oE 'wai://[^ ]+' | sort | uniq | head -20)"
-  echo "--- $1 log:"; adb logcat -d | grep -E 'AlarmActivity|WaiVoice|WaiClaude|START u0' | tail -30
-  adb logcat -c
-  return $seen
-}
-snooze1() { # $1 name, $2 home|front
-  S1=$(send "$1"); echo "$1 rings in $S1 s ($2)"
-  [ "$2" = home ] && adb shell input keyevent KEYCODE_HOME
-  sleep $(( S1 + 8 ))
-  top | grep -q AlarmActivity || { look "${1}x"; echo "::warning::$1 did not ring"; return; }
-  look "$1"
-  B=$(tapOn "$1" 'غفوة'); [ -n "$B" ] || { echo "no غفوة"; return; }
-  adb logcat -c
-  adb shell input tap $B
-  sleep 2
-  top | grep -q AlarmActivity && echo "$1: window still there 2 s after «غفوة»"
-  watchit "$1" 200
-}
-snooze1 sa home
-snooze1 sb front
-echo "snooze check done"
+wins() { adb shell dumpsys activity activities | grep -c 'AlarmActivity' ; }
+nots() { adb shell cmd notification list 2>/dev/null | grep -c 'alwaei|.*rem:' ; }
+FAILS=0
+bad() { echo "::warning::SNOOZE-BUG $*"; FAILS=$((FAILS+1)); }
+# 1. snooze, the next time (a minute later) comes inside the snooze: nothing rings for the ten minutes' first 200 s
+S1=$(send sa 60); echo "sa rings in $S1 s"
+adb shell input keyevent KEYCODE_HOME
+sleep $(( S1 + 8 ))
+top | grep -q AlarmActivity || { look sax; bad "sa did not ring"; }
+look sa
+B=$(tapOn sa 'غفوة'); [ -n "$B" ] && adb shell input tap $B
+n=0; while [ $n -lt 200 ]; do sleep 10; n=$((n+10)); if top | grep -q AlarmActivity; then look "saback$n"; bad "sa: a window came back $n s after «غفوة»"; B=$(tapOn "saback$n" 'غفوة'); [ -n "$B" ] && adb shell input tap $B; fi; done
+echo "--- sa log: $(adb logcat -d | grep -E 'WaiAlarm' | tail -8)"
+# 2. two times of one reminder: the second rings while the first still shows unanswered: one window, one notification
+S2=$(send sb 60); echo "sb rings in $S2 s"
+sleep $(( S2 + 8 ))
+top | grep -q AlarmActivity || { look sbx; bad "sb did not ring"; }
+sleep 62
+look sb2
+echo "sb: windows $(wins), notifications $(nots)"
+grep -q "$(page "(() => { const t = new Date(Math.ceil((Date.now() - 60000) / 60000) * 60000); return ''; })()" | tr -d '"')" sb2.xml
+B=$(tapOn sb2 'قرأت النص'); [ -n "$B" ] && adb shell input tap $B
+sleep 4
+top | grep -q AlarmActivity && { look sb3; echo "sb: a window still there after «قرأت النص»: $(wins) windows"; B=$(tapOn sb3 'قرأت النص'); [ -n "$B" ] && adb shell input tap $B; bad "sb: two windows for one reminder"; }
+sleep 70
+# 3. snooze, then «قرأت النص» on the snoozed ring (the test's snooze is ten minutes: not waited here)
+echo "--- sb log: $(adb logcat -d | grep -E 'WaiAlarm' | tail -8)"
+echo "snooze check done: $FAILS problems"
+[ $FAILS -eq 0 ] || exit 1
