@@ -152,9 +152,36 @@ final class YtPanel {
                     playing = "true".equals(r);
                     web.keep = playing;
                     if (was != playing) { cb.playing(playing); Log.i(TAG, "playing " + playing); }
+                    quality();
                 });
         root.removeCallbacks(poller);
         root.postDelayed(poller, 1000);
+    }
+
+    // v359 (his data use: «يوتيوب في الجوال ينزل لأدنى جودة لما تسمع بس وما تشوف الصورة», his «نعم، الستة كلها»): while
+    // he only listens (behind the ▶, or the app left with the video playing on), its lowest quality; seen again, YouTube's
+    // own choice back. Asked each second with the playing question: set only when it is not so already (a new video too)
+    private boolean away = false, low = false;
+
+    private static final String LOW_Q = "(function(){try{var p=document.getElementById('movie_player');"
+            + "if(!p||!p.setPlaybackQualityRange||!p.getAvailableQualityLevels)return 'none';"
+            + "var l=p.getAvailableQualityLevels().filter(function(x){return x&&x!=='auto'});if(!l.length)return 'none';"
+            + "var m=l[l.length-1];if(p.getPlaybackQuality&&p.getPlaybackQuality()===m)return m;"
+            + "p.setPlaybackQualityRange(m,m);if(p.setPlaybackQuality)p.setPlaybackQuality(m);return 'set '+m}catch(e){return 'err'}})()";
+    private static final String AUTO_Q = "(function(){try{var p=document.getElementById('movie_player');"
+            + "if(!p||!p.setPlaybackQualityRange)return 'none';p.setPlaybackQualityRange('auto','auto');"
+            + "if(p.setPlaybackQuality)p.setPlaybackQuality('auto');return 'auto'}catch(e){return 'err'}})()";
+
+    private void quality() {
+        if (web == null) return;
+        boolean want = playing && (state == ICON || away);
+        if (want) {
+            web.evaluateJavascript(LOW_Q, r -> { if (r != null && r.contains("set")) Log.i(TAG, "quality " + r); });
+            low = true;
+        } else if (low && state == FULL && !away) {
+            low = false;
+            web.evaluateJavascript(AUTO_Q, r -> Log.i(TAG, "quality " + r));
+        }
     }
 
     void setState(int s) {
@@ -163,6 +190,7 @@ final class YtPanel {
         state = s;
         layout();
         cb.changed();
+        quality();
         Log.i(TAG, "state " + s); // (for the build's check: 1 whole, 3 the icon)
     }
 
@@ -357,11 +385,15 @@ final class YtPanel {
 
     /** The app left with a video playing: it plays on, its place saved as it goes. */
     void keep() {
+        away = true;
+        quality();
         if (web != null) web.evaluateJavascript("window.__waiKeepSave&&window.__waiKeepSave()", null);
         CookieManager.getInstance().flush();
     }
 
     void resume() {
+        away = false;
+        quality();
         if (web != null) web.onResume();
     }
 
