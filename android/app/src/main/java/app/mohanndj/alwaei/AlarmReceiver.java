@@ -29,6 +29,26 @@ public class AlarmReceiver extends BroadcastReceiver {
                     if (MainActivity.visible && !Notifs.isRem(key)) return;
                     // (2 Jan 2027) a reminder Claude stopped: not rung, though the page set it again before it knew
                     if (Store.stopped(c, key)) { Alarms.take(c, key); return; }
+                    // (2 Jan 2027, his report «أسوي غفوة يردها لي بعد دقيقة»): the plan reminders ring every half hour, so
+                    // a snooze of one time ran into the next time, which rang inside the snooze (and the snoozed one
+                    // rang again after it). Snoozed, the reminder is silent its ten minutes: a time of it that comes
+                    // meanwhile does not ring (its window comes with the snooze, the list as it is then)
+                    if (Alarms.snoozedOther(c, key, now)) {
+                        Alarms.take(c, key);
+                        android.util.Log.i("WaiAlarm", "in a snooze, not rung " + key);
+                        MainActivity.deliver(c, new JSONObject().put("type", "fired").put("id", Store.remIdOf(key)).put("key", key).put("ts", now));
+                        return;
+                    }
+                    // and a time of it that rings while an earlier time still shows unanswered takes its place: one
+                    // window for one reminder
+                    String rid0 = Store.remIdOf(key);
+                    if (!rid0.isEmpty()) for (String k : Store.rangKeys(c)) {
+                        if (k.equals(key) || !rid0.equals(Store.remIdOf(k)) || !Notifs.showing(c, k)) continue;
+                        Alarms.cancelQuiet(c, k);
+                        Voice.stopFor(k);
+                        Notifs.cancel(c, k);
+                        android.util.Log.i("WaiAlarm", "replaced " + k);
+                    }
                     JSONObject a = Alarms.take(c, key);
                     if (a == null) return;
                     JSONObject cfg = Store.alarms(c);

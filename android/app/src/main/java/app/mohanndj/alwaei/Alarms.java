@@ -114,6 +114,37 @@ final class Alarms {
         return n;
     }
 
+    /**
+     * Whether another time of this reminder is snoozed now (its alarm set later than its own time, and not yet rung):
+     * then this time, coming inside the snooze, does not ring (2 Jan 2027, «أسوي غفوة يردها لي بعد دقيقة»).
+     */
+    static synchronized boolean snoozedOther(Context c, String key, long now) {
+        String rid = Store.remIdOf(key);
+        if (rid.isEmpty()) return false;
+        JSONArray list = Store.alarms(c).optJSONArray("list");
+        if (list == null) return false;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a == null) continue;
+            String k = a.optString("key");
+            if (k.equals(key) || !rid.equals(Store.remIdOf(k))) continue;
+            long own = slotTime(k), at = a.optLong("at");
+            if (own > 0 && at > own + 60_000 && at > now) return true;
+        }
+        return false;
+    }
+
+    /** The own time of a reminder's alarm, from its key «rem:ID@HHMM|YYYY-MM-DD|0» (0 if it has no hour in it). */
+    static long slotTime(String key) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("@(\\d{2})(\\d{2})\\|(\\d{4})-(\\d{2})-(\\d{2})\\|").matcher(key == null ? "" : key);
+        if (!m.find()) return 0;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.clear();
+        cal.set(Integer.parseInt(m.group(3)), Integer.parseInt(m.group(4)) - 1, Integer.parseInt(m.group(5)),
+                Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), 0);
+        return cal.getTimeInMillis();
+    }
+
     /** «غفوة»: the same alarm again after the page's snooze minutes. */
     static synchronized void snooze(Context c, JSONObject a) {
         JSONObject cfg = Store.alarms(c);
