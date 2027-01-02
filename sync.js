@@ -111,7 +111,10 @@ const Sync = (() => {
     for (const k of ks) delete y[k];
     return y;
   };
-  function mergeList(base = [], local = [], remote = [], noBase = false, c = '') {
+  // older: the cloud was written by an older version (another device not updated yet). An item field it does not know
+  // is dropped by its normalizer, so it comes missing from there: not a deletion, this device's stays (a book's reading
+  // project bk, a task's minimum and maximum were lost so, and the book got a floating reading goal again)
+  function mergeList(base = [], local = [], remote = [], noBase = false, c = '', older = false) {
     const B = new Map(base.map((x) => [x.id, x]));
     const L = new Map(local.map((x) => [x.id, x]));
     const R = new Map(remote.map((x) => [x.id, x]));
@@ -120,7 +123,11 @@ const Sync = (() => {
     for (const id of ids) {
       const b = B.get(id), l = L.get(id), r = R.get(id);
       // with no earlier sync to compare (a new device, or reconnecting), the cloud's version wins
-      if (l && r) out.push(merge3(b, l, r, noBase));
+      if (l && r) {
+        let m = merge3(b, l, r, noBase);
+        if (older && isObj(l) && isObj(r) && isObj(m)) for (const k of Object.keys(l)) if (!(k in r) && !(k in m)) m = { ...m, [k]: l[k] };
+        out.push(m);
+      }
       else if (l && !r) { if (!b || !same(bare(c, l), bare(c, b))) out.push(l); } // new here, or deleted in cloud but edited here
       else if (!l && r) { if (!b || !same(bare(c, r), bare(c, b))) out.push(r); } // new in cloud, or deleted here but edited in cloud
     }
@@ -180,7 +187,8 @@ const Sync = (() => {
     const noBase = !base;
     // a collection missing from the cloud altogether was written by an older version that does not know it
     // (on another device not updated yet): not a deletion, this device's stays
-    for (const c of COLLECTIONS) out[c] = c in remote ? mergeList(base && base[c], local[c], remote[c], noBase, c) : local[c];
+    const older = !(Number(remote.app) >= APP_VERSION);
+    for (const c of COLLECTIONS) out[c] = c in remote ? mergeList(base && base[c], local[c], remote[c], noBase, c, older) : local[c];
     if (!noBase && Array.isArray(out.tasks)) out.tasks = out.tasks.map((t) => countClash(t, base.tasks, local.tasks, remote.tasks));
     // «أكلته» of the same day marked on two devices: what either added is kept, what either removed goes
     // (as a whole list, one device's marks were lost)

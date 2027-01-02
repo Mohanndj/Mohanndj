@@ -774,6 +774,15 @@ function ccdApplyOp(o) {
     if (i >= 0) list[i] = item; else list.push(item);
     return true;
   }
+  // (v355) some fields of an item as it is now, the rest left as he has it (put replaces it whole)
+  if (o.op === 'patch' && o.id && o.f && typeof o.f === 'object' && !Array.isArray(o.f)) {
+    const i = list.findIndex((x) => x.id === o.id);
+    if (i < 0) return false;
+    const f = { ...o.f }; delete f.id;
+    const norm = Sync.normOf(o.c);
+    list[i] = norm ? norm({ ...list[i], ...f }) : { ...list[i], ...f };
+    return true;
+  }
   if (o.op === 'del' && o.id) {
     const i = list.findIndex((x) => x.id === o.id);
     if (i < 0) return false;
