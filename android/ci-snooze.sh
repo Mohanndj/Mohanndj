@@ -87,14 +87,14 @@ look sa
 B=$(tapOn sa 'غفوة'); [ -n "$B" ] && adb shell input tap $B
 n=0; while [ $n -lt 200 ]; do sleep 10; n=$((n+10)); if top | grep -q AlarmActivity; then look "saback$n"; bad "sa: a window came back $n s after «غفوة»"; B=$(tapOn "saback$n" 'غفوة'); [ -n "$B" ] && adb shell input tap $B; fi; done
 echo "--- sa log: $(adb logcat -d | grep -E 'WaiAlarm' | tail -8)"
+adb forward --remove tcp:9223 > /dev/null 2>&1; attach || bad "the page was not reached again"
 # 2. two times of one reminder: the second rings while the first still shows unanswered: one window, one notification
 S2=$(send sb 60); echo "sb rings in $S2 s"
 sleep $(( S2 + 8 ))
 top | grep -q AlarmActivity || { look sbx; bad "sb did not ring"; }
 sleep 62
 look sb2
-echo "sb: windows $(wins), notifications $(nots)"
-grep -q "$(page "(() => { const t = new Date(Math.ceil((Date.now() - 60000) / 60000) * 60000); return ''; })()" | tr -d '"')" sb2.xml
+echo "sb: windows $(wins), notifications $(nots)"; echo "--- replaced: $(adb logcat -d | grep -E 'WaiAlarm: replaced' | tail -2)"; adb logcat -d | grep -q "WaiAlarm: replaced rem:sb" || bad "sb: the second time did not take the first one's place"
 B=$(tapOn sb2 'قرأت النص'); [ -n "$B" ] && adb shell input tap $B
 sleep 4
 top | grep -q AlarmActivity && { look sb3; echo "sb: a window still there after «قرأت النص»: $(wins) windows"; B=$(tapOn sb3 'قرأت النص'); [ -n "$B" ] && adb shell input tap $B; bad "sb: two windows for one reminder"; }
