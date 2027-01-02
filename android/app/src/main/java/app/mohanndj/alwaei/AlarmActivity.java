@@ -21,6 +21,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.text.Editable;
 import android.text.InputType;
@@ -129,6 +130,7 @@ public class AlarmActivity extends Activity {
 
     private void show(Intent in) {
         tag = in.getStringExtra("tag") == null ? "" : in.getStringExtra("tag");
+        ccBox = null;
         try {
             extra = new JSONObject(in.getStringExtra("extra") == null ? "{}" : in.getStringExtra("extra"));
         } catch (JSONException e) {
@@ -291,8 +293,13 @@ public class AlarmActivity extends Activity {
             cc.setOnClickListener(v -> {
                 cc.setVisibility(View.GONE);
                 box.setVisibility(View.VISIBLE);
+                // his complaint (2 Jan 2027, «ما فيه إرسال للنص»): a long plan list pushed «أرسله» and 🎙 below the
+                // screen; the list gets smaller and the window scrolls to them
+                fitList(sv);
+                showBox(box);
                 commentStart();
             });
+            ccBox = box;
             root.addView(cc, cp);
             ccState = new TextView(this);
             ccState.setTextColor(TEAL);
@@ -344,8 +351,43 @@ public class AlarmActivity extends Activity {
             box.addView(crow, crp);
             root.addView(box, cp);
         }
-        setContentView(root);
+        // the whole card scrolls when it is taller than the screen (a long plan list, the comment box, the keyboard open)
+        outer = new ScrollView(this);
+        outer.setFillViewport(false);
+        outer.setVerticalScrollBarEnabled(false);
+        outer.addView(root, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        sv.setNestedScrollingEnabled(true);
+        setContentView(outer);
         getWindow().setLayout(cardW, WindowManager.LayoutParams.WRAP_CONTENT);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (ccWords != null && ccBox != null) {
+            ccWords.setOnFocusChangeListener((v, f) -> { if (f && ccBox != null) h.postDelayed(() -> showBox(ccBox), 350); });
+            ccWords.setOnClickListener(v -> { if (ccBox != null) h.postDelayed(() -> showBox(ccBox), 350); });
+        }
+        outer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (ccBox != null && ccBox.getVisibility() == View.VISIBLE && ccWords != null && ccWords.hasFocus() && (b - t) < (ob - ot)) showBox(ccBox);
+        });
+    }
+
+    private ScrollView outer;
+    private LinearLayout ccBox;
+
+    // the task list at most a quarter of the screen once the comment box is open
+    private void fitList(ScrollView sv) {
+        int q = getResources().getDisplayMetrics().heightPixels / 4;
+        ViewGroup.LayoutParams lp = sv.getLayoutParams();
+        if (lp != null && (lp.height > q || lp.height < 0)) { lp.height = q; sv.setLayoutParams(lp); }
+    }
+
+    // the comment box with «أرسله» in sight
+    private void showBox(View box) {
+        if (outer == null) return;
+        outer.post(() -> {
+            View root = outer.getChildAt(0);
+            if (root == null) return;
+            int y = box.getBottom() + root.getPaddingBottom() - outer.getHeight();
+            if (y > outer.getScrollY()) outer.smoothScrollTo(0, y);
+        });
     }
 
     // his comment: the reminder's sound stops (it would be heard as his words), and the phone listens

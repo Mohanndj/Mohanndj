@@ -161,8 +161,60 @@ look s3
 grep -q 'قم للوتر' s3.xml && fail "cc2 rang after «stop»"
 echo "$T" | grep -q 'AlarmActivity' || fail "cc3 (not stopped) did not ring"
 grep -q 'تذكير آخر باقٍ' s3.xml || fail "the window is not cc3's"
-adb shell input keyevent KEYCODE_BACK
+B3=$(tapOn s3 'قرأت النص'); [ -n "$B3" ] && adb shell input tap $B3
+sleep 3
 echo "stop check passed"
+# (2 Jan 2027, his complaint «ما فيه إرسال للنص» with a picture): a plan reminder with a long list of tasks, then
+# «🎙 علّق لـClaude»: «أرسله» and the 🎙 button stay on the screen, the keyboard open too
+R4=$(page "(() => { const at = Math.ceil((Date.now() + 40000) / 60000) * 60000, d = iso(new Date(at)), t = new Date(at), tm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+  const items = []; for (let i = 1; i <= 12; i++) items.push({ id: 'pt' + i, t: 'مهمة طويلة رقم ' + i + ': عشر دقائق على الأقل، وتمامها ثلاثون دقيقة', say: '' });
+  const r = { id: 'cc4', text: 'باقٍ عليك اليوم من خططك', due: d, time: tm, times: [tm], by: 'claude', plan: { day: d, items, head: '', tail: '', all: '' } };
+  WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:cc4|' + d + '|0', id: 'rem:cc4', at, title: 'منبه', body: r.text, cc: true, silent: true }]) }));
+  return Math.round((at - Date.now()) / 1000); })()")
+echo "long list: cc4 rings in $R4 s"
+adb shell input keyevent KEYCODE_HOME
+sleep $(( R4 + 8 ))
+top | grep -q 'AlarmActivity' || { look p0x; fail "cc4's window did not come up"; }
+look p0
+M4=$(tapOn p0 'علّق لـClaude')
+[ -n "$M4" ] || fail "no «🎙 علّق لـClaude» on the long window (below the screen?)"
+adb shell input tap $M4
+sleep 4
+look p1
+H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f2)
+inSight() { python3 - "$1" "$2" "$3" <<'PY'
+import re, sys
+x = open(sys.argv[1] + '.xml', encoding='utf-8').read()
+m = re.search(r'text="' + re.escape(sys.argv[2]) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+print('none' if not m else ('yes' if int(sys.argv[3]) >= int(m.group(4)) > int(m.group(2)) else 'below %s>%s' % (m.group(4), sys.argv[3])))
+PY
+}
+boxAt() { python3 - "$1" <<'PY'
+import re, sys
+x = open(sys.argv[1] + '.xml', encoding='utf-8').read()
+for n in re.findall(r'<node [^>]*>', x):
+    if 'EditText' in n:
+        m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        print('%d %d' % ((int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2)); break
+PY
+}
+S1=$(inSight p1 'أرسله' "$H"); echo "«أرسله» after opening the box: $S1 (screen $H)"
+[ "$S1" = "yes" ] || fail "«أرسله» is not on the screen with a long list ($S1)"
+grep -q 'اضغط مطوّلاً وتكلّم' p1.xml || fail "no 🎙 button with a long list"
+W=$(boxAt p1)
+[ -n "$W" ] || fail "no comment box"
+adb shell input tap $W
+sleep 3
+adb shell input text "ok"
+sleep 2
+look p2
+KB=$(adb shell dumpsys input_method | grep -c 'mInputShown=true')
+S2=$(inSight p2 'أرسله' "$H"); echo "«أرسله» with the keyboard (shown: $KB): $S2"
+[ "$S2" = "yes" ] || fail "«أرسله» is not on the screen with the keyboard open ($S2)"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+look p3; B4=$(tapOn p3 'قرأت النص'); [ -n "$B4" ] && adb shell input tap $B4
+echo "long list check passed"
 fi
 echo "--- Firebase: $(adb logcat -d | grep -E 'WaiClaude|FirebaseApp|FirebaseMessaging' | tail -5)"
 if adb logcat -d -b crash | grep -q 'app.mohanndj.alwaei'; then adb logcat -d -b crash | tail -30; fail "the app crashed"; fi
