@@ -357,6 +357,11 @@ final class Voice {
         if (key != null && key.equals(played)) stop();
     }
 
+    /** (2 Jan 2027) Claude stopped this reminder: its words stop if they are playing (any of its times). */
+    static synchronized void stopIfRem(String rid) {
+        if (rid != null && !rid.isEmpty() && rid.equals(Store.remIdOf(played))) stop();
+    }
+
     static synchronized void stop() {
         if (pending != null) {
             main.removeCallbacks(pending);

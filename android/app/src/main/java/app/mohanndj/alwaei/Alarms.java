@@ -91,6 +91,29 @@ final class Alarms {
         return found;
     }
 
+    /** Claude stopped this reminder (ClaudeMsg «stop»): all its alarms go now, its sound and its window too. */
+    static synchronized int dropRem(Context c, String rid) {
+        JSONObject cfg = Store.alarms(c);
+        JSONArray list = cfg.optJSONArray("list"), keep = new JSONArray();
+        int n = 0;
+        if (list != null) for (int i = 0; i < list.length(); i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a == null) continue;
+            String k = a.optString("key");
+            if (rid.equals(Store.remIdOf(k))) {
+                am(c).cancel(pi(c, FIRE, k));
+                am(c).cancel(pi(c, QUIET, k));
+                n++;
+            } else keep.put(a);
+        }
+        try {
+            cfg.put("list", keep);
+        } catch (JSONException ignored) {
+        }
+        Store.setAlarms(c, cfg);
+        return n;
+    }
+
     /** «غفوة»: the same alarm again after the page's snooze minutes. */
     static synchronized void snooze(Context c, JSONObject a) {
         JSONObject cfg = Store.alarms(c);

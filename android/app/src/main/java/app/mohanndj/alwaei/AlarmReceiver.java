@@ -27,6 +27,8 @@ public class AlarmReceiver extends BroadcastReceiver {
                     // the page in sight rings a task's itself, as in the browser (with its own sheet and «تمت»); a
                     // reminder's always here (v297, his report «التذكير أحيانا ما يظهر أو ما يبقى»): its window over everything
                     if (MainActivity.visible && !Notifs.isRem(key)) return;
+                    // (2 Jan 2027) a reminder Claude stopped: not rung, though the page set it again before it knew
+                    if (Store.stopped(c, key)) { Alarms.take(c, key); return; }
                     JSONObject a = Alarms.take(c, key);
                     if (a == null) return;
                     JSONObject cfg = Store.alarms(c);

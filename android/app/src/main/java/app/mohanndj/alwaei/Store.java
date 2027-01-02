@@ -31,6 +31,42 @@ final class Store {
         }
     }
 
+    /**
+     * His ask (2 Jan 2027): «اذا دخلت في دردشة التنبيهات وقلت أوقفوا كذا يوقفون مباشرة»: a reminder Claude stopped
+     * (ClaudeMsg «stop») rings no more on this phone, though the page, not yet told, sets its alarms again. Its id
+     * is cleared when Claude sends it anew. Kept: the last 100.
+     */
+    static String remIdOf(String key) {
+        if (key == null || !key.startsWith("rem:")) return "";
+        String s = key.substring(4);
+        int a = s.indexOf('@'), b = s.indexOf('|'), e = a < 0 ? b : b < 0 ? a : Math.min(a, b);
+        return e < 0 ? s : s.substring(0, e);
+    }
+
+    static synchronized boolean stopped(Context c, String key) {
+        String id = remIdOf(key);
+        if (id.isEmpty()) return false;
+        try {
+            JSONArray a = new JSONArray(prefs(c).getString("stopped", "[]"));
+            for (int i = 0; i < a.length(); i++) if (id.equals(a.optString(i))) return true;
+        } catch (JSONException ignored) {
+        }
+        return false;
+    }
+
+    static synchronized void setStopped(Context c, String id, boolean on) {
+        if (id == null || id.isEmpty()) return;
+        try {
+            JSONArray a = new JSONArray(prefs(c).getString("stopped", "[]")), keep = new JSONArray();
+            for (int i = 0; i < a.length(); i++) if (!id.equals(a.optString(i))) keep.put(a.optString(i));
+            if (on) keep.put(id);
+            JSONArray last = new JSONArray();
+            for (int i = Math.max(0, keep.length() - 100); i < keep.length(); i++) last.put(keep.get(i));
+            prefs(c).edit().putString("stopped", last.toString()).apply();
+        } catch (JSONException ignored) {
+        }
+    }
+
     static synchronized String takePending(Context c) {
         String s = prefs(c).getString("pending", "[]");
         prefs(c).edit().putString("pending", "[]").apply();
@@ -65,6 +101,15 @@ final class Store {
             prefs(c).edit().putString("rang", keep.toString()).apply();
         } catch (JSONException ignored) {
         }
+    }
+
+    static synchronized java.util.List<String> rangKeys(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            for (java.util.Iterator<String> it = new JSONObject(prefs(c).getString("rang", "{}")).keys(); it.hasNext(); ) out.add(it.next());
+        } catch (JSONException ignored) {
+        }
+        return out;
     }
 
     static synchronized JSONObject rang(Context c, String key) {

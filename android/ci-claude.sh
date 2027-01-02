@@ -131,6 +131,39 @@ if [ "$NEW" = "true" ]; then
   echo "page: Claude's reminder done: $DONE"
   [ "$DONE" = "true" ] || fail "«قرأت النص» did not tick it"
 fi
+# (2 Jan 2027, his ask «اذا… قلت أوقفوا كذا يوقفون مباشرة») Claude's «stop», the app in the background: the time
+# ringing now goes (its window), the times left do not ring, not even when the page sets them again, and another
+# reminder of Claude's rings as before
+if [ "$NEW" = "true" ]; then
+R2=$(page "(() => { const m1 = Math.ceil((Date.now() + 40000) / 60000) * 60000, d = iso(new Date(m1)), hm = (x) => { const t = new Date(x); return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); };
+  const ts = [m1, m1 + 60000, m1 + 120000], r = { id: 'cc2', text: 'قم للوتر', due: d, time: hm(ts[0]), times: ts.map(hm), by: 'claude' };
+  const al = ts.map((at) => ({ key: 'rem:cc2@' + hm(at).replace(':', '') + '|' + d + '|0', id: 'rem:cc2@' + hm(at).replace(':', ''), at, title: 'منبه', body: r.text, cc: true }));
+  WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify(al) }));
+  const at3 = m1 + 180000, r3 = { id: 'cc3', text: 'تذكير آخر باقٍ', due: iso(new Date(at3)), time: hm(at3), times: [hm(at3)], by: 'claude' };
+  WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r3), alarms: JSON.stringify([{ key: 'rem:cc3|' + r3.due + '|0', id: 'rem:cc3', at: at3, title: 'منبه', body: r3.text, cc: true }]) }));
+  return Math.round((m1 - Date.now()) / 1000); })()")
+echo "stop: cc2 first rings in $R2 s"
+adb shell input keyevent KEYCODE_HOME
+sleep $(( R2 + 8 ))
+top | grep -q 'AlarmActivity' || { look s1x; fail "cc2's first time did not ring"; }
+look s1
+grep -q 'قم للوتر' s1.xml || fail "the window is not cc2's"
+page "(() => { WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', stop: 'cc2' })); return 1; })()" > /dev/null
+sleep 5
+top | grep -q 'AlarmActivity' && { look s2x; fail "cc2's window stayed after «stop»"; }
+echo "--- $(adb logcat -d | grep -E 'WaiClaude.*stopped' | tail -2)"
+adb logcat -d | grep -q 'stopped cc2 alarms 2' || fail "«stop» did not drop cc2's two times left"
+# the page, not told, sets them again: they still do not ring
+page "(() => { save(); return 1; })()" > /dev/null
+sleep 180
+T=$(top); echo "after cc2's times: $T"
+look s3
+grep -q 'قم للوتر' s3.xml && fail "cc2 rang after «stop»"
+echo "$T" | grep -q 'AlarmActivity' || fail "cc3 (not stopped) did not ring"
+grep -q 'تذكير آخر باقٍ' s3.xml || fail "the window is not cc3's"
+adb shell input keyevent KEYCODE_BACK
+echo "stop check passed"
+fi
 echo "--- Firebase: $(adb logcat -d | grep -E 'WaiClaude|FirebaseApp|FirebaseMessaging' | tail -5)"
 if adb logcat -d -b crash | grep -q 'app.mohanndj.alwaei'; then adb logcat -d -b crash | tail -30; fail "the app crashed"; fi
 echo "claude check passed"

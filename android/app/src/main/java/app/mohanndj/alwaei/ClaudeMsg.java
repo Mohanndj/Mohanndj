@@ -49,9 +49,26 @@ public final class ClaudeMsg extends FirebaseMessagingService {
     static void take(android.content.Context c, Map<String, String> d) {
         String code = Store.claudeCode(c);
         if (d == null || code.isEmpty() || !code.equals(d.get("code"))) return;
+        // his ask (2 Jan 2027): «اذا دخلت في دردشة التنبيهات وقلت أوقفوا كذا يوقفون مباشرة»: Claude's «stop» (reminder
+        // ids, by commas) ends what is left of them on this phone at once, though the app is closed: their alarms,
+        // the one ringing now (its sound, its notification and its window), and any the page sets again before it
+        // hears (Store.stopped). The page itself deletes the reminder by Claude's request (ccd) when it opens.
+        String stop = d.get("stop");
+        if (stop != null && !stop.isEmpty()) {
+            for (String rid : stop.split(",")) {
+                rid = rid.trim();
+                if (rid.isEmpty()) continue;
+                Store.setStopped(c, rid, true);
+                int n = Alarms.dropRem(c, rid);
+                stopShowing(c, rid);
+                android.util.Log.i("WaiClaude", "stopped " + rid + " alarms " + n);
+            }
+            return;
+        }
         try {
             JSONObject r = new JSONObject(d.get("r") == null ? "{}" : d.get("r"));
             if (r.optString("id").isEmpty() || r.optString("text").isEmpty()) return;
+            Store.setStopped(c, r.optString("id"), false); // sent anew: it rings again
             JSONArray al = new JSONArray(d.get("alarms") == null ? "[]" : d.get("alarms"));
             // its words spoken (30 Dec 2026, his ask «لينتقل مباشرة هذا التذكير بصوتك لجوالي»): kept before its alarms
             if (r.optBoolean("voice")) Voice.fetch(c, code, r.optString("id"));
@@ -72,6 +89,12 @@ public final class ClaudeMsg extends FirebaseMessagingService {
             MainActivity.deliver(c, new JSONObject().put("type", "claude-rem").put("r", r).put("ts", System.currentTimeMillis()));
         } catch (Exception ignored) {
         }
+    }
+
+    /** The stopped reminder's sound and notification (and with it its window), if one of its times rang lately. */
+    private static void stopShowing(android.content.Context c, String rid) {
+        Voice.stopIfRem(rid);
+        for (String k : Store.rangKeys(c)) if (rid.equals(Store.remIdOf(k))) Notifs.cancel(c, k);
     }
 
     /** Alarms in the page's own keys, set in the phone's alarm clock now (each once); «cc»: Claude's (v318). */
