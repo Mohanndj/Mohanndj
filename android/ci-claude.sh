@@ -167,15 +167,19 @@ echo "stop check passed"
 # (2 Jan 2027, his complaint «ما فيه إرسال للنص» with a picture): a plan reminder with a long list of tasks, then
 # «🎙 علّق لـClaude»: «أرسله» and the 🎙 button stay on the screen, the keyboard open too
 R4=$(page "(() => { const at = Math.ceil((Date.now() + 40000) / 60000) * 60000, d = iso(new Date(at)), t = new Date(at), tm = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
-  const items = []; for (let i = 1; i <= 12; i++) items.push({ id: 'pt' + i, t: 'مهمة طويلة رقم ' + i + ': عشر دقائق على الأقل، وتمامها ثلاثون دقيقة', say: '' });
+  const items = []; for (let i = 1; i <= 12; i++) { const n = 'مهمة طويلة رقم ' + i; S.tasks.push(normalize({ id: 'pt' + i, kind: 'goal', title: n, repeat: { days: [0,1,2,3,4,5,6], start: addDays(d, -3), until: null } })); items.push({ id: 'pt' + i, t: n + ': عشر دقائق على الأقل، وتمامها ثلاثون دقيقة', say: '' }); }
+  save();
   const r = { id: 'cc4', text: 'باقٍ عليك اليوم من خططك', due: d, time: tm, times: [tm], by: 'claude', plan: { day: d, items, head: '', tail: '', all: '' } };
   WaiNative.claudeTest(JSON.stringify({ code: 'ciTestCode_1234567890', r: JSON.stringify(r), alarms: JSON.stringify([{ key: 'rem:cc4|' + d + '|0', id: 'rem:cc4', at, title: 'منبه', body: r.text, cc: true, silent: true }]) }));
   return Math.round((at - Date.now()) / 1000); })()")
 echo "long list: cc4 rings in $R4 s"
+sleep 5
 adb shell input keyevent KEYCODE_HOME
 sleep $(( R4 + 8 ))
 top | grep -q 'AlarmActivity' || { look p0x; fail "cc4's window did not come up"; }
 look p0
+grep -q 'مهمة طويلة رقم 12' p0.xml || echo "note: the 12th task is not in the dump (below the list's scroll)"
+grep -q 'مهمة طويلة رقم 1' p0.xml || fail "the long list is not in cc4's window"
 M4=$(tapOn p0 'علّق لـClaude')
 [ -n "$M4" ] || fail "no «🎙 علّق لـClaude» on the long window (below the screen?)"
 adb shell input tap $M4
