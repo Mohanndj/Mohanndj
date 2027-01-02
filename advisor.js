@@ -94,7 +94,8 @@ const advWeekName = (wk) => `أسبوع ${fmtDate(wk, { day: 'numeric', month: '
 // ---------- what he sees ----------
 // «اليوم»: the card, while the due week's review has not started
 function advTodayHTML() {
-  const un = S.advisor.find((c) => c.unread);
+  // (v356) the card is for the week's review only; a plain reply he has not read shows on the badge alone
+  const un = S.advisor.find((c) => c.unread && c.msgs.length && c.msgs[c.msgs.length - 1].review);
   if (un) return `<section class="adv-today"><h3>مستشارك: مراجعة أسبوعك جاهزة</h3>
     <p class="muted">${esc(advWeekName(un.week))}: راجعها Claude في مشروعك قبل أن تصلك.</p>
     <button type="button" class="primary sm" data-adv="open" data-v="${un.id}">اقرأها</button></section>`;
@@ -452,9 +453,12 @@ async function advRun(c, review) {
     }
     live.msgs.push(normalizeAdvMsg({ r: 'a', t: r.text, done: r.done, missed: r.missed, causes: r.causes, solutions: r.solutions, questions: r.questions, claude: r.claude, acts, review, chart: review ? advChartOf(live.week) : null, cr: review && live.week < weekStartOf(today()) ? 'no' : '' }));
     live.updated = Date.now();
+    // (v356, his words: «إذا أرسل رسالة يجي في مؤشر مستشارك فوق علامة، ما يجي شيء حتى لو أرسل»): a reply he is not
+    // looking at (another page, another chat, the app in the background) marks the chat unread, as the review does
+    live.unread = !(document.visibilityState === 'visible' && ui.tab === 'advisor' && advUi.chat === live.id && !advUi.list);
     save();
   } catch (e) { advUi.err = AI.friendly(e); }
-  finally { advUi.busy = ''; advUi.live = ''; if (ui.tab === 'advisor') { render(); advScroll(); } else toast('أجابك مستشارك. افتحه من زر «مستشارك».'); }
+  finally { advUi.busy = ''; advUi.live = ''; if (ui.tab === 'advisor') { render(); advScroll(); } else toast('أجابك مستشارك. افتحه من زر «مستشارك».'); advBadge(); }
 }
 // (v348) his reply shows while it is written: the answer is JSON whose first field is «text», so what has come of it is read
 // as it streams (the boxes after it come with the finished reply)
