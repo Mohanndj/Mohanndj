@@ -181,6 +181,8 @@ const Sync = (() => {
     return out;
   }
 
+  // the version each newer collection came in (the ones before v330 were all known before this rule mattered)
+  const SINCE = { advisor: 330, claudeLog: 353, sciRev: 354 };
   function merge(base, local, remote) {
     // what a newer version wrote and this one does not know goes on as it came
     const out = { ...remote, v: 1, app: APP_VERSION, at: Date.now() };
@@ -188,7 +190,11 @@ const Sync = (() => {
     // a collection missing from the cloud altogether was written by an older version that does not know it
     // (on another device not updated yet): not a deletion, this device's stays
     const older = !(Number(remote.app) >= APP_VERSION);
-    for (const c of COLLECTIONS) out[c] = c in remote ? mergeList(base && base[c], local[c], remote[c], noBase, c, older) : local[c];
+    // (v359) a base saved by a version older than a collection holds that collection only as the cloud had it (this device
+    // did not know it then), not as this device's own: so an item missing here is not «deleted here». An old tablet updated
+    // to a newer version erased so the weekly study card («مراجعة الأسبوع») the phone had
+    const baseOf = (c) => (base && !(SINCE[c] && !(Number(base.app) >= SINCE[c])) ? base[c] : undefined);
+    for (const c of COLLECTIONS) out[c] = c in remote ? mergeList(baseOf(c), local[c], remote[c], noBase, c, older) : local[c];
     if (!noBase && Array.isArray(out.tasks)) out.tasks = out.tasks.map((t) => countClash(t, base.tasks, local.tasks, remote.tasks));
     // «أكلته» of the same day marked on two devices: what either added is kept, what either removed goes
     // (as a whole list, one device's marks were lost)
@@ -236,9 +242,25 @@ const Sync = (() => {
   // (v256) the gist's ETag as last read or written here: a check with it is answered «not changed» (304), nearly empty
   // and not counted against GitHub's hourly limit
   let etag = '';
+  // (v359, his data use: 28 GB in December) the cloud file's version, as last read or written here (cfg.ver); a light
+  // question (the last version, under a kilobyte) tells whether the cloud changed since, so the whole file (over a megabyte,
+  // downloaded twice when over one) is downloaded only when it did; after this device's own upload the version is its own,
+  // so nothing is downloaded again right after it
+  const verOf = (g) => (g && Array.isArray(g.history) && g.history[0] && g.history[0].version) || '';
+  async function cloudVer() {
+    try {
+      const list = await gh(`/gists/${cfg.gistId}/commits?per_page=1`);
+      return (Array.isArray(list) && list[0] && list[0].version) || '';
+    } catch (e) { if (e.message === 'auth') throw e; return ''; }
+  }
+  // (v359) a book's page as he turns it (rdAt) is sent with the next sync that has another reason, or by «⟳ زامن»:
+  // alone it starts no upload (every page turned uploaded the whole file)
+  const noPos = (d) => (d && Array.isArray(d.books) && d.books.some((b) => b && 'rdAt' in b)
+    ? { ...d, books: d.books.map((b) => { if (!isObj(b) || !('rdAt' in b)) return b; const { rdAt, ...x } = b; return x; }) } : d);
   async function readGist(pre) {
     let g = pre;
     if (!g) { const res = await ghRes(`/gists/${cfg.gistId}`); etag = res.headers.get('etag') || ''; g = await res.json(); }
+    cfg.ver = verOf(g);
     const f = g.files && g.files[FILE];
     if (!f) return null;
     let text = f.content;
@@ -247,7 +269,10 @@ const Sync = (() => {
   }
   async function writeGist(data) {
     const res = await ghRes(`/gists/${cfg.gistId}`, { method: 'PATCH', body: JSON.stringify({ files: { [FILE]: { content: JSON.stringify(data) } } }) });
-    etag = res.headers.get('etag') || ''; // (if it is not the one a read gives, the next check downloads once and finds nothing new)
+    etag = res.headers.get('etag') || '';
+    let g = null;
+    try { g = await res.json(); } catch {}
+    cfg.ver = verOf(g); // (none: the next sync reads the whole file, as before)
   }
 
   async function findOrCreateGist() {
@@ -284,15 +309,21 @@ const Sync = (() => {
     try { localStorage.removeItem(KEY); } catch {}
   }
 
-  async function syncNow(pre) {
+  // auto: by itself (after a change, on returning to the app, on opening): a change of the page he is at alone sends nothing
+  async function syncNow(pre, auto) {
     if (typeof SAY !== 'undefined' && SAY) return false; // the hidden page of «قل لـClaude» (v320) never syncs
     if (!cfg.token || !cfg.gistId || busy) return false;
     if (!navigator.onLine) { lastError = 'offline'; refreshStatus(); return false; }
     busy = true;
     refreshStatus();
     try {
-      const remote = await readGist(pre && pre.files ? pre : null);
       const local = snapshot();
+      const given = pre && pre.files ? pre : null;
+      // the cloud unchanged since the last sync here: it is the base, not downloaded again
+      const ver = !given && cfg.base && cfg.ver ? await cloudVer() : '';
+      const still = !!ver && ver === cfg.ver;
+      if (still && auto && same(stripTime(noPos(local)), stripTime(noPos(cfg.base)))) { cfg.lastSync = Date.now(); lastError = ''; store(); return true; }
+      const remote = still ? cfg.base : await readGist(given);
       const merged = remote ? merge(cfg.base, local, remote) : local;
       const localChanged = !same(stripTime(merged), stripTime(local));
       if (localChanged) { apply(merged); render(); document.dispatchEvent(new Event('wai-synced')); } // (v256: the reader and an open benefit follow)
@@ -320,7 +351,7 @@ const Sync = (() => {
     if (typeof SAY !== 'undefined' && SAY) return;
     if (applying || !cfg.token || !cfg.gistId || cfg.auto === false) return;
     clearTimeout(timer);
-    timer = setTimeout(syncNow, 4000);
+    timer = setTimeout(() => syncNow(null, true), 4000);
   }
 
   function statusText() {
@@ -395,36 +426,17 @@ const Sync = (() => {
   });
   window.addEventListener('online', () => { lastError = ''; schedule(); });
 
-  // (v256) his words: «أكتب من جهازي الصغير تعليقا على الفوائد التي أضيفها بشكل لحظي في التابليت», «كل 5 ثواني»
-  // «بالقيود التي ذكرت»، and «تحصر المزامنة كل 5 ثواني بالكتاب وما يتعلق به… ما يدخل ضمن العملية القرائية»:
-  // every 5 seconds, while the app is on the screen and he is reading (the books, benefits or library page, the reader,
-  // or a book or benefit open), a light check asks the cloud whether anything changed; only then the usual sync runs.
-  const READ_TABS = ['books', 'benefits', 'library'];
-  const reading = () => (typeof ui !== 'undefined' && READ_TABS.includes(ui.tab))
-    || (typeof rdState !== 'undefined' && !!rdState)
-    || (typeof ldraft !== 'undefined' && !!ldraft && (ldraft.kind === 'book' || ldraft.kind === 'benefit') && typeof lsheet === 'function' && lsheet().open);
-  let peeking = false, noTag = false;
-  async function peek() {
-    if (peeking || busy || noTag || !cfg.token || !cfg.gistId || cfg.auto === false || !cfg.lastSync || !navigator.onLine) return;
-    peeking = true;
-    try {
-      const res = await ghRes(`/gists/${cfg.gistId}`, {}, etag ? { 'If-None-Match': etag } : {});
-      if (res.status === 304) return;
-      const tag = res.headers.get('etag') || '';
-      if (!tag) { noTag = true; return; } // (no ETag: never a full download every 5 seconds)
-      const g = await res.json();
-      if (!busy && await syncNow(g)) etag = tag; // (only once what came is in: else the next check downloads it again)
-    } catch { /* the usual sync shows what went wrong */ } finally { peeking = false; }
-  }
-  setInterval(() => { if (document.visibilityState === 'visible' && reading()) peek(); }, 5000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cfg.token) setTimeout(syncNow, 500); });
+  // (v256) every 5 seconds while reading, a check asked the cloud whether the other device changed something; removed in
+  // v359 (his words: «ما في تلقائية في الكتب بين جهازين، إنما هي اختيارية… بمجرد إني أضغط زر… في القراءة»): the reader's
+  // «⟳ زامن» takes it. Returning to the app asks the light question first (syncNow)
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cfg.token) setTimeout(() => syncNow(null, true), 500); });
 
   return {
     schedule, syncNow, settingsHTML, connected: () => !!cfg.token, status: () => statusText(), busy: () => busy, // (v231 «⟳ زامن» in the reader)
     // (v156) for «مؤلفاتي»'s own cloud: his GitHub key's requests, linked, and synced once (its lock's key is in his settings)
     api: (path, opts) => gh(path, opts), gist: () => cfg.gistId, file: FILE, linked: () => !!(cfg.token && cfg.gistId), synced: () => !!cfg.lastSync,
     inCloud: (k) => !!(cfg.base && cfg.base.settings && k in S.settings && same(cfg.base.settings[k], S.settings[k])), // (a setting as last written to the cloud)
-    start: () => { if (cfg.token) setTimeout(syncNow, 1200); },
+    start: () => { if (cfg.token) setTimeout(() => syncNow(null, true), 1200); },
     // (v321) what the sync file holds, and each collection's normalizer: for «أطلِع Claude على بياناتي» (reminders.js)
     snapshot: () => snapshot(), normOf: (c) => normMap()[c], collections: COLLECTIONS,
     _merge: merge, // exposed for tests

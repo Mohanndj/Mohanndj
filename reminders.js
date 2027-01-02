@@ -721,7 +721,9 @@ async function ccdSend(force) {
   if (!ccdOn() || ccdBusy || SAY || !navigator.onLine) return;
   ccdBusy = true;
   try {
-    const d = ccdData(), json = JSON.stringify(d), h = await ccdHash(json), m = ccdMeta();
+    // (v359) the page he is at in a book (rdAt) changes with every page turned: alone it sends nothing (the whole copy went
+    // each time); it goes with the next change of anything else. Claude's reminders read the rest, sent as before
+    const d = ccdData(), h = await ccdHash(JSON.stringify({ ...d, books: (d.books || []).map((b) => { const { rdAt, ...x } = b || {}; return x; }) })), m = ccdMeta();
     if (!force && m.h === h && m.code === ccCode()) return;
     const bytes = await ccdLock({ ...d, at: Date.now() });
     const n = Math.max(1, Math.ceil(bytes.length / CCD_CHUNK)), at = Date.now();
