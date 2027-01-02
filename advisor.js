@@ -350,8 +350,11 @@ function advPastText(c) {
     return L.join('\n');
   }).join('\n\n') || '(لا حوارات سابقة)';
 }
+const advNowHM = () => new Date().toTimeString().slice(0, 5);
+// (v358) each message with its day and hour, so «بعد ساعة» in a chat he goes back to hours later is read from its own time
+const advAtText = (at) => { const d = new Date(at); return `${iso(d)} ${d.toTimeString().slice(0, 5)}`; };
 function advTranscript(c) {
-  return c.msgs.map((m) => (m.r === 'u' ? `هو: ${m.t}` : `أنت: ${[m.t, m.done.length && `أنجز: ${m.done.join('؛ ')}`, m.missed.length && `أخفق: ${m.missed.join('؛ ')}`, m.causes.length && `الأسباب: ${m.causes.join('؛ ')}`, m.solutions.length && `الحلول: ${m.solutions.join('؛ ')}`, m.questions.length && `أسئلتك: ${m.questions.join('؛ ')}`, m.claude.length && `سألت Claude: ${m.claude.join('؛ ')}`, ...m.acts.map((a) => `${a.auto ? 'نفّذت بطلبه' : 'اقترحت'}: ${a.label || advActLabel(a)} (${advStWord(a)})`)].filter(Boolean).join('\n')}`)).join('\n\n');
+  return c.msgs.map((m) => (m.r === 'u' ? `هو (${advAtText(m.at)}): ${m.t}` : `أنت (${advAtText(m.at)}): ${[m.t, m.done.length && `أنجز: ${m.done.join('؛ ')}`, m.missed.length && `أخفق: ${m.missed.join('؛ ')}`, m.causes.length && `الأسباب: ${m.causes.join('؛ ')}`, m.solutions.length && `الحلول: ${m.solutions.join('؛ ')}`, m.questions.length && `أسئلتك: ${m.questions.join('؛ ')}`, m.claude.length && `سألت Claude: ${m.claude.join('؛ ')}`, ...m.acts.map((a) => `${a.auto ? 'نفّذت بطلبه' : 'اقترحت'}: ${a.label || advActLabel(a)} (${advStWord(a)})`)].filter(Boolean).join('\n')}`)).join('\n\n');
 }
 
 const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّه الشخصي داخل تطبيق «الوعي الشخصي» لصاحبه: رجل باحث ومؤلف عربي مسلم، يقرأ كثيراً ويؤلف كتباً ومقالات ومنشورات. غايتك الوحيدة أن يكون منجزاً، وأن يتقدّم في قراءته وكتابته ونشر كتبه، وتبذل قصارى جهدك لذلك.
@@ -368,6 +371,7 @@ const ADV_SYSTEM = `أنت «مستشارك»، المستشار والموجّ�
 ٦ب- إن كان الأسبوع لم ينتهِ فقِس ما أنجزه بما مضى من أيامه لا بالأسبوع كله، وقل ذلك. ولا تحكم بتوقّف كتاب أو عمل من آخر تعديل في «مؤلفاتي» وحده: قد يعمل فيه خارجها، فاسأله. ومهمتان باسم واحد في فترتين مختلفتين ليستا تكراراً.
 ٦ج- أنت محصور في بيانات التطبيق، وClaude في مشروعه يعرف عنه ما خارجه (أعماله في تطبيقات أخرى، وظروفه، وقراراته) ويكتب لك منه ما تحتاجه في «ما يعرفه عنه Claude». فما لا تعرفه البيانات ولا هو، وهو من حياته خارج التطبيق، اكتب سؤالك عنه لـClaude في «claude» (سؤالان على الأكثر)، فيجيبك Claude فيه قبل حوارك التالي؛ وما يجيب عنه هو في سطر اسأله هو في questions.
 ٧- الأسبوع يبدأ بالأحد. أرقام الأيام: ٠ الأحد … ٦ السبت. التواريخ بصيغة YYYY-MM-DD والساعة HH:MM.
+٧أ- الوقت: في أول «المطلوب» اليوم والساعة الآن، وبجانب كل رسالة في الحوار يومها وساعتها. ما يقوله بوقت نسبي («بعد ساعة»، «بعد ربع ساعة»، «بعد ساعتين»، «بعد العصر»، «غداً صباحاً») تحسبه من ساعة رسالته هو التي قاله فيها، وتكتب في التذكير date وtime كليهما دائماً، فإن جاوز منتصف الليل فdate الغد. وإن كانت رسالته قديمة ففات ما طلبه فقل ذلك واسأله عن وقت جديد، ولا تضع وقتاً فائتاً. وإن لم تعرف وقتاً يقصده (كوقت صلاة لا تعرفه) فاسأله. وفي label اكتب الموعد يوماً وساعة («غداً ١٢:١٥ ص»).
 أنواع التعديل: days (أيام مهمة متكررة: days)، time (ساعتها: time، أو "" لبلا وقت)، date (يوم مهمة لمرة: date)، title (عنوانها: title، كتقليل الصفحات)، prio (أهمية قصوى)، add (مهمة جديدة: title، ومعها days لمتكررة أو date لمرة، و wg معرّف هدف أسبوع إن كانت في السلسلة)، rem (تذكير في «التذكيرات»: title نصه، وdate وtime إن أراد أن يرنّ)، shop (بند في قائمة: title البند، وlist اسم القائمة)، idea (فكرة: title، وtext تفاصيلها)، done (شطب مهمة: task، وdate إن كان ليوم مضى)، del (حذف مهمة: task، بطلبه وحده)، book (كتاب قراءة جديد: title، وtext مؤلفه، وlist حاله reading|want|read|stalled)، bkst (تغيير حال كتاب: task معرّف الكتاب، وlist حاله الجديد)، proj (مشروع جديد: title اسمه، وtext وصفه)، goal (هدف من «خطِّط»: task معرّفه، وtitle نصه الجديد، أو list حاله open|done|dropped بلا title)، ygoal (هدف سنة جديد: title، وwg معرّف الرؤية، وlist السنة من السنوات الممكنة، وtext لماذا يريده؛ ثم يكمل أشهره في «خطِّط»)، note (ملاحظة جديدة: title، وtext نصها)، wtitle (عنوان مقالة أو منشور في «مؤلفاتي»: task معرّفه، وtitle العنوان الجديد؛ ولمنشورات كثيرة تعديل لكل منشور؛ ولا تكتب في نصوصها ولا في الكتب)، set (تغيير حقول أي عنصر آخر في «كل ما في تطبيقه غير ذلك»: list اسم المجموعة كما بين القوسين، وtask معرّف العنصر، وtext كائن JSON بالحقول وقيمها الجديدة مثل {"text":"…"}، كل حقل موجود فيه وبنوع قيمته نفسه؛ وما له نوع خاص أعلاه فبنوعه لا بـset: أيام المهمة ومواعيدها وشطبها، وحال الكتاب، وحال الهدف ومكانه). مهمة الكتاب لا يُعدَّل إلا وقتها، ومهمة العلم لا تُعدَّل. وفي label اكتب التعديل بجملة عربية قصيرة يفهمها، وفي why سببه في سطر.
 اكتب في الحقول نصاً عادياً بلا Markdown ولا نجوم، ولا تختم جملة برقم تليه نقطة (يُقرأ صفراً): اكتب «من أربع» أو أعد ترتيب الجملة. واترك الحقل فارغاً إن لم يكن له شيء.
 واترك changed فارغاً دائماً إلا في النسخة الأخيرة بعد ملاحظات Claude.
@@ -424,7 +428,8 @@ async function advAsk(c, review, fin, onText) {
     `## ما اتُّفق عليه في الأسابيع السابقة\n${advPastText(c)}`,
   ].filter(Boolean).join('\n\n');
   const prompt = [
-    `اليوم ${today()} (${AR_DN[parse(today()).getDay()]}).`,
+    // (v358, his words: «أقول له بعد ساعة فلا يعرف متى»): the time now goes with every message, not the date alone
+    `اليوم ${today()} (${AR_DN[parse(today()).getDay()]})، والساعة الآن ${advNowHM()} بتوقيت جواله.`,
     c.msgs.length ? `## الحوار حتى الآن\n${advTranscript(c)}` : '',
     fin ? `## مسودتك لمراجعة هذا الأسبوع (كتبتها قبلُ، ${fin.shown ? 'وقرأها هو قبل مراجعة Claude' : 'ولم يرها هو بعد'})\n${advTranscript({ msgs: [fin.base] })}` : '',
     fin ? `## ملاحظات Claude عليها (راجعها في مشروعه مقابل بياناته وما يعرفه عنه، وأجاب عن أسئلتك له)\n${fin.notes.map((x) => `- ${x}`).join('\n')}` : '',
@@ -594,7 +599,7 @@ function advActOk(a) {
   return true;
 }
 function advApply(a) {
-  if (!advActOk(a)) return 'لم يعد هذا التعديل ممكناً: المهمة تغيّرت أو حُذفت.';
+  if (!advActOk(a)) return a.type === 'rem' ? 'فات موعد هذا التذكير. اطلبه من مستشارك بوقت جديد.' : 'لم يعد هذا التعديل ممكناً: المهمة تغيّرت أو حُذفت.';
   if (a.type === 'rem') {
     const r = normalizeReminder({ text: a.title.trim(), due: a.time ? a.date || today() : a.date, time: a.time });
     S.reminders.push(r); a.made = r.id; S.settings.remShown = Date.now();
