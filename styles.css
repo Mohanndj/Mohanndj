@@ -3201,7 +3201,15 @@ dialog.rd-view[data-th="k"]::backdrop { background: #000; }
 .rd-pop-h { font-size: 1.05rem; }
 .rd-bmpop, .rd-xpop { max-height: calc(100% - 80px); overflow-y: auto; }
 .rd-bmlist { display: grid; gap: 4px; }
-.rd-bmrow { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 2px 4px; }
+.rd-bmrow { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 2px 4px 6px; }
+.rd-bmtop { display: flex; align-items: center; gap: 4px; }
+.rd-bmpgs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px; }
+.rd-bmpg { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 999px; padding: 2px 10px; font: inherit; font-size: .82rem; }
+.rd-bmpg.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.rd-bmacts { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px; }
+.rd-bmacts .ghost { font-size: .85rem; padding: 5px 10px; }
+.lb-bms { display: grid; gap: 14px; }
+.lb-bmbook { display: grid; gap: 6px; }
 .rd-bmrow.here { border-color: var(--accent); }
 .rd-bmrow.ed { background: var(--accent-soft); }
 .rd-bmgo { flex: 1; min-width: 0; display: grid; gap: 1px; text-align: start; border: 0; background: transparent; color: var(--fg); font: inherit; padding: 6px 4px; }
