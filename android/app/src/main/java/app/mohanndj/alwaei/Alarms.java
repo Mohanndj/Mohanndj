@@ -121,14 +121,19 @@ final class Alarms {
     static synchronized boolean snoozedOther(Context c, String key, long now) {
         String rid = Store.remIdOf(key);
         if (rid.isEmpty()) return false;
-        JSONArray list = Store.alarms(c).optJSONArray("list");
+        JSONObject cfg = Store.alarms(c);
+        JSONArray list = cfg.optJSONArray("list");
         if (list == null) return false;
+        // times closer than the snooze (Fajr's, every five minutes «حتى أقول استيقظت») are his asking to be called
+        // again and again: a snooze does not drop them
+        long mine = slotTime(key), gap = cfg.optInt("snooze", 10) * 60_000L;
         for (int i = 0; i < list.length(); i++) {
             JSONObject a = list.optJSONObject(i);
             if (a == null) continue;
             String k = a.optString("key");
             if (k.equals(key) || !rid.equals(Store.remIdOf(k))) continue;
             long own = slotTime(k), at = a.optLong("at");
+            if (mine > 0 && own > 0 && Math.abs(mine - own) < gap) continue;
             if (own > 0 && at > own + 60_000 && at > now) return true;
         }
         return false;

@@ -53,7 +53,9 @@ public class AlarmReceiver extends BroadcastReceiver {
                     if (a == null) return;
                     JSONObject cfg = Store.alarms(c);
                     // his ask (30 Dec 2026): the next plan reminders he muted from its window come without a sound
-                    if (Plan.of(c, key) != null && Plan.takeMute(c)) a.put("silent", true);
+                    // (a snooze's ring is the same reminder again, not one of «القادم»: it keeps its own sound and takes no mute)
+                    boolean snoozeRing = Alarms.slotTime(key) > 0 && a.optLong("at") > Alarms.slotTime(key) + 60_000;
+                    if (!snoozeRing && Plan.of(c, key) != null && Plan.takeMute(c)) a.put("silent", true);
                     Notifs.alarm(c, a, cfg, false);
                     Store.putRang(c, a);
                     Alarms.quietLater(c, key, cfg.optInt("ring", 5));
