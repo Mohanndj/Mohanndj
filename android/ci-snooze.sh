@@ -78,15 +78,33 @@ wins() { adb shell dumpsys activity activities | grep -c 'AlarmActivity' ; }
 nots() { adb shell cmd notification list 2>/dev/null | grep -c 'alwaei|.*rem:' ; }
 FAILS=0
 bad() { echo "::warning::SNOOZE-BUG $*"; FAILS=$((FAILS+1)); }
-# 1. snooze, the next time (a minute later) comes inside the snooze: nothing rings for the ten minutes' first 200 s
-S1=$(send sa 60); echo "sa rings in $S1 s"
+waitWin() { local n=0; while [ $n -lt $1 ]; do sleep 5; n=$((n+5)); top | grep -q AlarmActivity && return 0; done; return 1; }
+noWin() { local n=0; while [ $n -lt $1 ]; do sleep 10; n=$((n+10)); if top | grep -q AlarmActivity; then look "$2back$n"; return 1; fi; done; return 0; }
+# 1. a plan reminder (its times ten minutes apart here, half an hour in his): snoozed a minute after it rang, its next
+# time comes inside the snooze and does not ring; the snooze rings at its end, one window
+S1=$(send sa 600); echo "sa rings in $S1 s"
 adb shell input keyevent KEYCODE_HOME
-sleep $(( S1 + 8 ))
-top | grep -q AlarmActivity || { look sax; bad "sa did not ring"; }
-look sa
+waitWin $(( S1 + 20 )) || { look sax; bad "sa did not ring"; }
+sleep 45; look sa
 B=$(tapOn sa 'غفوة'); [ -n "$B" ] && adb shell input tap $B
-n=0; while [ $n -lt 200 ]; do sleep 10; n=$((n+10)); if top | grep -q AlarmActivity; then look "saback$n"; bad "sa: a window came back $n s after «غفوة»"; B=$(tapOn "saback$n" 'غفوة'); [ -n "$B" ] && adb shell input tap $B; fi; done
-echo "--- sa log: $(adb logcat -d | grep -E 'WaiAlarm' | tail -8)"
+T0=$(date +%s)
+noWin 560 sa || bad "sa: a window came inside the snooze ($(( $(date +%s) - T0 )) s after «غفوة»)"
+waitWin 90 || bad "sa: the snooze did not ring at its end"
+look sa2; echo "sa: the snooze rang $(( $(date +%s) - T0 )) s after «غفوة»; windows $(wins)"
+B=$(tapOn sa2 'قرأت النص'); [ -n "$B" ] && adb shell input tap $B
+sleep 4; top | grep -q AlarmActivity && bad "sa: a window stayed after «قرأت النص»"
+echo "--- sa log: $(adb logcat -d | grep -E 'WaiAlarm' | tail -6)"
+adb logcat -d | grep -q 'in a snooze, not rung rem:sa' || bad "sa: its next time was not held back"
+# 2. Fajr (times five minutes apart, «حتى أقول استيقظت»): «غفوة» drops none of them: the next time rings
+S2=$(send fj 300); echo "fj rings in $S2 s"
+waitWin $(( S2 + 20 )) || { look fjx; bad "fj did not ring"; }
+look fj; B=$(tapOn fj 'غفوة'); [ -n "$B" ] && adb shell input tap $B
+T0=$(date +%s)
+sleep 20
+waitWin 300 || bad "fj: the next five-minute time did not ring after «غفوة»"
+look fj2; echo "fj: rang again $(( $(date +%s) - T0 )) s after «غفوة»"
+B=$(tapOn fj2 'قرأت النص'); [ -n "$B" ] && adb shell input tap $B
+sleep 4
 adb forward --remove tcp:9223 > /dev/null 2>&1; attach || bad "the page was not reached again"
 # 2. two times of one reminder: the second rings while the first still shows unanswered: one window, one notification
 S2=$(send sb 60); echo "sb rings in $S2 s"
